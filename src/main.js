@@ -65,7 +65,6 @@ import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { KnownCar } from './game/known.js';
-import { takeMapShot } from './game/mapshots.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
 import { SPRAY_COLOURS } from './game/garage.js';
@@ -582,8 +581,9 @@ class Game {
     // Photographs of the cars for the menu's cards, taken once and kept, while
     // the boot screen is still up and nothing is happening. See game/cards.js.
     takeCarCards(this);
-    // And the map's own, for its card (game/mapshots.js): every load, so it is never out of date.
-    takeMapShot(this);
+    // Not the map's photograph for its card (game/mapshots.js): taking it drew the whole map at once, every building and road out past
+    // the fog uploaded to the graphics card in one go, and on a machine short of graphics memory that can take the screen away. The
+    // menu has the ones that come with the game (resources/maps); from the console, (await import('/src/game/mapshots.js')).takeMapShot(__game).
     if (this.daily) this.daily.begin();
 
     boot.set(1, 'ready');
@@ -626,6 +626,18 @@ class Game {
     // same reason.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    // The browser taking the graphics away (out of memory on the card, a driver reset): "I load on, and it's just a white screen.
+    // But ... I can still see cars moving, and I can still move around." Nothing was listening, so the game ran on and drew nothing.
+    // Said, and the page loaded again -- once a minute at most, so a machine that loses it every time is not stuck reloading.
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      let last = 0;
+      try { last = +(sessionStorage.getItem('pc.glLost') || 0); } catch (err) { /* blocked */ }
+      const again = Date.now() - last > 60000;
+      try { sessionStorage.setItem('pc.glLost', String(Date.now())); } catch (err) { /* blocked */ }
+      if (this.hud) this.hud.toast(again ? 'GRAPHICS RESET -- RELOADING' : 'GRAPHICS LOST -- PLEASE RELOAD');
+      if (again) setTimeout(() => location.reload(), 1200);
+    });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
