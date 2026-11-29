@@ -295,10 +295,18 @@ const CRASH_SPEED = 14;
  * slide along the ground", slowing at SLIDE_DRAG m/s^2, and anything it meets ends it.
  */
 // 32 degrees and 4.5 m/s, from 25 and 3: "in general for the helicopter. It needs to be a little bit stronger when I'm touching down."
-const LAND_TILT = Math.cos(32 * Math.PI / 180);
-const LAND_CRAWL = 4.5;
+// 40 and 6.5, and a slide only from 6 m/s: "I feel like the helicopter still breaks too easily when you're coming down, especially on
+// the phone." With the landing assist below (ASSIST_H, CUSHION_H).
+const LAND_TILT = Math.cos(40 * Math.PI / 180);
+const LAND_CRAWL = 6.5;
 const SLIDE_MAX = 33;
-const SLIDE_FROM = 4;
+const SLIDE_FROM = 6;
+/**
+ * The landing assist: under ASSIST_H m and coming down, the lean asked for is scaled down to ASSIST_KEEP of it at the skids, and what
+ * lean it has is taken off at up to ASSIST_LEVEL a second; and it may come down no faster than slows to CUSHION_DOWN m/s at the
+ * ground at CUSHION_A m/s^2 (a flare). window.__noLandAssist turns it all off.
+ */
+const ASSIST_MAX = 40, ASSIST_LEAN = 1.9, ASSIST_H = 6, ASSIST_KEEP = 0.25, ASSIST_LEVEL = 5, ASSIST_SLOW = 1.6, CUSHION_DOWN = 4.5, CUSHION_A = 22;
 const SLIDE_DRAG = 8;
 const SLIDE_HOLD = 2;
 /** A wreck on the ground: how fast it scrapes to a stop, m/s^2 and more per m/s; how far it sits below where its skids stood, m; how far over it lies, radians. */
@@ -657,8 +665,18 @@ export class FlyingHelicopter {
     // it straight up and control arrives with the air under it.
     const cold = this.onGround;
     const dead = this.disabled && this.partsOff;
-    const wantPitch = cold ? 0 : clamp(c.pitch || 0, -1, 1) * MAX_PITCH;
-    const wantRoll = cold ? 0 : clamp(c.roll || 0, -1, 1) * MAX_ROLL;
+    // Coming down near the ground, the lean asked for fades toward level, all of it gone by the skids: "the helicopter still breaks
+    // too easily when you're coming down, especially on the phone" -- a thumb on the stick is all or nothing, and it met the ground
+    // leaning. Not climbing away, and not for a dead aircraft.
+    const alt = this.radarAlt, sinking = this.linvel.y < -0.5;
+    // Not for a dive: "I can like smash into the ground at like 300 miles an hour, almost at a nosedive, and I'll be fine" was the
+    // complaint the other way. Under ASSIST_MAX m/s and ASSIST_LEAN of lean only.
+    const helped = !window.__noLandAssist && this.linvel.length() < ASSIST_MAX && Math.hypot(this.pitch, this.roll) < ASSIST_LEAN;
+    this._landHelp = helped;
+    const settle = !cold && sinking && alt < ASSIST_H && helped ? clamp01((alt - SKID) / (ASSIST_H - SKID)) : 1;
+    const ease = settle < 1 ? lerp(ASSIST_KEEP, 1, settle) : 1;
+    const wantPitch = cold ? 0 : clamp(c.pitch || 0, -1, 1) * MAX_PITCH * ease;
+    const wantRoll = cold ? 0 : clamp(c.roll || 0, -1, 1) * MAX_ROLL * ease;
     // Kept for the disc, which leads the airframe -- see discPitch below.
     this._askPitch = wantPitch;
     this._askRoll = wantRoll;
@@ -694,6 +712,15 @@ export class FlyingHelicopter {
       this.rollRate = (this.rollRate || 0) + clamp(rRate - (this.rollRate || 0), -step, step);
       this.pitch += this.pitchRate * dt;
       this.roll += this.rollRate * dt;
+    }
+
+    // The last few metres: what lean it has, taken off (see ASSIST_H).
+    if (settle < 1 && !dead) {
+      const k = Math.min(1, (1 - settle) * ASSIST_LEVEL * dt);
+      this.pitch -= this.pitch * k;
+      this.roll -= this.roll * k;
+      this.pitchRate *= 1 - k;
+      this.rollRate *= 1 - k;
     }
 
     // ---- pedals ----
@@ -736,6 +763,21 @@ export class FlyingHelicopter {
       if (tilt > STEEP_FROM) this.linvel.y -= STEEP_SINK * G * Math.min(1, (tilt - STEEP_FROM) / (Math.PI / 2 - STEEP_FROM)) * dt;
     }
     this.linvel.y -= G * dt;
+    // A cushion under it: within CUSHION_H of the ground, a drop faster than CUSHION_DOWN is eased toward it, as the rotor's own
+    // downwash would. Not for a wreck.
+    // A flare: the fastest it may be coming down at this height is what still slows to CUSHION_DOWN by the skids at CUSHION_A. Full down
+    // collective came straight down at 15 m/s and more, and met the ground level and still wrecked (CRASH_SPEED, _struck).
+    // And the speed along the ground eased off in the last few metres down, as a flare's nose-up does: it met the ground at 80 km/h
+    // and more with the stick forward, slid, and the first thing in the way ended it.
+    if (live && !this.disabled && this._landHelp && this.linvel.y < -0.5 && this.radarAlt < ASSIST_H) {
+      const k = Math.min(1, clamp01(1 - (this.radarAlt - SKID) / (ASSIST_H - SKID)) * ASSIST_SLOW * dt);
+      this.linvel.x -= this.linvel.x * k;
+      this.linvel.z -= this.linvel.z * k;
+    }
+    if (live && !this.disabled && this._landHelp && this.linvel.y < -CUSHION_DOWN) {
+      const most = Math.sqrt(CUSHION_DOWN * CUSHION_DOWN + 2 * CUSHION_A * Math.max(0, this.radarAlt - SKID));
+      if (-this.linvel.y > most) this.linvel.y = -most;
+    }
 
     // Drag, lighter on the vertical so a deliberate descent still feels like
     // falling rather than sinking through treacle.
