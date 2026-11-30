@@ -12,6 +12,8 @@ export async function allOk() {
   const g = window.__game;
   if (!g) { window.__ok = document.body.innerText.slice(0, 300); return; }
   g.paused = true;
+  // The daily's tap to start (DailyChallenge._ready), as if tapped.
+  if (g.daily && g.daily.state === 'ready') { g.daily._readyDone = true; g.daily.state = 'countdown'; g.daily.count = 3; }
   const rows = [];
   try {
     for (const star of [0, 2, 5]) {

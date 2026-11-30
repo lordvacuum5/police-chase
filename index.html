@@ -74,6 +74,10 @@
   #dailycount.pop { animation: dpop .9s ease-out; }
   @keyframes dpop { from { transform: translate(-50%, -50%) scale(1.6); opacity: 0.2; } 30% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1); } }
   body.touch #dailycount { font-size: 96px; }
+  /* The words before it: LOADING, then TAP TO START (DailyChallenge._ready). Smaller, so they fit a phone, and gently pulsing. */
+  #dailycount.msg { font-size: 44px; font-weight: 800; letter-spacing: 3px; white-space: nowrap; animation: dpulse 1.4s ease-in-out infinite; }
+  body.touch #dailycount.msg { font-size: 30px; }
+  @keyframes dpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
   .dwin { margin-bottom: 10px; }
   .dsend { display: flex; gap: 8px; justify-content: center; margin: 8px 0 10px; }
   /* The HUD lets clicks through to the game (pointer-events: none on #hud); the name box and its button

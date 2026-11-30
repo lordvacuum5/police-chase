@@ -45,6 +45,8 @@ const DAILY_SLACK = 0.85;
 const DAILY_EXTRA = 10;
 /** The countdown at the start, s; and how long GO stays up once the clock is running, s. */
 const COUNT_FROM = 3;
+/** Before it (DailyChallenge._ready): this long of frames in a row each under READY_FRAME ms; at most READY_MOST s of waiting for that. */
+const READY_SMOOTH = 1.0, READY_FRAME = 40, READY_MOST = 12;
 /** The preset police (see _planSpawns): at the start; then one for each this many metres of route, this far up the route, about this far off it. */
 const SPAWN_START = 4;
 const SPAWN_EVERY = 110;
@@ -707,7 +709,13 @@ export class DailyChallenge {
     // Three, two, one first: "when you first load into the daily challenge ... 3, 2, 1 ... on phone you
     // have to press full screen, it takes a bit of time, and obviously otherwise you lose out time." Car and
     // police held, the clock not running, until GO.
-    this.state = 'countdown';
+    // And before that, ready: "first it takes longer to load, but ... load the entire thing and the entire map and have no lag ... then
+    // have a thing you can just tap anywhere on the screen, and it then starts to count 3, 2, 1." Held as in the countdown until every
+    // piece of the map has been drawn once (Game._warmQueue) and the frames have run smooth for READY_SMOOTH s, then TAP TO START.
+    // Not in a headless rig (paused), which steps the game itself.
+    // Once a page: a run again after that is straight into the countdown, as it was.
+    this.state = g.paused || window.__dailyNoTap || this._readyDone ? 'countdown' : 'ready';
+    if (this.state === 'ready') this._ready();
     this.count = COUNT_FROM;
     this.failedBy = null;
     this.time = 0;
@@ -797,7 +805,46 @@ export class DailyChallenge {
   get over() { return this.state === 'won' || this.state === 'failed'; }
 
   /** Over, or still counting down: the force is held where it is either way. */
-  get frozen() { return this.over || this.state === 'countdown'; }
+  get frozen() { return this.over || this.state === 'countdown' || this.state === 'ready'; }
+
+  /**
+   * Waiting to start (begin): watching the frames, as drawn, until the map is all on the graphics card and READY_SMOOTH s of them in a
+   * row each came within READY_FRAME ms; then TAP TO START, and a tap, a click or a key starts the countdown. READY_MOST s at most of
+   * waiting for smooth, so a slow machine is not held for ever.
+   */
+  _ready() {
+    const g = this.game, token = (this._readyToken = {});
+    this._readyText = 'LOADING';
+    let last = performance.now(), smooth = 0;
+    const t0 = last;
+    const tick = () => {
+      if (this._readyToken !== token || this.state !== 'ready') return;
+      const now = performance.now(), d = now - last;
+      last = now;
+      const warmed = !g._warmQueue || !g._warmQueue.length;
+      smooth = warmed && d < READY_FRAME ? smooth + d : 0;
+      if (smooth >= READY_SMOOTH * 1000 || (warmed && now - t0 > READY_MOST * 1000)) { this._tapToStart(token); return; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  _tapToStart(token) {
+    this._readyText = (document.body.classList.contains('touch') ? 'TAP' : 'CLICK OR PRESS A KEY') + ' TO START';
+    const go = (e) => {
+      if (this._readyToken !== token || this.state !== 'ready') { off(); return; }
+      // Not a click on a button of its own (the menu, the pause): those are theirs.
+      if (e && e.target && e.target.closest && e.target.closest('button, input, a, #pause, #menu')) return;
+      off();
+      this._readyDone = true;
+      this.state = 'countdown';
+      this.count = COUNT_FROM;
+      this._readyText = null;
+    };
+    const off = () => { for (const [ev, fn] of on) window.removeEventListener(ev, fn, true); };
+    const on = [['pointerdown', go], ['keydown', go], ['touchstart', go]];
+    for (const [ev, fn] of on) window.addEventListener(ev, fn, true);
+  }
 
   /**
    * A point on the route `ahead` metres past where you are, on the left-hand lane going your way (`back`
@@ -834,15 +881,15 @@ export class DailyChallenge {
     // Every frame, not once: the police chasing the day's other suspects are driven by game/suspects.js,
     // not the dispatcher, and went on at full throttle. This runs after both, before the physics.
     if (this.state === 'won' || this.state === 'failed') { this._halt(); this._paint(); return; }
-    if (this.state === 'countdown') {
-      this.count -= dt;
+    if (this.state === 'countdown' || this.state === 'ready') {
+      if (this.state === 'countdown') this.count -= dt;
       if (!p.isAircraft) p.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
       if (this.rescue) this.rescue.hold();
       this._halt();
       if (this.type === 'escape' && g.heat.value < 5) g.heat.value = 5;
       if (g.runner && this.type !== 'escape') g.runner.vehicle.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
       this._showCount();
-      if (this.count <= 0) {
+      if (this.state === 'countdown' && this.count <= 0) {
         this.state = 'running';
         if (this.type !== 'escape') this._goChase();
         // Another go at today's: "how many attempts it took ... it took me like 20 attempts today."
@@ -966,12 +1013,14 @@ export class DailyChallenge {
     const el = document.getElementById('dailycount');
     if (!el) return;
     let text = '';
-    if (this.state === 'countdown') text = String(Math.max(1, Math.ceil(this.count)));
+    if (this.state === 'ready') text = this._readyText || 'LOADING';
+    else if (this.state === 'countdown') text = String(Math.max(1, Math.ceil(this.count)));
     else if (this.state === 'running' && this.time < GO_FOR) text = 'GO';
     if (text === this._countShown) return;
     this._countShown = text;
     el.hidden = !text;
     el.textContent = text;
+    el.classList.toggle('msg', this.state === 'ready');
     // Each number pops in afresh.
     el.classList.remove('pop');
     void el.offsetWidth;

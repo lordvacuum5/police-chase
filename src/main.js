@@ -3669,7 +3669,10 @@ class Game {
     const q = this._warmQueue;
     if (!q || !q.length) return null;
     const undo = [];
-    for (let n = 0; n < 40 && q.length; n++) {
+    // Faster while the daily waits to start (DailyChallenge._ready): nobody is driving yet, and it is what it is waiting for. Not
+    // all at once -- every piece drawn in one frame took the graphics away on Wexbury.
+    const batch = this.daily && this.daily.state === 'ready' ? 120 : 40;
+    for (let n = 0; n < batch && q.length; n++) {
       const o = q.pop();
       if (o.isLOD) {
         undo.push(() => { o.autoUpdate = true; });
