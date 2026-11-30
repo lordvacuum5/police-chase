@@ -1065,6 +1065,11 @@ export class Hud {
     // map flash red and blue?" A patrol car stays plain blue, so a flashing
     // dot is a car that is chasing somebody.
     const flashRed = Math.floor(performance.now() / 260) % 2 === 0;
+    // The car checking a known car (game/known.js) is taken off the dispatcher's list too, and vanished from the map just as
+    // it turned to look: "they should start flashing like they're in pursuit, but without a ring around me ... they should
+    // actually keep on the map." Drawn as chasing; the ring round you is the heat's, and that stays 0.
+    const known = this.game.known, checking = known && known.stop && known.stop.unit;
+    if (checking && !dispatcher.units.includes(checking)) onSuspect.add(checking);
     for (const u of [...dispatcher.units, ...onSuspect]) {
       // A wrecked unit is out of the pursuit; leaving it on the map just
       // makes you plan around a car that is never coming.
