@@ -23,6 +23,7 @@ import { MAPS } from '../world/maps.js';
 import { GROUP } from '../physics/world.js';
 import { makeRng, clamp } from '../util/math.js';
 import { AirRescue } from './airrescue.js';
+import { SPECS } from './vehicles.js';
 
 const DAILY_KEY = 'pc.daily';
 const BEST_KEY = 'pc.dailybest';
@@ -37,6 +38,8 @@ const STOP_LIMIT = 150;
 const AIR_LIMIT = 150;
 const RUNNER_START = 140;
 const AIR_NEED = 30;
+/** The getaway car's route is this long, m (_runScript): 150 s at 60 m/s. */
+const RUN_SCRIPT = 9000;
 /** Lone Unit: police cars sent to help you at GO, and no more. */
 const STOP_BACKUP = 2;
 /** The clock, as a share of the route's length over DAILY_PACE. Was 1: "the time limit seems a little bit too easy." */
@@ -112,6 +115,16 @@ function hash(s) {
 
 /** The first day the daily may be on Ashfield: Saturday, so from midnight at the end of Friday evening in the UK. */
 const CITY_FROM = '2026-11-28';
+/**
+ * Held where it is: braked, and kept out of reverse. Held on the brake a stopped car goes into reverse
+ * (Vehicle's two pedals), so a car waiting for GO drove off backwards -- traffic at 16 m/s.
+ */
+export function holdStill(v) {
+  v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+  if (v.gear < 0) v.gear = 1;
+  v.reverseHold = 0;
+}
+
 /** One day on Haldon Vale whatever it fell on (dailyPlan). */
 const HALDON_ON = '2026-11-27';
 
@@ -768,14 +781,72 @@ export class DailyChallenge {
     if (!r) return;
     const q = this._siteAt(RUNNER_START);
     const v = r.vehicle;
+    // As tough as the same car is with you driving it, not the getaway's seven times: "it should have the same amount
+    // of health as if I was driving the Land Rover. And if it gets to 100% damage, it just says you busted them."
+    // (_updateChase.)
+    if (SPECS[v.specKey]) v.spec.durability = SPECS[v.specKey].durability || 1;
     v.repair();
     v.teleport({ x: q.x, y: 0.95 + this._y(q.x, q.z), z: q.z }, Math.atan2(q.tx, q.tz));
     v.setVelocity({ x: 0, y: 0, z: 0 });
     r.running = false;
     r.breakIn = 1e9;
+    // Its way, the same for everybody every time (Runner._planScript).
+    r.script = this.runScript || (this.runScript = this._runScript());
+    r.scriptI = undefined;
+    // Not the police's way out of being stuck (Runner._planners): tried, and it and the route took turns, neither
+    // getting it off the wall, 17 s against it where the Driver's own reversing out took 8 (tests/runscript.js).
+    r.usePlanners = false;
     r.driver.setPath([]);
     r.repathTimer = 0;
     r.goalNode = null;
+  }
+
+  /**
+   * The getaway car's road route, as graph node ids: on down the day's route from where it starts, then on from the end
+   * of it by roads chosen with the day's own numbers (straight on rather than round, and not back where it has been if
+   * there is anywhere else), RUN_SCRIPT metres in all -- more than the clock gives it to drive.
+   */
+  _runScript() {
+    const g = this.game.graph, path = this.route.path;
+    let k = path.length - 1, s = 0;
+    for (let i = 0; i < path.length - 1; i++) {
+      const e = g.edgeBetween(path[i], path[i + 1]);
+      s += e ? e.length : 0;
+      if (s > RUNNER_START + 15) { k = i + 1; break; }
+    }
+    // From the node behind it, so the road it starts on is the route's first.
+    const out = path.slice(Math.max(0, k - 1)), seen = new Set(path);
+    const rng = makeRng(hash(`runscript:${this.day}`));
+    let len = 0;
+    for (let i = 0; i < out.length - 1; i++) { const e = g.edgeBetween(out[i], out[i + 1]); len += e ? e.length : 0; }
+    while (len < RUN_SCRIPT && out.length < 3000) {
+      const cur = out[out.length - 1], prev = out.length > 1 ? out[out.length - 2] : -1;
+      const n = g.nodes[cur], pn = g.nodes[prev];
+      let best = null, bestScore = Infinity;
+      for (const id of n.edges) {
+        const e = g.edges[id];
+        if (!e || e.cut || e.width < 7) continue;
+        const o = g.other(e, cur), on = g.nodes[o];
+        if (!on || on.quarry || o === prev) continue;
+        let turn = 0;
+        if (pn) {
+          const ax = n.x - pn.x, az = n.z - pn.z, bx = on.x - n.x, bz = on.z - n.z;
+          turn = 1 - (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+        }
+        const score = turn + rng() * 0.9 + (seen.has(o) ? 4 : 0);
+        if (score < bestScore) { bestScore = score; best = { o, e }; }
+      }
+      // A dead end: back the way it came.
+      if (!best) {
+        const e = prev >= 0 && g.edgeBetween(cur, prev);
+        if (!e) break;
+        best = { o: prev, e };
+      }
+      out.push(best.o);
+      seen.add(best.o);
+      len += best.e.length;
+    }
+    return out;
   }
 
   /** GO, in Lone Unit and Eyes in the Sky: the getaway car runs, three stars on it, and the clock starts. */
@@ -803,6 +874,9 @@ export class DailyChallenge {
 
   /** Finished or failed: the force stops where it is (see Game._update and _halt). */
   get over() { return this.state === 'won' || this.state === 'failed'; }
+
+  /** Not started yet: loading, TAP TO START, or 3, 2, 1. The traffic is held as well (Game._update). */
+  get waiting() { return this.state === 'countdown' || this.state === 'ready'; }
 
   /** Over, or still counting down: the force is held where it is either way. */
   get frozen() { return this.over || this.state === 'countdown' || this.state === 'ready'; }
@@ -870,7 +944,7 @@ export class DailyChallenge {
    */
   _halt() {
     for (const v of this.game.vehicles) {
-      if (v.isPolice && v !== this.game.player) v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+      if (v.isPolice && v !== this.game.player) holdStill(v);
     }
   }
 
@@ -883,11 +957,11 @@ export class DailyChallenge {
     if (this.state === 'won' || this.state === 'failed') { this._halt(); this._paint(); return; }
     if (this.state === 'countdown' || this.state === 'ready') {
       if (this.state === 'countdown') this.count -= dt;
-      if (!p.isAircraft) p.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+      if (!p.isAircraft) holdStill(p);
       if (this.rescue) this.rescue.hold();
       this._halt();
       if (this.type === 'escape' && g.heat.value < 5) g.heat.value = 5;
-      if (g.runner && this.type !== 'escape') g.runner.vehicle.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+      if (g.runner && this.type !== 'escape') holdStill(g.runner.vehicle);
       this._showCount();
       if (this.state === 'countdown' && this.count <= 0) {
         this.state = 'running';
@@ -947,6 +1021,12 @@ export class DailyChallenge {
     if (this.type === 'stop') {
       if ((p.damage || 0) >= 0.999 || p.disabled) { this._fail('wrecked'); return; }
       if (g.outcome === 'busted' && r) { this._win(); return; }
+      // Wrecked is busted too.
+      if (r && this.time > 0 && ((r.vehicle.damage || 0) >= 0.999 || r.vehicle.disabled)) {
+        if (!g.outcome && g.onBusted) g.onBusted();
+        this._win();
+        return;
+      }
       if (this.time > 3 && g.heat.value <= 0) { this._fail('lost'); return; }
     } else {
       if (g.heat.value < 3) g.heat.value = 3;

@@ -182,6 +182,23 @@ const CUT_FROM = 140;
 
 /** The posted limit is what an ordinary car does, in m/s. */
 const CRUISE_CAP = 22;
+/** _planScript: on a road of the route within this, m; looking this many roads past where it was; a node reached this near, m; and this many nodes of route driven to at once. */
+const SCRIPT_SNAP = 14;
+const SCRIPT_LOOK = 4;
+const SCRIPT_REACH = 12;
+const SCRIPT_AHEAD = 6;
+/**
+ * Its corners as the road has them, not cut: the day's route goes down lanes, and cut at 16 m on an 8 m lane's bend it
+ * went through the inside of it and into a wall for ten seconds (tests/runscript.js, Haldon, 1 December).
+ */
+const SCRIPT_CORNER = LANE_CORNER;
+/** Nearer the middle than RUN_LANE: on an 8 m lane its side of the road had a building at the edge of it. */
+const SCRIPT_LANE = 1.0;
+/** And steering harder than this, at most this much throttle. */
+const SCRIPT_LOCK = 0.6;
+const SCRIPT_LOCK_POWER = 0.45;
+/** Only moving faster than this, m/s: pulling away from a standstill (or off a wall) needs the power. */
+const SCRIPT_LOCK_FROM = 3;
 
 const _dir = { x: 0, z: 0 };
 
@@ -321,6 +338,56 @@ export class Runner {
   }
 
   /**
+   * The daily challenge's getaway: one road route, the same for everybody (`script`, graph node ids, from
+   * DailyChallenge._runScript), rather than wherever is furthest from the police this second. "The getaway car on
+   * today's daily challenge doesn't always do the same route ... If it gets pushed off, it tries to go back to the road
+   * and go on the same route." `scriptI` is the node it is making for; when it is on a road of the route it takes it
+   * from there, and off it, it finds its way back to that node by road and carries on.
+   */
+  _planScript() {
+    const g = this.game.graph, v = this.vehicle, sc = this.script, P = v.position;
+    if (this.scriptI === undefined) this.scriptI = 1;
+    // On one of the route's roads (a little behind or ahead of where it was), it is making for that road's far end.
+    const snap = g.nearestEdge(P.x, P.z, SCRIPT_SNAP);
+    let onEdge = false;
+    if (snap) {
+      for (let j = Math.max(0, this.scriptI - 1); j < Math.min(sc.length - 1, this.scriptI + SCRIPT_LOOK); j++) {
+        if (g.edgeBetween(sc[j], sc[j + 1]) === snap.edge) { this.scriptI = j + 1; onEdge = true; break; }
+      }
+    }
+    // Reached the node: on to the next.
+    while (this.scriptI < sc.length - 1) {
+      const n = g.nodes[sc[this.scriptI]];
+      if (!n || dist2(P.x, P.z, n.x, n.z) > SCRIPT_REACH) break;
+      this.scriptI++;
+      onEdge = true;
+    }
+    if (this.scriptI >= sc.length - 1) return this._plan();   // the end of it: as it would anyway
+    const i = this.scriptI, ahead = sc.slice(i - 1, i + SCRIPT_AHEAD);
+    let pts;
+    if (onEdge) {
+      // Down the route from the road it is on, with the junctions rounded, from the point nearest it on.
+      pts = g.pathToPoints(ahead, SCRIPT_LANE, true, SCRIPT_CORNER);
+      let k = 0, best = Infinity;
+      for (let j = 0; j < Math.min(pts.length, 40); j++) {
+        const d = dist2(P.x, P.z, pts[j].x, pts[j].z);
+        if (d < best) { best = d; k = j; }
+      }
+      pts = pts.slice(k);
+    } else {
+      // Pushed off: back by road to the node it was making for, then on as before.
+      pts = g.pathFromPosition(P.x, P.z, v.forward.x, v.forward.z, sc[i], SCRIPT_LANE, Infinity, v.speed, SCRIPT_CORNER,
+        { cuts: false, minWidth: v.spec.dims.w + CUT_CLEARANCE });
+      const more = g.pathToPoints(sc.slice(i, i + SCRIPT_AHEAD), SCRIPT_LANE, true, SCRIPT_CORNER);
+      pts = pts.concat(more.slice(1));
+    }
+    if (pts.length < 2) return false;
+    this.driver.setPath(pts);
+    this.goalNode = sc[Math.min(sc.length - 1, i + SCRIPT_AHEAD - 1)];
+    return true;
+  }
+
+  /**
    * Stopped, with a police car on top of it. See PIN_GAP.
    *
    * Deliberately a shade more generous than the arrest test in heat.js -- it
@@ -426,7 +493,7 @@ export class Runner {
     this.driver.allowOffRoad = this.running;
     // Plan for the corner it is actually being given, which is not the same
     // corner in the two modes. See CUT_ARC.
-    this.driver.arcFloor = this.running ? CUT_ARC : 6;
+    this.driver.arcFloor = this.running && !this.script ? CUT_ARC : 6;
     this.driver.limitScale = !this.running ? 1.0
       : (this.clearFor > CALM_AFTER ? 1.2 : 3.0);
 
@@ -449,7 +516,7 @@ export class Runner {
     // was heading for has stopped being the safe one -- which is what happens
     // the moment a unit gets in front of it.
     if (this.repathTimer <= 0 || !this.driver.hasPath || this.driver.remaining(30) < 30) {
-      if (this._plan()) this.repathTimer = REPATH;
+      if (this.script && this.running ? this._planScript() : this._plan()) this.repathTimer = REPATH;
       else this.repathTimer = 0.4;
     }
 
@@ -472,7 +539,11 @@ export class Runner {
     // it into a wall.
     const cap = !this.running ? CRUISE_CAP
       : (this.clearFor > CALM_AFTER ? 26 : Infinity);
-    v.setControls(this.driver.followPath(dt, cap));
+    const c = this.driver.followPath(dt, cap);
+    // On the daily's route, off the power with the wheel hard over: full throttle at full lock spun it on Haldon's
+    // hairpin, round past the road and into a building, ten seconds stuck there (tests/runscript.js).
+    if (this.script && this.running && v.forwardSpeed > SCRIPT_LOCK_FROM && Math.abs(c.steer) > SCRIPT_LOCK) c.throttle = Math.min(c.throttle, SCRIPT_LOCK_POWER);
+    v.setControls(c);
   }
 
   /**

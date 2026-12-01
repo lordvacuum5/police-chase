@@ -125,7 +125,8 @@ export class Garage {
   _siteSearch(maxD, anyFall, farMin = 0.8) {
     const game = this.game;
     const g = game.graph;
-    const start = game.startPlace ? game.startPlace.position : { x: 0, z: 0 };
+    const from = game.garageFrom || game.startPlace;
+    const start = from ? from.position : { x: 0, z: 0 };
 
     // Everything solid, as circles in a coarse grid. Circles round a building's
     // box are generous, which only ever rules out a spot that was fine.

@@ -75,7 +75,7 @@ import { ChaseCamera } from './game/camera.js';
 import { Replay } from './game/replay.js';
 import { Dents } from './game/dents.js';
 import { Ambience, soundCheck } from './game/ambience.js';
-import { DailyChallenge, dailyActive, dailyPlan } from './game/daily.js';
+import { DailyChallenge, dailyActive, dailyPlan, holdStill } from './game/daily.js';
 import { Hud } from './game/hud.js';
 import { PauseMenu, savedVolume, slowMoOn } from './game/pausemenu.js';
 import { Input } from './core/input.js';
@@ -723,6 +723,10 @@ class Game {
           this.player = this.createVehicle(car, car, d.route.start.position, d.route.start.heading, {});
         }
         this.startPlace = d.route.start;
+        // The repair station where it is on the map any other day, which is placed from the ordinary start, not the
+        // route's: "why is the repair station in a different place on the daily challenge? ... It just is more open for
+        // bugs, and then people get confused." (Garage._siteSearch.)
+        this.garageFrom = this._placeOnRoad(this.graph.nearestNode(0, -240));
         return;
       }
       d.dispose();
@@ -4008,7 +4012,11 @@ class Game {
       pumpPlanner();
       if (this.runner) this._runnerSight(dt);
       this.roadblocks.update(dt, hunted);
-      this.traffic.update(dt);
+      // Held, with everything else, until GO: "the loading thing, really good, right? But traffic and everything
+      // still moves. The getaway car basically got stuck in traffic." Waiting longer to tap moved it on further.
+      if (this.daily && this.daily.waiting) {
+        for (const c of this.traffic.cars) if (c.v && !c.v.removed && !c.v.dormant) holdStill(c.v);
+      } else this.traffic.update(dt);
       this.graph.queryY = null;
       this.suspects.update(dt);
       this.graph.queryY = null;

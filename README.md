@@ -11081,3 +11081,29 @@ makes small objects, is how this profiler shows allocating and collecting them. 
 
 And a bug that cost every Ashfield load: the menu's car photos are taken by stepping the game with the fog switched off, and Ashfield's traffic reads the fog, so it threw, nothing was kept, and every
 load tried again (0.6 s, and the menu never got its photos there). The fog is off only for the photo now. The first load after this takes them once, about 7 s on Ashfield; after that, never.
+
+### The daily's getaway car: one route, your car's health, nothing moving before GO, the usual repair station
+
+*"The getaway car on today's daily challenge doesn't always do the same route ... If it gets pushed off, it tries to go
+back to the road and go on the same route."* In Lone Unit and Eyes in the Sky the getaway car now drives one road route
+(`DailyChallenge._runScript`): on down the day's route from where it starts, then on by roads chosen with the day's
+own numbers (straight on rather than round, not back where it has been), 9 km in all. `Runner._planScript` follows
+it: on one of the route's roads it carries on from there; pushed off, it goes back by road to the node it was making
+for. tests/runscript.js, Haldon, 1 December: on the route 99% of the time, the same nodes in the same order run after
+run; shoved 25 m off the road at 40 s, back on it and on the same route by 61 s.
+Its corners are the road's own (9 m, not cut at 16), it keeps 1 m off the middle instead of 2.4, and with the wheel
+past 0.6 above 3 m/s it has at most 0.45 throttle. Stuck on Haldon's hairpin lane, by how long it stood still in the
+first 50 s: cut corners at 2.4 m, 8-10 s; with the police's local planner as well, 17 s (the planner and the route
+took turns and neither got it off the wall; taken back out); the throttle cap at any speed, 32.5 s (it could not
+pull off the wall); the cap above 3 m/s only, 7.25 and 7.5 s; and 1 m off the middle, 0.5, 2 and 2 s.
+
+*"It should have the same amount of health as if I was driving the Land Rover. And if it gets to 100% damage, it just
+says you busted them."* Its durability is now the car's own (the Runner's 3.2, not the getaway's 7.0), and wrecked
+is busted: CHALLENGE COMPLETE.
+
+*"Traffic and everything still moves. The getaway car basically got stuck in traffic."* Traffic is held until GO
+(`DailyChallenge.waiting`). Held on the brake, a stopped car goes into reverse, so the held traffic drove off
+backwards at 16 m/s; `holdStill` keeps it in gear. Ten seconds waiting: the most any traffic car moved, 0.19 m.
+
+*"Why is the repair station in a different place on the daily challenge?"* It was placed from the day's start; it is
+placed from the map's own start now (`Game.garageFrom`). Haldon: (79, -44) both ways.
