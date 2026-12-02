@@ -11217,3 +11217,9 @@ Not on localhost (development would be served old code) unless `?sw=1`.
 Tested here: first open, the copy made (126 files); the server stopped, the page reloaded and Haldon loaded with all 11
 car models, 0 errors; a new version published, the bar shown in the world, tapped, the warning, UPDATE, the new copy in
 use and the old one deleted; on the menu, tapped, straight to the new one.
+
+*"There's a white rim around it ... all I can see is like the bumper and a bit of the windscreen."* Android shows the
+middle two-thirds of an app icon and pads the rest; the maskable icon was the full-frame picture, so it was cut to the
+car's middle. Now its own: the picture at 70% in the middle, its edge faded (a rounded 22% feather) into a blurred,
+darkened copy of itself spread to the edges (resources/icons/icon-maskable-*.png): the whole car inside the part
+Android keeps, and no edge to see.
