@@ -11195,3 +11195,25 @@ attached to the actual bonnet."* The seat was on the body, but where it looked t
 rumble moved the camera, and the clearance over the ground could lift it: on a hard landing, through the bodywork. The
 bonnet view now takes the car's own turn, looking 2.7 degrees below its nose; a knock shakes the view, not the seat.
 Dropped 6 m with a full shake and rumble: 1.064 m up from the car the whole way.
+
+### An app: installable, offline, updated in the background
+
+*"I would want the game to be playable offline ... a lot of the time I'm offline in Bristol."* And the free server sleeps:
+*"when you go into the app or the website, it just takes forever to load."* The game is now an installable app (a PWA):
+manifest.webmanifest, the icon (the user's pick of four Gemini made, cut at resources/icons: 512, 192, 180 for iPhones,
+48 for the tab; the same picture as Android's maskable one, its edges only shaving the mirrors' tips in a circle), and
+sw.js, which keeps a whole copy of the game -- every file in version.json, 126 files, 36.8 MB -- and plays it from that,
+online or not. The server is only asked what the newest version is.
+
+version.json is made at deploy (tools/version.py, in the workflow): the commit, and a hash of every file. On each open
+(and coming back to it, at most every 10 min) the app asks for it past every cache; a new version is downloaded in the
+background into a cache of its own, only the files whose hash changed, and then *"a little ... new update available. You
+press it ... if you're on the menu, then it should just instantly refresh. But if you're in the world ... a warning
+saying you will lose your progress ... a little ... bar at the bottom showing how long left until [it] vanishes ... not
+very intrusive ... like 10 seconds."* (src/core/appupdate.js). Ignored, it is offered again next time. /api, the socket
+and version.json always go to the network; the daily table needs it, the daily itself does not.
+Not on localhost (development would be served old code) unless `?sw=1`.
+
+Tested here: first open, the copy made (126 files); the server stopped, the page reloaded and Haldon loaded with all 11
+car models, 0 errors; a new version published, the bar shown in the world, tapped, the warning, UPDATE, the new copy in
+use and the old one deleted; on the menu, tapped, straight to the new one.

@@ -48,6 +48,7 @@ app.UseResponseCompression();
 // WebAssembly needs application/wasm for the streaming compile.
 var contentTypes = new FileExtensionContentTypeProvider();
 contentTypes.Mappings[".js"] = "text/javascript";
+contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
 contentTypes.Mappings[".mjs"] = "text/javascript";
 contentTypes.Mappings[".wasm"] = "application/wasm";
 contentTypes.Mappings[".glb"] = "model/gltf-binary";

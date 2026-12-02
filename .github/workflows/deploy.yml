@@ -64,8 +64,10 @@ jobs:
         run: |
           mkdir -p build/wwwroot
           cp server/*.csproj server/*.cs build/
-          cp index.html build/wwwroot/
+          cp index.html manifest.webmanifest sw.js build/wwwroot/
           cp -r src vendor resources build/wwwroot/
+          # The installed app's version: every file and a hash of each (tools/version.py, sw.js).
+          python3 tools/version.py build/wwwroot "${GITHUB_SHA}"
           echo "staged $(find build/wwwroot -type f | wc -l) files"
 
       - name: Build

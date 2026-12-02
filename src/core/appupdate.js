@@ -1,0 +1,75 @@
+// The installed app's updates, as the player asked for them (sw.js keeps the copy and downloads new versions in the background).
+//
+// "It should like appear like a little ... new update available. You press it, and then ... if you're on the menu, then it should
+// just instantly refresh. But if you're in the world, then it should like have a warning saying you will lose your progress ... have a
+// little almost bar at the bottom showing how long left until the [thing] vanishes. And it shouldn't be very intrusive ... make it
+// last there for like 10 seconds."
+//
+// Checked when the game opens and when it comes back to the front (at most every CHECK_EVERY): a new version found and downloaded,
+// the bar shows for BAR_FOR seconds. Not on this machine's own server (development), unless ?sw=1.
+
+const BAR_FOR = 10;
+const CHECK_EVERY = 10 * 60 * 1000;
+
+export function startAppUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  let forced = false;
+  try { forced = /[?&]sw=1\b/.test(location.search) || sessionStorage.getItem('pc.sw') === '1'; if (forced) sessionStorage.setItem('pc.sw', '1'); } catch (e) { /* storage blocked */ }
+  if (local && !forced) return;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'update-ready') showBar();
+    if (m.type === 'applied') location.reload();
+  });
+  let last = 0;
+  const check = () => {
+    last = Date.now();
+    navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage({ type: 'check' }); }).catch(() => {});
+  };
+  check();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > CHECK_EVERY) check(); });
+}
+
+function apply() {
+  navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage({ type: 'apply' }); });
+  // If the worker never answers (it was replaced), reload anyway after a moment.
+  setTimeout(() => location.reload(), 4000);
+}
+
+/** On the menu: nothing to lose. */
+function onMenu() {
+  const m = document.getElementById('menu');
+  return !!m && !m.classList.contains('gone');
+}
+
+let bar = null;
+
+function showBar() {
+  if (bar) return;
+  bar = document.createElement('button');
+  bar.type = 'button';
+  bar.id = 'updatebar';
+  bar.innerHTML = '<span>New update available &middot; <b>tap to update</b></span><i></i>';
+  bar.style.setProperty('--bar-for', `${BAR_FOR}s`);
+  document.body.appendChild(bar);
+  const gone = setTimeout(() => { if (bar) { bar.remove(); bar = null; } }, BAR_FOR * 1000);
+  bar.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearTimeout(gone);
+    if (bar) { bar.remove(); bar = null; }
+    if (onMenu()) apply();
+    else confirmUpdate();
+  });
+}
+
+function confirmUpdate() {
+  const box = document.createElement('div');
+  box.id = 'updateask';
+  box.innerHTML = '<div class="card"><b>Update now?</b><p>The game will restart, and you will lose what you are doing in this run.</p>'
+    + '<div class="row"><button type="button" class="yes">UPDATE</button><button type="button" class="no">NOT NOW</button></div></div>';
+  document.body.appendChild(box);
+  box.querySelector('.yes').addEventListener('click', (e) => { e.stopPropagation(); box.remove(); apply(); });
+  box.querySelector('.no').addEventListener('click', (e) => { e.stopPropagation(); box.remove(); });
+}
