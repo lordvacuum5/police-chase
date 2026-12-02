@@ -12,6 +12,7 @@ const BAR_FOR = 10;
 const CHECK_EVERY = 10 * 60 * 1000;
 
 export function startAppUpdates() {
+  installButton();
   if (!('serviceWorker' in navigator)) return;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   let forced = false;
@@ -72,4 +73,39 @@ function confirmUpdate() {
   document.body.appendChild(box);
   box.querySelector('.yes').addEventListener('click', (e) => { e.stopPropagation(); box.remove(); apply(); });
   box.querySelector('.no').addEventListener('click', (e) => { e.stopPropagation(); box.remove(); });
+}
+
+/**
+ * INSTALL APP on the menu: "I can't see an option at the bottom of the website to install the app." Chrome's own offer is in its
+ * menu (a phone) or the address bar (a computer), never on the page; this asks for it from the page. Where the browser will offer it
+ * (Chrome, Edge: `beforeinstallprompt`), the button opens its box; on an iPhone, which has no such box, it says how (Share, Add to Home
+ * Screen). Not shown inside the installed app, or where neither can be done.
+ */
+function installButton() {
+  const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  if (installed) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let offer = null;
+  const btn = () => document.getElementById('installbtn');
+  const help = (html) => { const h = document.getElementById('installhelp'); if (h) { h.innerHTML = html; h.hidden = false; } };
+  const show = () => { const b = btn(); if (b) b.hidden = false; };
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; show(); });
+  window.addEventListener('appinstalled', () => { const b = btn(); if (b) b.hidden = true; offer = null; help('Installed. Open <b>Police Chase</b> from your home screen.'); });
+  const wire = () => {
+    const b = btn();
+    if (!b) { setTimeout(wire, 300); return; }
+    if (ios) b.hidden = false;
+    b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (offer) {
+        offer.prompt();
+        try { await offer.userChoice; } catch (err) { /* closed */ }
+        offer = null;
+        b.hidden = true;
+      } else if (ios) {
+        help('In <b>Safari</b>: tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>.');
+      }
+    });
+  };
+  wire();
 }

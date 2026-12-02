@@ -82,6 +82,8 @@ async function check() {
   } catch (err) { return; }    // offline, or the server is not answering: next time
   if (!info || !info.version || !info.files) return;
   const now = await activeVersion();
+  // What the first load kept as it went, once a full copy is in use.
+  if (now) caches.delete('pc-boot');
   if (info.version === now) return;
   const ready = await meta('/__ready');
   if (ready === info.version) { if (now) tell({ type: 'update-ready', version: info.version }); return; }

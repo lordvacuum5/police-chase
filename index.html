@@ -875,6 +875,14 @@
   }
 /* The idle camera (game/idlecam.js): the HUD out of the way of the view. */
 body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
+/* "Install app" on the menu (src/core/appupdate.js). */
+#installbtn {
+  display: block; margin: -4px auto 12px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--blue);
+  background: rgba(78, 163, 255, 0.14); color: var(--ink); font: 700 13px/1.2 system-ui, sans-serif; letter-spacing: 0.06em; cursor: pointer;
+}
+#installbtn span { color: var(--dim); font-weight: 600; letter-spacing: 0.02em; }
+#installhelp { max-width: 360px; margin: -6px auto 12px; color: var(--dim); font: 13px/1.45 system-ui, sans-serif; text-align: center; }
+#installhelp b { color: var(--ink); }
 /* "New update available" (src/core/appupdate.js): small, low down, gone in ten seconds -- the line under it shows how long. */
 #updatebar {
   position: fixed; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%); z-index: 60;
@@ -1033,6 +1041,9 @@ body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
 
 <div id="menu" class="gone">
   <h1>POLICE CHASE</h1>
+  <!-- Install as an app (src/core/appupdate.js): shown only where it can be, and not inside the app itself. -->
+  <button id="installbtn" type="button" hidden>INSTALL APP &middot; <span>plays offline</span></button>
+  <div id="installhelp" hidden></div>
   <div id="mode" role="group" aria-label="How to play"></div>
   <div id="netpanel" hidden>
     <div class="netrow">
