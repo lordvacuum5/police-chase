@@ -11129,7 +11129,9 @@ alone: still 3 used (the cookie).
 they will arrest you."* game/blocking.js. Traffic now records what it is waiting on (`inWay`), and a queue is followed
 back to you. 40 s of it, not wanted, and Control puts it out; the nearest patrol car (or a new one) says it will look,
 comes, and blips its lights and siren in sight of you; 12 s more and you are arrested. Drive off and it goes back to its
-beat. Wexbury: reported at 40 s, the unit 161 m off on scene at 35 s, three blips, arrested.
+beat. Wexbury: reported at 40 s, the unit 161 m off on scene at 35 s, three blips, arrested. Then: *"it should actually just be if you're blocking like 3 or more
+traffic cars for 20 seconds"* -- `HELD_UP` 3, `REPORT_AFTER` 20. Wexbury: the queue reached 3 at 26 s parked across
+Gasworks Lane, reported 20 s later, a unit on its way 3 s after that.
 
 *"If you are AFK for ... a minute ... the camera ... starts going above your car and ... zooms out and starts ... doing
 cinematic shots of ... the map ... if you move again ... you just snap back."* game/idlecam.js: a minute without a key,

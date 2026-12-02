@@ -5,7 +5,7 @@
 // and then say where it is, and then a unit voice comes over ... we're going to have a look. And then when they see you, they'll flash
 // their lights, honk the horn a bit. And then if you just still don't move, then they will arrest you."
 //
-// Not wanted, your own car, stopped, with traffic queued behind it (Traffic records what each car is waiting on, `inWay`): REPORT_AFTER
+// Not wanted, your own car, stopped, with HELD_UP traffic cars queued behind it (Traffic records what each car is waiting on, `inWay`): REPORT_AFTER
 // seconds of it and Control puts it out; the nearest patrol car (or a new one) says it will look, is taken off the force's board and
 // driven to you, as the car that comes to look at a known car is (game/known.js). In sight and close, it blips its lights and siren
 // every BLIP_EVERY s; still there after ARREST_AFTER s of that, you are arrested. Moving off lets it go back to its beat.
@@ -13,8 +13,12 @@
 import { ROLE } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
 
-/** Seconds of holding the traffic up before it is reported. */
-const REPORT_AFTER = 40;
+/**
+ * Seconds of holding the traffic up before it is reported, and how many cars it takes: "it should actually just be if you're
+ * blocking like 3 or more traffic cars for 20 seconds". Was 40 s of any one.
+ */
+const REPORT_AFTER = 20;
+const HELD_UP = 3;
 /** A car waiting this near, m, counts; this many cars down a queue are followed back to you. */
 const QUEUE_NEAR = 60;
 const QUEUE_DEPTH = 8;
@@ -45,22 +49,23 @@ export class TrafficBlock {
     this.again = 0;
   }
 
-  /** Is a traffic car waiting, directly or down a queue, on your car? */
-  _holdingUp() {
+  /** How many traffic cars are waiting, directly or down a queue, on your car. */
+  _heldUp() {
     const g = this.game, p = g.player, cars = g.traffic && g.traffic.cars;
-    if (!cars || !cars.length) return false;
+    if (!cars || !cars.length) return 0;
+    let n = 0;
     const byV = new Map();
     for (const c of cars) byV.set(c.v, c);
     for (const c of cars) {
       if (!c.inWay || c.v.speed > 1 || dist2(c.v.position.x, c.v.position.z, p.position.x, p.position.z) > QUEUE_NEAR) continue;
       let o = c.inWay;
       for (let k = 0; k < QUEUE_DEPTH && o; k++) {
-        if (o === p) return true;
+        if (o === p) { n++; break; }
         const oc = byV.get(o);
         o = oc && oc.v.speed < 1 ? oc.inWay : null;
       }
     }
-    return false;
+    return n;
   }
 
   update(dt) {
@@ -73,7 +78,7 @@ export class TrafficBlock {
     this.again = Math.max(0, this.again - dt);
     const still = p.speed < 1;
     this.movedFor = p.speed > MOVED_SPEED ? this.movedFor + dt : 0;
-    const holding = still && this._holdingUp();
+    const holding = still && this._heldUp() >= HELD_UP;
     this.clearFor = holding ? 0 : this.clearFor + dt;
     if (holding) this.blockedFor += dt;
     // Once a unit is on its way only driving off ends it: the queue can melt away round you (traffic finds a way past).
