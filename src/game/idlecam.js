@@ -5,8 +5,8 @@
 // kind of just doing cinematic shots of kind of the map ... if you move again with the cinematic shots, it just ... snap[s] back."
 //
 // IDLE_AFTER seconds without a key, a click, a touch, the mouse or a pad, in a game that is running (not paused, not the daily): first
-// up and away from the car, then shots round the map, one after another -- a slow turn round the car from high up, a drift over
-// somewhere else, a run along a road -- with the HUD faded out. Anything at all and it is back behind the car at once.
+// up and away from the car, then shots round the map, one after another -- runs along the roads, or a police chase after a
+// civilian followed from above -- with the HUD faded out. Anything at all and it is back behind the car at once.
 
 import * as THREE from 'three';
 
@@ -14,9 +14,14 @@ import * as THREE from 'three';
 const IDLE_AFTER = 60;
 /** How long the first shot (up from the car) and each after it last, s. */
 const RISE_FOR = 9;
-const SHOT_FOR = 11;
-/** A run along a road wants one at least this long, m (a 10 m one barely moved). */
-const ROAD_MIN = 90;
+/** A run along the roads: a route at least this long, m; flown at this pace, m/s, for at most this long, s; looking this far ahead, m. */
+const ROAD_MIN = 200;
+const ROAD_PACE = 17;
+const ROAD_MAX = 18;
+const ROAD_LOOK = 40;
+/** A chase shot lasts this long, s, from one of these places relative to the chased car (m behind, m to the side, m up). */
+const CHASE_FOR = 12;
+const CHASE_VIEWS = [{ back: 26, side: 0, up: 16 }, { back: 8, side: 28, up: 12 }, { back: 14, side: 0, up: 45 }];
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const ease = (t) => t * t * (3 - 2 * t);
@@ -54,6 +59,7 @@ export class IdleCam {
       else return;
     }
     this.t += dt;
+    this.dt = dt;
     const s = this.shot;
     if (this.t > s.dur) { this._next(); }
     this._pose(this.shot, Math.min(1, this.t / this.shot.dur), cam);
@@ -81,33 +87,52 @@ export class IdleCam {
     if (g.player && g.camera3) g.camera3.snapTo(g.player);
   }
 
-  /** The next shot: round the car, over somewhere, or along a road, in turn. */
+  /**
+   * The next shot. A police chase after a civilian, if there is one, followed from above ("If police cars are in a chase with a
+   * civilian vehicle ... follow them from above a bit. Do some cinematic shots of the police cars ... as they chase"); otherwise a
+   * run along the roads ("I really liked it when it was like following sort of the road"). Not round buildings any more: "I don't
+   * think you should really circle around buildings."
+   */
   _next() {
     const g = this.game, p = g.player, gr = g.graph;
     this.t = 0;
     this.n++;
-    const kind = ['orbit', 'drift', 'road'][this.n % 3];
-    if (kind === 'orbit' || !gr || !gr.nodes.length) {
-      this.shot = { kind: 'orbit', dur: SHOT_FOR + 3, centre: p.position.clone(), r: 45 + Math.random() * 25, h: 30 + Math.random() * 25, a0: Math.random() * Math.PI * 2, turn: (Math.random() < 0.5 ? -1 : 1) * 0.7 };
+    const chase = this._chase();
+    if (chase) {
+      const view = CHASE_VIEWS[this.n % CHASE_VIEWS.length];
+      this.shot = { kind: 'chase', dur: CHASE_FOR, v: chase.v, s: chase, view, pos: null, look: null };
       return;
     }
-    const n = this._place(p.position, 150, 700);
-    // Along its longest road, if that is long enough to be worth the run.
-    let e = null;
-    for (const id of n.edges || []) { const x = gr.edges[id]; if (x && x.points && x.points.length > 1 && (!e || x.length > e.length)) e = x; }
-    if (kind === 'drift' || !e || e.length < ROAD_MIN) {
-      const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 40, h = 35 + Math.random() * 45;
-      const centre = new THREE.Vector3(n.x, this._ground(n.x, n.z), n.z);
-      this.shot = {
-        kind: 'drift', dur: SHOT_FOR, look: centre,
-        from: new THREE.Vector3(n.x + Math.sin(a) * r, centre.y + h, n.z + Math.cos(a) * r),
-        to: new THREE.Vector3(n.x + Math.sin(a + 0.9) * r * 0.8, centre.y + h * 0.7, n.z + Math.cos(a + 0.9) * r * 0.8),
-      };
+    // A route of a few hundred metres from somewhere off a way, flown along at a road-following pace.
+    for (let tries = 0; tries < 8 && gr && gr.nodes.length; tries++) {
+      const a = this._place(p.position, 120, 900), b = this._place(a, 280, 700);
+      const path = a && b && a !== b ? gr.route(a.id, b.id) : null;
+      if (!path || path.length < 2) continue;
+      const pts = gr.pathToPoints(path, 0, true, 16);
+      if (pts.length < 3) continue;
+      const cum = [0];
+      for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+      const len = cum[cum.length - 1];
+      if (len < ROAD_MIN) continue;
+      this.shot = { kind: 'road', dur: Math.min(ROAD_MAX, len / ROAD_PACE), pts, cum, len, h: 11 + Math.random() * 9 };
       return;
     }
-    // Along a road from the place: low and quick-ish, looking ahead.
-    const pts = e.a === n.id ? e.points : e.points.slice().reverse();
-    this.shot = { kind: 'road', dur: SHOT_FOR, pts, len: e.length, h: 9 + Math.random() * 10 };
+    // Nowhere to fly: up over the car.
+    this.shot = { kind: 'rise', dur: RISE_FOR, from: g.camera.position.clone(),
+      to: new THREE.Vector3(p.position.x, p.position.y + 60, p.position.z + 40), look: p.position.clone() };
+  }
+
+  /** A civilian being chased by the police now (game/suspects.js), nearest you first. */
+  _chase() {
+    const sus = this.game.suspects, p = this.game.player;
+    if (!sus || !sus.list) return null;
+    let best = null, bd = Infinity;
+    for (const s of sus.list) {
+      if (s.state !== 'run' || !s.v || s.v.removed || !s.units || !s.units.length) continue;
+      const d = Math.hypot(s.v.position.x - p.position.x, s.v.position.z - p.position.z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
   }
 
   /** A node between `near` and `far` metres from `at`, or any. */
@@ -134,16 +159,30 @@ export class IdleCam {
       cam.position.lerpVectors(s.from, s.to, ease(t));
       _a.copy(p.position);
       cam.lookAt(_a);
-    } else if (s.kind === 'orbit') {
-      const a = s.a0 + s.turn * t;
-      cam.position.set(s.centre.x + Math.sin(a) * s.r, s.centre.y + s.h, s.centre.z + Math.cos(a) * s.r);
-      cam.lookAt(s.centre);
-    } else if (s.kind === 'drift') {
-      cam.position.lerpVectors(s.from, s.to, ease(t));
+    } else if (s.kind === 'chase') {
+      // Above and behind (or beside, or high over) the car being chased, eased after it, looking between it and the nearest unit.
+      const v = s.v;
+      if (v.removed || s.s.state !== 'run') { this.t = s.dur; return; }
+      const f = v.forward, w = s.view;
+      _a.set(v.position.x - f.x * w.back + f.z * w.side, v.position.y + w.up, v.position.z - f.z * w.back - f.x * w.side);
+      let near = null, nd = Infinity;
+      for (const u of s.s.units) {
+        if (!u.vehicle || u.vehicle.removed) continue;
+        const d = u.vehicle.position.distanceTo(v.position);
+        if (d < nd) { nd = d; near = u.vehicle; }
+      }
+      _b.copy(v.position);
+      if (near && nd < 120) _b.lerp(near.position, 0.3);
+      const k = 1 - Math.exp(-(this.dt || 0.016) * 2.2);
+      if (!s.pos) { s.pos = _a.clone(); s.look = _b.clone(); }
+      s.pos.lerp(_a, k);
+      s.look.lerp(_b, k * 1.5);
+      cam.position.copy(s.pos);
       cam.lookAt(s.look);
     } else {
-      // Along the road's line, a little ahead of where it is, looking further on.
-      const at = this._along(s.pts, t * 0.75, _a), ahead = this._along(s.pts, Math.min(1, t * 0.75 + 0.2), _b);
+      // Along the route at ROAD_PACE, a little above it, looking down it a way ahead.
+      const d = Math.min(s.len, t * s.dur * ROAD_PACE);
+      const at = this._at(s, d, _a), ahead = this._at(s, Math.min(s.len, d + ROAD_LOOK), _b);
       cam.position.set(at.x, this._ground(at.x, at.z) + s.h, at.z);
       ahead.y = this._ground(ahead.x, ahead.z) + 2;
       cam.lookAt(ahead);
@@ -151,19 +190,12 @@ export class IdleCam {
     cam.updateMatrixWorld();
   }
 
-  /** The point `f` of the way along a polyline. */
-  _along(pts, f, out) {
-    let total = 0;
-    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-    let want = total * Math.max(0, Math.min(1, f));
-    for (let i = 1; i < pts.length; i++) {
-      const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-      if (want <= l || i === pts.length - 1) {
-        const k = l ? Math.min(1, want / l) : 0;
-        return out.set(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, 0, pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k);
-      }
-      want -= l;
-    }
-    return out.set(pts[0].x, 0, pts[0].z);
+  /** The point `d` metres along a route shot's line. */
+  _at(s, d, out) {
+    const { pts, cum } = s;
+    let k = 1;
+    while (k < cum.length - 1 && cum[k] < d) k++;
+    const seg = cum[k] - cum[k - 1], f = seg ? Math.min(1, Math.max(0, (d - cum[k - 1]) / seg)) : 0;
+    return out.set(pts[k - 1].x + (pts[k].x - pts[k - 1].x) * f, 0, pts[k - 1].z + (pts[k].z - pts[k - 1].z) * f);
   }
 }

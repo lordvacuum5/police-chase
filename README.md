@@ -11158,3 +11158,17 @@ each new car what it is ("interceptor joining. Closing fast."). City, a minute a
 *"Occasionally I would hear a voice line like on the old voice."* The voice packs were from 27 November; the stinger
 run's three lines had come since, so they went to the browser's voice. Recorded now, with all of the above (packs v6).
 tests/voicegaps.js tries every line the game says against the packs.
+
+### No more sealing off the exits; the idle camera on the roads and after chases
+
+*"If I go into a housing estate ... it says, oh, all units sealed off, all exits ... it's never really helps ... I'm
+sometimes just driving in the countryside map and it just says that ... So just remove that thing altogether."*
+Containment (`Dispatcher._assignContainment`, `_exits`, its settings) is gone: off the roads, the units go back to the
+ordinary intercepts, and the lines are never said.
+
+*"With the cinematic camera, I don't think you should really circle around buildings ... I really liked it when it was
+like following sort of the road ... If police cars are in a chase with a civilian vehicle ... follow them from above a
+bit."* The orbit and the drift are gone. A run is now a route of 200 m or more (RoadGraph.route between two places),
+flown along at 17 m/s, 11-20 m up, looking 40 m ahead, up to 18 s. When the police are after a civilian, that comes
+first: 12 s from behind and above, beside, or high over it, eased after the car, looking between it and the nearest
+unit. City, a bolting traffic car: the camera 31-50 m from it all the way, at up to 41 m/s.

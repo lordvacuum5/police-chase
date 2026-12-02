@@ -55,13 +55,6 @@ const TRAIL_MAX = 1200;
  */
 const AIR_MARK_HOLD = 0.6;
 
-/**
- * Containment -- see Dispatcher._assignContainment. Seconds off the roads
- * before it starts; the ring radii tried, smallest first, until one has two
- * ways out; how far beyond the ring an exit may be; and how much more an exit
- * dead ahead of the car is worth than one to the side (one behind is worth
- * 1 - CONTAIN_AHEAD).
- */
 /** Seconds between rolling blocks in the daily challenge, against 14 in an ordinary chase. */
 const DAILY_BLOCK_EVERY = 4;
 /** In the daily challenge: seconds between head-on vans (30 otherwise), and between any two things that come at you (CONTACT_GAP). */
@@ -70,10 +63,6 @@ const DAILY_CONTACT_GAP = 3;
 /** Seconds on one heading before a rolling block is put down ahead. */
 const BLOCK_COMMIT = 2;
 
-const CONTAIN_AFTER = 1.5;
-const CONTAIN_RINGS = [70, 110, 160];
-const CONTAIN_REACH = 120;
-const CONTAIN_AHEAD = 0.6;
 const AIR_REPORT = { callsign: 'India 99', distanceTo: () => Infinity };
 
 /**
@@ -328,7 +317,7 @@ export class Dispatcher {
     this._manageRoster(dt, target);
 
     // How long the car has been off the roads, as far as the force knows --
-    // the trigger for containment, see _assignContainment.
+    // (it was the trigger for containment, which is gone).
     const sim = this.game.sim;
     const kp = this.knowledge.position;
     const offRoad = sim && sim.surfaceAt && sim.surfaceAt(kp.x, kp.z) !== 1;
@@ -1244,14 +1233,9 @@ export class Dispatcher {
       return;
     }
 
-    // Off the roads, the junctions predicted along them are wrong nine times in
-    // ten (see the note on interceptHorizon), so stop guessing where the car
-    // will come out and cover every way it could.
-    if (!(typeof window !== 'undefined' && window.__noContain)
-      && this.tier >= 2 && this.offRoadFor > CONTAIN_AFTER
-      && this._assignContainment(free, target, limit)) {
-      return;
-    }
+    // Containment -- every road out of the area covered once the car was off the roads -- is gone: "if I go into a housing estate
+    // ... it says, oh, all units sealed off, all exits ... it's never really helps ... sometimes just driving in the countryside map
+    // and it just says that ... Makes no sense. So just remove that thing altogether."
 
     // Direction of travel: velocity if they are moving, nose if not.
     _dir.copy(k.velocity);
@@ -1410,127 +1394,6 @@ export class Dispatcher {
         u.setRole(ROLE.RESPOND, { point: k.position.clone() });
       }
     }
-  }
-
-  /**
-   * Containment: cover the ways out instead of predicting one.
-   *
-   * "Make the police smarter as a team." A car weaving between the houses beat
-   * the force the same way every time: the pursuers followed it in, the
-   * interceptors were sent to junctions predicted along the roads it was not
-   * on -- right about one time in ten -- and everybody ended up behind it. What
-   * a real force does with a car gone to ground in an estate is contain it:
-   * cars on every road out, and the pursuers go in after it.
-   *
-   * So: a ring round where the car was last known (a second and a half along
-   * its heading), and every road crossing that ring is a way out -- the end of
-   * it outside the ring is the exit, where a unit can sit and see the car come
-   * out. The ring grows until it has at least two. Exits ahead of the car are
-   * worth more than ones behind, and each goes to whichever free unit can get
-   * there soonest by road. A unit keeps an exit it already holds. Each one then
-   * runs as an ordinary intercept: drive there, wait facing in, and engage when
-   * the car comes within 70 m. The pursuers are untouched.
-   *
-   * Returns false when there is no sensible ring -- no roads near at all --
-   * and the ordinary intercept solver carries on instead.
-   */
-  _assignContainment(free, target, limit) {
-    const k = this.knowledge;
-    const g = this.game.graph;
-    const cx = k.position.x + k.velocity.x * 1.5;
-    const cz = k.position.z + k.velocity.z * 1.5;
-
-    let exits = [];
-    let ring = 0;
-    for (const R of CONTAIN_RINGS) {
-      exits = this._exits(cx, cz, R);
-      ring = R;
-      if (exits.length >= 2) break;
-    }
-    if (!exits.length) return false;
-
-    const sp = Math.hypot(k.velocity.x, k.velocity.z);
-    const vx = sp > 3 ? k.velocity.x / sp : 0, vz = sp > 3 ? k.velocity.z / sp : 0;
-    for (const e of exits) {
-      const dx = e.x - cx, dz = e.z - cz;
-      const d = Math.hypot(dx, dz) || 1;
-      e.value = 1 + CONTAIN_AHEAD * ((dx * vx + dz * vz) / d);
-    }
-    exits.sort((a, b) => b.value - a.value);
-    const want = exits.slice(0, limit);
-
-    this.claimedNodes.clear();
-    const taken = new Set();
-    // Keep what is already held.
-    for (const u of free) {
-      if (u.role === ROLE.INTERCEPT && u.orders && want.some((e) => e.id === u.orders.node)
-        && !this.claimedNodes.has(u.orders.node)) {
-        this.claimedNodes.add(u.orders.node);
-        taken.add(u);
-      }
-    }
-    // Then the most valuable exits first, each to the unit that can get there
-    // soonest by road.
-    for (const e of want) {
-      if (this.claimedNodes.has(e.id)) continue;
-      let best = null, bestT = Infinity;
-      for (const u of free) {
-        if (taken.has(u)) continue;
-        const from = g.nodeAhead(u.position.x, u.position.z, u.vehicle.forward.x, u.vehicle.forward.z);
-        const path = g.route(from.id, e.id, u.vehicle.spec.topSpeedHint * 0.55);
-        if (!path) continue;
-        const t = g.routeTime(path, 0.82) + dist2(u.position.x, u.position.z, from.x, from.z) / 15;
-        if (t < bestT) { bestT = t; best = u; }
-      }
-      if (!best) continue;
-      taken.add(best);
-      this.claimedNodes.add(e.id);
-      const changed = best.role !== ROLE.INTERCEPT || best.orders.node !== e.id;
-      best.setRole(ROLE.INTERCEPT, { node: e.id, contain: true });
-      if (changed) best._routeTo(e.id, 2.4);
-    }
-    for (const u of free) {
-      if (!taken.has(u)) u.setRole(ROLE.RESPOND, { point: k.position.clone() });
-    }
-
-    const st = this.containStats;
-    st.calls++;
-    st.exits += exits.length;
-    st.covered += Math.min(taken.size, exits.length);
-    st.ring = ring;
-    this.game.say('contain', [
-      'All units, contain the area. Cover the exits.',
-      'Control, they\'re off-road. Seal it off, all exits.',
-      'All units, box the area. Nobody gets out.',
-      'Control, containment. Units to the exits.',
-    ], {}, true, { every: 40 });
-    return true;
-  }
-
-  /**
-   * The ways out of a circle: for every road with one end inside it, the end
-   * outside; for a road that passes through with both ends outside, both ends.
-   * Only exits within reach of the ring count -- a long road's far end can be
-   * half a kilometre away and is not covering anything.
-   */
-  _exits(cx, cz, R) {
-    const g = this.game.graph;
-    const out = new Map();
-    const add = (n) => {
-      if (dist2(n.x, n.z, cx, cz) < R + CONTAIN_REACH) out.set(n.id, { id: n.id, x: n.x, z: n.z });
-    };
-    for (const e of g.edgesNear(cx, cz, R + 40)) {
-      if (e.cut) continue;
-      const a = g.nodes[e.a], b = g.nodes[e.b];
-      const ia = dist2(a.x, a.z, cx, cz) < R, ib = dist2(b.x, b.z, cx, cz) < R;
-      if (ia !== ib) { add(ia ? b : a); continue; }
-      if (ia && ib) continue;
-      for (let s = 0; s <= e.length; s += 10) {
-        const p = g.pointAt(e, s);
-        if (dist2(p.x, p.z, cx, cz) < R) { add(a); add(b); break; }
-      }
-    }
-    return [...out.values()];
   }
 
   // --------------------------------------------------------------- box logic
