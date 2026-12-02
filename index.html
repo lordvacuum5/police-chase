@@ -869,6 +869,8 @@
     .carcard, .mapcard { width: min(310px, calc(100vw - 32px)); }
     .carcard .stats { grid-template-columns: 66px 1fr 58px; }
   }
+/* The idle camera (game/idlecam.js): the HUD out of the way of the view. */
+body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
 </style>
 </head>
 <body>

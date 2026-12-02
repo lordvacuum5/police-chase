@@ -65,6 +65,8 @@ import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { KnownCar } from './game/known.js';
+import { TrafficBlock } from './game/blocking.js';
+import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
 import { SPRAY_COLOURS } from './game/garage.js';
@@ -223,14 +225,25 @@ const FALL_FLOOR = -14;
  * of vans is a traffic jam.
  */
 function policeKindFor(tier, roll, vehicles) {
+  // The fleet by stars: "wanted level 1, normal patrol cars ... Wanted level 2, still normal patrol cars. Wanted level 3, the old
+  // interceptor comes in ... once level 4, no more patrol cars ... that's when the SUV comes in ... SUVs and ... the old interceptor
+  // chasing, and then at wanted level 5 ... the insanely fast new interceptor ... helicopter, police vans, ramming you". The vans ram
+  // (Officer's RHINO role); two out at most.
   if (tier >= 5) {
-    const vanOut = vehicles.some((v) => v.specKey === 'van');
-    if (!vanOut && roll < 0.06) return 'van';
-    return roll < 0.55 ? 'interceptor' : 'suv';
+    const vans = vehicles.filter((v) => v.specKey === 'van' && !v.removed).length;
+    if (vans < 2 && roll < 0.18) return 'van';
+    return roll < 0.85 ? 'interceptor' : 'suv';
   }
-  if (tier === 4) return roll < 0.55 ? 'interceptor' : 'suv';
-  if (tier === 3) return roll < 0.35 ? 'interceptor' : roll < 0.6 ? 'suv' : 'patrol';
-  if (tier === 2) return roll < 0.25 ? 'suv' : 'patrol';
+  if (tier === 4) return roll < 0.5 ? 'cruiser' : 'suv';
+  if (tier === 3) return roll < 0.5 ? 'cruiser' : 'patrol';
+  return 'patrol';
+}
+
+/** The car for a roadblock or an intercept, by stars: as the pursuit's, without the van. */
+function blockKindFor(tier, roll) {
+  if (tier >= 5) return 'interceptor';
+  if (tier === 4) return roll < 0.5 ? 'cruiser' : 'suv';
+  if (tier === 3) return 'cruiser';
   return 'patrol';
 }
 
@@ -521,6 +534,8 @@ class Game {
     this._mapBlocks = null;
     // The car the police know, and what they do when they see it again (game/known.js).
     this.known = new KnownCar(this);
+    // Holding the traffic up, not wanted: reported, a unit sent, an arrest (game/blocking.js).
+    this.blocking = new TrafficBlock(this);
     // The pad only exists once the garage does, and the player is built
     // before it -- so an aircraft is put on the roof now rather than left
     // standing in the road where _initPlayer had to leave it.
@@ -544,6 +559,8 @@ class Game {
     this.input = new Input();
     this.touch = new TouchControls(this);
     this.camera3 = new ChaseCamera(this.camera);
+    // A minute of nothing and the camera goes for a wander (game/idlecam.js).
+    this.idleCam = new IdleCam(this);
     this.replay = new Replay(this);
     this.dents = new Dents(this);
     this.ambience = new Ambience(this);
@@ -1778,7 +1795,7 @@ class Game {
     const kind = policeKindFor(tier, this.rng(), this.vehicles);
 
     const skill = kind === 'unmarked' ? SKILL.pursuit
-      : kind === 'interceptor' || kind === 'suv' ? (this.rng() < 0.35 ? SKILL.pursuit : SKILL.advanced)
+      : kind === 'interceptor' || kind === 'suv' || kind === 'cruiser' ? (this.rng() < 0.35 ? SKILL.pursuit : SKILL.advanced)
         : kind === 'van' ? SKILL.advanced
           : (this.rng() < 0.15 ? SKILL.rookie : SKILL.regular);
 
@@ -1861,8 +1878,8 @@ class Game {
     // SUVs make a good wall: the widest, heaviest thing the fleet has short of
     // the van. No patrol cars on a block at four stars and up, same as the
     // pursuit.
-    const kind = tier >= 4 ? (r < 0.45 ? 'interceptor' : 'suv')
-      : tier >= 3 && r < 0.4 ? 'suv' : 'patrol';
+    const kind = tier >= 5 ? (r < 0.45 ? 'interceptor' : 'suv') : tier >= 4 ? (r < 0.45 ? 'cruiser' : 'suv')
+      : tier >= 3 && r < 0.4 ? 'cruiser' : 'patrol';
     const v = this.createVehicle(kind, kind, position, heading, { police: true, spawn: true });
     if (!v) return null;
     v.lampPhase = this.rng();
@@ -1926,7 +1943,7 @@ class Game {
         if (this.sim.surfaceAt(pos.x, pos.z) !== 1) { why.offRoad = (why.offRoad || 0) + 1; continue; }
         if (this.seenByAnyone(pos)) { why.seen = (why.seen || 0) + 1; continue; }
         if (this.vehicles.some((v) => dist2(v.position.x, v.position.z, pos.x, pos.z) < 8)) continue;
-        const kind = tier >= 4 ? 'interceptor' : 'patrol';
+        const kind = blockKindFor(tier, this.rng());
         const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
         if (!v) continue;
         v.lampPhase = this.rng();
@@ -1952,7 +1969,7 @@ class Game {
     if (!(typeof window !== 'undefined' && window.__oldBlockSite)) {
       const site = this._siteUpRoad(target, dx, dz);
       if (site) {
-        const kind = tier >= 4 ? 'interceptor' : 'patrol';
+        const kind = blockKindFor(tier, this.rng());
         const v = this.createVehicle(kind, kind, site.pos, site.heading, { police: true, spawn: true });
         if (v) {
           v.lampPhase = this.rng();
@@ -2038,7 +2055,7 @@ class Game {
       }
       if (occupied) continue;
 
-      const kind = tier >= 4 ? 'interceptor' : 'patrol';
+      const kind = blockKindFor(tier, this.rng());
       const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
       if (!v) continue;
       v.lampPhase = this.rng();
@@ -2200,7 +2217,7 @@ class Game {
         if (v !== lv && dist2(v.position.x, v.position.z, pos.x, pos.z) < 4.5) { occupied = true; break; }
       }
       if (occupied) continue;
-      const kind = tier >= 4 ? 'interceptor' : 'patrol';
+      const kind = blockKindFor(tier, this.rng());
       const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
       if (!v) continue;
       v.lampPhase = this.rng();
@@ -2840,6 +2857,7 @@ class Game {
     this.traffic.clear();
     this.suspects.reset();
     this.known.reset();
+    this.blocking.reset();
     this.helicopter.reset();
     this.heliGrounded = false;
     this.props.reset();
@@ -3651,6 +3669,19 @@ class Game {
     this._warmQueue = [];
     if (!R || !this.scene || !this.camera || window.__noWarm) return;
     const undo = [];
+    // And every kind of car, which is not on the map until one is made: the first police cars of a daily drew a frame
+    // of 1.1-1.3 s each, the graphics card meeting their model for the first time ("on the daily challenge today,
+    // there was a lot of lag"; tests/firstsight.js). One of each, out of sight under the map, gone once warmed.
+    this._warmCars = new THREE.Group();
+    this._warmCars.position.set(0, -400, 0);
+    for (const key of Object.keys(SPECS)) {
+      const model = this.carModels && this.carModels[key];
+      if (model) this._warmCars.add(model.scene.clone(true));
+      else {
+        try { const geo = this._geometryFor(key, key, true, false); this._warmCars.add(new THREE.Mesh(geo, carMaterials(geo, shinyVertexMaterial()))); } catch (e) { /* drawn when first made */ }
+      }
+    }
+    this.scene.add(this._warmCars);
     this.scene.traverse((o) => {
       if (o.isLOD) {
         this._warmQueue.push(o);
@@ -3671,7 +3702,10 @@ class Game {
   /** Before a frame: the next few unwarmed pieces shown, unculled, for this frame only. Returns the undo. */
   _warmStep() {
     const q = this._warmQueue;
-    if (!q || !q.length) return null;
+    if (!q || !q.length) {
+      if (this._warmCars) { this.scene.remove(this._warmCars); this._warmCars = null; }
+      return null;
+    }
     const undo = [];
     // Faster while the daily waits to start (DailyChallenge._ready): nobody is driving yet, and it is what it is waiting for. Not
     // all at once -- every piece drawn in one frame took the graphics away on Wexbury.
@@ -4044,6 +4078,7 @@ class Game {
         // In a multiplayer game too: this branch is the escapee's machine, where the heat and the police are -- "the little car
         // symbol needs to appear ... and that all needs to work in multiplayer".
         this.known.update(dt);
+        this.blocking.update(dt);
       }
       this.commentary.update(dt);
       // After the heat, so an arrest is seen the frame it happens and the stars are put back to five.
@@ -4129,6 +4164,7 @@ class Game {
     // An aircraft is stepped once a frame, not on the physics clock, so the fraction
     // of a physics substep left over means nothing for it: see the same in _render.
     this.camera3.update(dt, player, player.isAircraft ? 1 : clamp01(this.accumulator / FIXED));
+    this.idleCam.update(dt);
     this.weather.update(dt);
 
     // Camera shake and a thud on a real hit.

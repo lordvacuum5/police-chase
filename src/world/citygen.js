@@ -22,13 +22,13 @@
 
 import * as THREE from 'three';
 import { chunkMesh } from './chunks.js';
-import { drawTree, treeDetail, chunkTrees, lowTrees } from './trees.js';
+import { drawTree, treeDetail, chunkTrees, lowTrees, trunkRadius } from './trees.js';
 import { buildingDetail } from './buildtex.js';
 import { groundDetail } from './groundtex.js';
 import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
 import { RoadGraph, ROAD_KIND, LANE_LINES } from './roadgraph.js';
 import { approachesAt, addNodeWedges, sliceLine } from './junctions.js';
-import { GROUP, groups, RAPIER, addStaticBox, addCanopy, nearBuilding, EDGE_FACE } from '../physics/world.js';
+import { GROUP, groups, RAPIER, addStaticBox, addTrunk, addCanopy, nearBuilding, EDGE_FACE } from '../physics/world.js';
 import { makeRng, rand, randInt, clamp, lerp, dist2, closestOnSegment, TAU } from '../util/math.js';
 import {
   WORLD_HALF, GRID_N, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE,
@@ -2746,7 +2746,7 @@ function buildTrees(ctx) {
     drawTree(b, x, z, h, crown, rand(rng, 0, TAU), 0.3);
     pieces.push([s, b.vertexCount, x, z]);
     const y = ctx.at(x, z);
-    addStaticBox(sim.world, x, y + 2.6, z, 0.65, 2.6, 0.65, GROUP.PROP);
+    addTrunk(sim.world, x, y, z, trunkRadius(x, z, h, 0.3));
     addCanopy(sim.world, x, z, y, h * 0.66, h * 0.72, h * 0.8);
   };
   // Copses beyond the ring, and woods on the hills.

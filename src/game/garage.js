@@ -140,6 +140,8 @@ export class Garage {
       try {
         const he = c.halfExtents();
         if (he) r = Math.hypot(he.x, he.z);
+        // A tree's trunk (physics/world.js addTrunk), as the 1.3 m box it was: the stations stay where they were.
+        else if (c.radius && c.halfHeight) r = Math.hypot(0.65, 0.65);
       } catch (e) {
         try { r = c.radius(); } catch (e2) { /* keep the guess */ }
       }

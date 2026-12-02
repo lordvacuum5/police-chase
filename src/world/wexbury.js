@@ -18,12 +18,12 @@ import * as THREE from 'three';
 import { addWindows, litWindows } from './windows.js';
 import { planDrive, layDrives } from './drives.js';
 import { chunkMesh } from './chunks.js';
-import { drawTree, treeDetail, chunkTrees, lowTrees } from './trees.js';
+import { drawTree, treeDetail, chunkTrees, lowTrees, trunkRadius } from './trees.js';
 import { buildingDetail } from './buildtex.js';
 import { groundDetail } from './groundtex.js';
 import { RoadGraph, ROAD_KIND, DRIVE_SIDE } from './roadgraph.js';
 import { approachesAt, addNodeWedges } from './junctions.js';
-import { GROUP, addStaticBox, addCanopy, nearBuilding, EDGE_FACE, RAPIER, groups } from '../physics/world.js';
+import { GROUP, addStaticBox, addTrunk, addCanopy, nearBuilding, EDGE_FACE, RAPIER, groups } from '../physics/world.js';
 import { makeRng, rand, randInt, clamp, lerp, dist2, TAU, smoothstep } from '../util/math.js';
 import {
   WORLD_HALF, CELL, GRID_N, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE,
@@ -2364,7 +2364,7 @@ function addTreeT(ctx, b, pieces, x, z, scale = 1, planted = false) {
   drawTree(b, x, z, h, crown, turn, 0.3);
   pieces.push([s, b.vertexCount, x, z]);
   const g = ctx.at(x, z);
-  addStaticBox(ctx.sim.world, x, g + 2.6, z, 0.65, 2.6, 0.65, GROUP.PROP);
+  addTrunk(ctx.sim.world, x, g, z, trunkRadius(x, z, h, 0.3));
   const r = h * 0.8 * 0.35;
   let top = g;
   for (const [ox, oz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) top = Math.max(top, ctx.at(x + ox, z + oz));

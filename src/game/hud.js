@@ -1070,7 +1070,10 @@ export class Hud {
     // actually keep on the map." Drawn as chasing; the ring round you is the heat's, and that stays 0.
     const known = this.game.known, checking = known && known.stop && known.stop.unit;
     if (checking && !dispatcher.units.includes(checking)) onSuspect.add(checking);
-    for (const u of [...dispatcher.units, ...onSuspect]) {
+    // And the one sent to a car holding the traffic up (game/blocking.js): on the map, plain, like a patrol.
+    const sent = this.game.blocking && this.game.blocking.unit;
+    const extra = sent && !dispatcher.units.includes(sent) ? [sent] : [];
+    for (const u of [...dispatcher.units, ...onSuspect, ...extra]) {
       // A wrecked unit is out of the pursuit; leaving it on the map just
       // makes you plan around a car that is never coming.
       if (!u.vehicle || u.vehicle.disabled || u.vehicle.removed) continue;

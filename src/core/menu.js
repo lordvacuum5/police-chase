@@ -41,7 +41,7 @@ import { bestScores } from '../game/score.js';
 import { chosenConditions, setConditions } from '../game/weather.js';
 import { carCards } from '../game/cards.js';
 import { mapShots } from '../game/mapshots.js';
-import { TYPE_RULES, dailyPlan, dailyBest, setDaily, fetchBoard, boardHtml, fmtTime, savedName } from '../game/daily.js';
+import { TYPE_RULES, dailyPlan, dailyBest, setDaily, fetchBoard, boardHtml, fmtTime, savedName, triesLimited, triesUsed, localTries, DAILY_TRIES } from '../game/daily.js';
 import { makeRng, TAU } from '../util/math.js';
 import {
   englishVoices, pickVoices, voiceChoices, setVoiceChoice, speakSample, SPEAKER_NAMES, voicePack, setVoicePack, fetchVoicePack,
@@ -636,6 +636,8 @@ function buildModes(onPick) {
     // read back off `soloRole()` once the game is building itself.
     if (netMode === 'daily') {
       const plan = dailyPlan();
+      // Three goes a day (game/daily.js, DAILY_TRIES): none left, and it does not start.
+      if (triesLimited(plan.day) && localTries(plan.day) >= DAILY_TRIES) { paintDaily(); return; }
       setDaily(plan.day);
       setSoloRole('runner');
       hideMenu();
@@ -693,6 +695,12 @@ function buildModes(onPick) {
 }
 
 /** Today's challenge on the menu: where, in what, your best, and the table. */
+/** Goes left today, or none. */
+function triesLine(day, used) {
+  const left = Math.max(0, DAILY_TRIES - used);
+  return left ? `Tries left today <b>${left}</b> of ${DAILY_TRIES}` : '<b>No tries left today.</b> A new challenge tomorrow!';
+}
+
 async function paintDaily() {
   const el = document.getElementById('dailypanel');
   if (!el) return;
@@ -701,7 +709,11 @@ async function paintDaily() {
   el.innerHTML = `<div class="dhead">${plan.day} &nbsp;·&nbsp; <b>${plan.typeName}</b> &nbsp;·&nbsp; <b>${plan.mapName}</b> &nbsp;·&nbsp; <b>${plan.carName}</b></div>`
     + `<div class="drules">${TYPE_RULES[plan.type] || TYPE_RULES.escape}</div>`
     + `<div class="dbest">${best !== null ? `Your best today <b>${fmtTime(best)}</b>` : 'Not finished yet today'}</div>`
+    + (triesLimited(plan.day) ? `<div class="dbest dtries">${triesLine(plan.day, localTries(plan.day))}</div>` : '')
     + '<div class="dtable">Loading today&rsquo;s times…</div>';
+  if (triesLimited(plan.day)) {
+    triesUsed(plan.day).then((n) => { const e = el.querySelector('.dtries'); if (e) e.innerHTML = triesLine(plan.day, n); });
+  }
   const rows = await fetchBoard(plan.day);
   const t = el.querySelector('.dtable');
   if (t) t.innerHTML = boardHtml(rows, savedName());

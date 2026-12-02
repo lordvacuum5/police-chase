@@ -82,7 +82,9 @@ const KINDS = ['runner', 'supercar', 'offroad', 'patrol', 'interceptor', 'suv', 
   // rotation and a velocity is all anybody else needs to draw a helicopter.
   'helicopter',
   // Traffic (game/traffic.js).
-  'hatchback', 'estate', 'civsuv'];
+  'hatchback', 'estate', 'civsuv',
+  // The Cruiser (game/vehicles.js).
+  'cruiser'];
 
 export const FLAG = { POLICE: 1, UNMARKED: 2, DISABLED: 4, BLIP: 8, SIREN: 16, SUSPECT: 32, HAZARD: 64, WRECK: 128 };
 

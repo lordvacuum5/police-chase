@@ -109,7 +109,9 @@ export function obstacleIndex(game) {
     if (!(member & (GROUP.BUILDING | GROUP.PROP))) return;
     const body = c.parent ? c.parent() : null;
     if (body && body.isFixed && !body.isFixed()) return;
-    const h = c.halfExtents ? c.halfExtents() : null;
+    let h = c.halfExtents ? c.halfExtents() : null;
+    // A tree's trunk is a cylinder (physics/world.js addTrunk): as the square round it.
+    if (!h && c.radius && c.halfHeight) { const r = c.radius(); h = { x: r, y: c.halfHeight(), z: r }; }
     if (!h) return;
     const t = c.translation();
     // Only what stands in a car's way: not decks overhead, not slabs underfoot.

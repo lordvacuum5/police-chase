@@ -184,6 +184,78 @@ app.MapGet("/api/daily/ghost", (string? day) =>
     }
 });
 
+// Goes at the day's challenge (src/game/daily.js, DAILY_TRIES): "make it 3 tries you get ... enforce it ... per device ... without
+// having a sign-in method." Counted against the device's key (its hash; the key itself is not kept), and against a hash of the
+// address and the browser, which is how a device that cleared its data is known again: a key new today that comes from a
+// device which has used them all takes its count. Not the address alone -- a house shares one.
+const int DailyTries = 3;
+
+app.MapGet("/api/daily/tries", (HttpContext http, string? day, string? key) =>
+{
+    if (!DailyDayOk(day) || !DailyKeyOk(key)) return Results.BadRequest();
+    lock (dailyLock)
+    {
+        var path = Path.Combine(dailyDir, day + ".tries.json");
+        var tries = NamesReadInt(path);
+        var (k, d) = TryKeys(http, key!);
+        var used = tries.GetValueOrDefault(k);
+        if (used == 0 && tries.GetValueOrDefault(d) >= DailyTries) used = tries[d];
+        return Results.Json(new { used, limit = DailyTries });
+    }
+});
+
+app.MapPost("/api/daily/try", async (HttpContext http) =>
+{
+    DailyTry? post;
+    try { post = await http.Request.ReadFromJsonAsync<DailyTry>(); }
+    catch { return Results.BadRequest(); }
+    if (post is null || !DailyDayOk(post.Day) || !DailyKeyOk(post.Key)) return Results.BadRequest();
+    var today = DateTime.UtcNow.Date;
+    var day = DateTime.ParseExact(post.Day!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    if (day < today.AddDays(-1) || day > today.AddDays(1)) return Results.BadRequest();
+    lock (dailyLock)
+    {
+        var path = Path.Combine(dailyDir, post.Day + ".tries.json");
+        var tries = NamesReadInt(path);
+        var (k, d) = TryKeys(http, post.Key!);
+        var used = tries.GetValueOrDefault(k);
+        if (used == 0 && tries.GetValueOrDefault(d) >= DailyTries) used = tries[d];
+        used++;
+        tries[k] = used;
+        tries[d] = Math.Max(tries.GetValueOrDefault(d), used);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(tries));
+        return Results.Json(new { used, limit = DailyTries });
+    }
+});
+
+static bool DailyKeyOk(string? key) =>
+    key is { Length: >= 16 and <= 64 } && key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+
+static (string key, string device) TryKeys(HttpContext http, string key)
+{
+    static string H(string s) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s)))[..32];
+    var ip = http.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+        ?? http.Connection.RemoteIpAddress?.ToString() ?? "";
+    // The address without its port (App Service passes "address:port").
+    if (ip.Count(c => c == ':') == 1) ip = ip[..ip.IndexOf(':')];
+    var ua = http.Request.Headers.UserAgent.ToString() + "|" + http.Request.Headers.AcceptLanguage.ToString();
+    return ("k:" + H(key), "d:" + H(ip + "|" + ua));
+}
+
+static Dictionary<string, int> NamesReadInt(string path)
+{
+    if (!File.Exists(path)) return new Dictionary<string, int>();
+    try
+    {
+        return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(path))
+            ?? new Dictionary<string, int>();
+    }
+    catch
+    {
+        return new Dictionary<string, int>();
+    }
+}
+
 static bool DailyDayOk(string? day) =>
     day is { Length: 10 }
     && DateTime.TryParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
@@ -342,6 +414,9 @@ app.Run();
 
 /// <summary>A time sent in: the day, a name, seconds, and the day's car.</summary>
 record DailyPost(string? Day, string? Name, double Time, string? Car, string? Key, double[]? Ghost, int? Attempts);
+
+/// <summary>A go at the day's challenge being started (POST /api/daily/try).</summary>
+record DailyTry(string? Day, string? Key);
 
 /// <summary>One line of a day's table.</summary>
 record DailyEntry(string Name, double Time, string Car, int Attempts = 0);

@@ -11107,3 +11107,52 @@ backwards at 16 m/s; `holdStill` keeps it in gear. Ten seconds waiting: the most
 
 *"Why is the repair station in a different place on the daily challenge?"* It was placed from the day's start; it is
 placed from the map's own start now (`Game.garageFrom`). Haldon: (79, -44) both ways.
+
+### The daily's lag, three tries, holding up traffic, the idle camera, trees, the fleet by stars
+
+*"On the daily challenge today, there was a lot of lag."* The first police cars of a run drew frames of 1.1-1.3 s: the
+graphics card meeting a car's model for the first time. The warm-up before TAP TO START drew the map but no cars, which
+are not on it until one is made. Now one of every kind is drawn, out of sight under the map, and taken away once warm
+(`Game._warmCars`). tests/firstsight.js, today's daily (Ashfield escape), 20 s from the tap: 6 frames over 100 ms
+(worst 1298 and 1122 ms) and 19.4 ms drawing on average, before; none and 13.8 ms after.
+
+*"Make it 3 tries you get ... enforce it by making it on like per device ... without having a sign-in method."* From
+3 December: a try is counted at GO, on the device twice (local storage and a cookie) and on the server against the
+device's key (`/api/daily/try`, `/api/daily/tries`); the most any of them says is what has been used. A device that
+cleared its data comes back with a new key, so the server also counts a hash of the address and the browser, and a new
+key from a device that has used all three takes that count (the address alone would be a whole house). TRY 2 OF 3 on
+the start screen, tries left on the menu, NO TRIES LEFT and nothing starts when they are gone. Clearing local storage
+alone: still 3 used (the cookie).
+
+*"If you're blocking traffic for ... 40 seconds ... All units receiving reports of a vehicle blocking traffic ... a unit
+... we're going to have a look ... flash their lights, honk the horn a bit. And then if you just still don't move, then
+they will arrest you."* game/blocking.js. Traffic now records what it is waiting on (`inWay`), and a queue is followed
+back to you. 40 s of it, not wanted, and Control puts it out; the nearest patrol car (or a new one) says it will look,
+comes, and blips its lights and siren in sight of you; 12 s more and you are arrested. Drive off and it goes back to its
+beat. Wexbury: reported at 40 s, the unit 161 m off on scene at 35 s, three blips, arrested.
+
+*"If you are AFK for ... a minute ... the camera ... starts going above your car and ... zooms out and starts ... doing
+cinematic shots of ... the map ... if you move again ... you just snap back."* game/idlecam.js: a minute without a key,
+click, touch, mouse or pad (not the daily), up and away from the car, then a drift over somewhere, a run along a road
+(one of 90 m or more: a 10 m one barely moved), a slow turn round the car, in turn; the HUD faded.
+
+*"It didn't look like I was actually hit the tree. Like I could see a gap."* Every tree's collider was a 1.3 m square
+box; the trunks drawn are 0.5-1 m across and tapered, and the box's corners reached 0.9 m out. Now a cylinder the size of
+its own trunk at bumper height (`trunkRadius`, `addTrunk`). tests/treegap.js, Haldon, ten trees driven at: the gap
+between the car and the bark when it stopped, 0.59 m on average (0.25-1.15) before, 0.20 (0.07-0.41) after. The garage's
+site search counts a trunk as the old box, and every repair station is where it was (all three maps, compared with the
+version before). The cars' own boxes were measured too: none is bigger than its model.
+
+*"Wanted level 1, normal patrol cars ... 2, still normal patrol cars ... 3, the old interceptor comes in. You have to
+figure out a new name ... level 4, no more patrol cars ... that's when the SUV comes in ... level 5 ... the insanely fast
+new interceptor ... helicopter, police vans, ramming you."* The old interceptor model is the Cruiser
+(resources/models/police-interceptor.glb). Patrol cars at 1-2; Cruisers join at 3; Cruisers and SUVs at 4 (patrol cars
+stood down); Interceptors at 5, with up to two vans and some SUVs, the Cruisers stood down too. Driven by the computer:
+the Interceptor 1.3x the fleet's power and 0.82x its drag, and less tough; the Cruiser 0.95x and 1.05x; the SUV 1.3x the
+grip off the road and 1.5x as tough. Your own police car is as it was. Control says what is coming at each level, and
+each new car what it is ("interceptor joining. Closing fast."). City, a minute at each level: 1 star {patrol 2};
+3 {patrol 5, cruiser 3}; 4 {cruiser 5, suv 6, patrol 2 still being stood down}; 5 {interceptor 3, van 2, suv 7, ...}.
+
+*"Occasionally I would hear a voice line like on the old voice."* The voice packs were from 27 November; the stinger
+run's three lines had come since, so they went to the browser's voice. Recorded now, with all of the above (packs v6).
+tests/voicegaps.js tries every line the game says against the packs.

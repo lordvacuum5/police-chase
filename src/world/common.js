@@ -6,7 +6,7 @@
 // playing, and lives here.
 
 import * as THREE from 'three';
-import { drawTree, treeDetail } from './trees.js';
+import { drawTree, treeDetail, trunkRadius } from './trees.js';
 import { buildRoadWear } from './roadwear.js';
 import { groundDetail } from './groundtex.js';
 import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
@@ -14,7 +14,7 @@ import { ROAD_KIND } from './roadgraph.js';
 import {
   planJunctions, planKerbTrims, buildJunctionCorners, buildStopLines, sliceLine, approachesAt, addNodeWedges,
 } from './junctions.js';
-import { GROUP, addStaticBox, addCanopy, nearBuilding, PLATE_HALF, EDGE_FACE, setPlateHalf } from '../physics/world.js';
+import { GROUP, addStaticBox, addTrunk, addCanopy, nearBuilding, PLATE_HALF, EDGE_FACE, setPlateHalf } from '../physics/world.js';
 import { rand, randInt, lerp, TAU } from '../util/math.js';
 
 /**
@@ -603,7 +603,7 @@ export function addTree(ctx, builder, tx, tz, scale = 1) {
   // The same draws as ever, in the same order, so the map is the map it was (world/trees.js draws it).
   const crown = new THREE.Color().setHSL(rand(rng, 0.22, 0.30), rand(rng, 0.28, 0.46), rand(rng, 0.13, 0.22));
   drawTree(builder, tx, tz, h, crown, rand(rng, 0, TAU));
-  addStaticBox(sim.world, tx, 2.6, tz, 0.65, 2.6, 0.65, GROUP.PROP);
+  addTrunk(sim.world, tx, 0, tz, trunkRadius(tx, tz, h));
   addCanopy(sim.world, tx, tz, 0, h * 0.66, h * 0.72, h * 0.78);
   return true;
 }

@@ -716,11 +716,15 @@ export class Traffic {
     // Queueing behind what is in front, and nothing else: Driver.avoid sweeps
     // for scenery and other cars to dodge, which a car keeping to its lane at
     // the limit does not need, and it was the dearest thing a traffic car did.
-    d.holdBehind(d.carInWay(g.vehicles, 45, g.world.__map && g.world.__map.movers), dt);
+    const inWay = d.carInWay(g.vehicles, 45, g.world.__map && g.world.__map.movers);
+    d.holdBehind(inWay, dt);
+    // What it is waiting on, for game/blocking.js (you, holding the traffic up).
+    const nose = v.speed < 1.5 ? this._blockedBy(v) : null;
+    c.inWay = d.heldBy ? inWay : nose;
     // Nose to nose with a car stopped across it (one that hit it, a police car parked askew): wait, on the handbrake, rather
     // than the driver's unstick -- which reversed, came forward, reversed: "a police car just hit a traffic vehicle ... and
     // then it kept on backing up." After WAIT_BLOCKED it may find its own way round as before.
-    const blocker = v.speed < 1.5 && this._blockedBy(v);
+    const blocker = nose;
     c.waitFor = blocker ? (c.waitFor || 0) + dt : 0;
     if (blocker && c.waitFor < WAIT_BLOCKED) {
       d.stuckTimer = 0;

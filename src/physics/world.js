@@ -274,6 +274,18 @@ export function addStaticBox(
   return body;
 }
 
+/**
+ * A tree's trunk: a cylinder `r` round, 5.2 m tall, standing on `y`. It was a 1.3 m square box for every tree, round trunks 0.5-1 m
+ * across, and its corners reached 0.9 m from the middle: "it didn't look like I was actually hit the tree. Like I could see a gap
+ * between me ... and the tree" (world/trees.js trunkRadius).
+ */
+export function addTrunk(world, x, y, z, r) {
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + 2.6, z));
+  world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, r).setFriction(0.9).setRestitution(0.05)
+    .setCollisionGroups(groups(GROUP.PROP, 0xFFFF)), body);
+  return body;
+}
+
 export { RAPIER };
 
 /**

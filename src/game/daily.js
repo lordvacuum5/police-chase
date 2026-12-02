@@ -280,14 +280,67 @@ export async function fetchBoard(day = dayKey()) {
  */
 function deviceKey() {
   try {
-    let k = localStorage.getItem(KEY_KEY);
+    // Kept twice, the browser's storage and a cookie, so clearing one does not lose it (the daily's tries hang on it too).
+    let k = localStorage.getItem(KEY_KEY) || readCookie('pc_key');
     if (!k) {
       k = (crypto.randomUUID ? crypto.randomUUID()
         : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
-      localStorage.setItem(KEY_KEY, k);
     }
+    localStorage.setItem(KEY_KEY, k);
+    writeCookie('pc_key', k);
     return k;
   } catch (e) { return ''; }
+}
+
+function readCookie(name) {
+  try {
+    const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch (e) { return null; }
+}
+
+function writeCookie(name, value) {
+  try { document.cookie = `${name}=${encodeURIComponent(value)}; max-age=${60 * 60 * 24 * 400}; path=/; samesite=lax`; } catch (e) { /* blocked */ }
+}
+
+/**
+ * Three goes a day, from TRIES_FROM: "make it 3 tries you get. But try and enforce it by making it on like per device ... without
+ * having a sign-in method ... Don't want accounts or anything." A go is counted at GO. Counted on this device twice over (the
+ * browser's storage and a cookie) and by the server against the device's key (server/Program.cs, which also knows a device that
+ * cleared its data and came back); the most any of them says is what has been used.
+ */
+export const DAILY_TRIES = 3;
+const TRIES_FROM = '2026-12-03';
+export function triesLimited(day) { return day >= TRIES_FROM; }
+
+/** Goes used at `day` on this device, as far as it knows itself. */
+export function localTries(day) {
+  let n = 0;
+  try { n = (JSON.parse(localStorage.getItem('pc.dailytries') || '{}')[day]) || 0; } catch (e) { /* blocked */ }
+  const c = readCookie('pc_tries');
+  if (c && c.startsWith(day + ':')) n = Math.max(n, parseInt(c.slice(11), 10) || 0);
+  return n;
+}
+
+function keepTries(day, n) {
+  try {
+    const all = JSON.parse(localStorage.getItem('pc.dailytries') || '{}');
+    all[day] = Math.max(all[day] || 0, n);
+    for (const k of Object.keys(all).sort().slice(0, -14)) delete all[k];
+    localStorage.setItem('pc.dailytries', JSON.stringify(all));
+  } catch (e) { /* blocked */ }
+  writeCookie('pc_tries', `${day}:${n}`);
+}
+
+/** Goes used at `day`, asking the server too; what it says is kept here. Local only if it cannot be reached. */
+export async function triesUsed(day) {
+  let n = localTries(day);
+  try {
+    const r = await fetch(`/api/daily/tries?day=${encodeURIComponent(day)}&key=${encodeURIComponent(deviceKey())}`, { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); if (typeof j.used === 'number') n = Math.max(n, j.used); }
+  } catch (e) { /* offline: this device's count */ }
+  keepTries(day, n);
+  return n;
 }
 
 /** The day's best run's line, as [t, x, y, z, heading, ...], or null if nobody has posted one. */
@@ -300,15 +353,17 @@ async function fetchGhost(day) {
   } catch (e) { return null; }
 }
 
-/** One more go at `day` on this machine; returns how many there have been. Kept for the last fortnight. */
+/** One more go at `day` on this machine; returns how many there have been. Kept for the last fortnight; told to the server. */
 function bumpAttempts(day) {
+  const n = localTries(day) + 1;
+  keepTries(day, n);
   try {
-    const all = JSON.parse(localStorage.getItem('pc.dailytries') || '{}');
-    all[day] = (all[day] || 0) + 1;
-    for (const k of Object.keys(all).sort().slice(0, -14)) delete all[k];
-    localStorage.setItem('pc.dailytries', JSON.stringify(all));
-    return all[day];
-  } catch (e) { return 0; }
+    fetch('/api/daily/try', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ day, key: deviceKey() }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j && typeof j.used === 'number' && j.used > localTries(day)) keepTries(day, j.used); })
+      .catch(() => {});
+  } catch (e) { /* offline */ }
+  return n;
 }
 
 /** Is the ghost wanted? On unless turned off in the pause menu. */
@@ -360,6 +415,7 @@ export class DailyChallenge {
     this.short = day >= SHORT_FROM;
     this.route = null;
     this.state = 'ready';           // ready | running | won | failed
+    if (triesLimited(day)) triesUsed(day);
     this.time = 0;
     this.obstacles = [];
     this.progress = 0;
@@ -687,6 +743,7 @@ export class DailyChallenge {
   /** Where a run starts, and everything put back as it was. Called at the start and on R. */
   begin() {
     const g = this.game;
+    if (this._outOfTries()) return;
     // The same chances every attempt, for everyone: "he basically just got insanely lucky ... about the police
     // spawns ... make the traffic and police spawns ... exactly the same every single time you run." The
     // game's random numbers (Game.rng: which car, where, which way, who runs a light) start again from the
@@ -904,12 +961,15 @@ export class DailyChallenge {
   }
 
   _tapToStart(token) {
-    this._readyText = (document.body.classList.contains('touch') ? 'TAP' : 'CLICK OR PRESS A KEY') + ' TO START';
+    this._readyText = (document.body.classList.contains('touch') ? 'TAP' : 'CLICK OR PRESS A KEY') + ' TO START'
+      + (triesLimited(this.day) ? ` · TRY ${Math.min(DAILY_TRIES, localTries(this.day) + 1)} OF ${DAILY_TRIES}` : '');
     const go = (e) => {
       if (this._readyToken !== token || this.state !== 'ready') { off(); return; }
       // Not a click on a button of its own (the menu, the pause): those are theirs.
       if (e && e.target && e.target.closest && e.target.closest('button, input, a, #pause, #menu')) return;
       off();
+      // The server may know of goes this device has forgotten (triesUsed, asked when the page loaded).
+      if (this._outOfTries()) return;
       this._readyDone = true;
       this.state = 'countdown';
       this.count = COUNT_FROM;
@@ -946,6 +1006,24 @@ export class DailyChallenge {
     for (const v of this.game.vehicles) {
       if (v.isPolice && v !== this.game.player) holdStill(v);
     }
+  }
+
+  /** All of today's goes used (DAILY_TRIES): says so, and nothing starts. True if so. */
+  _outOfTries() {
+    if (!triesLimited(this.day) || localTries(this.day) < DAILY_TRIES) return false;
+    const g = this.game;
+    this.state = 'failed';
+    this._readyToken = null;
+    this._readyText = null;
+    this._showCount();
+    this._halt();
+    if (!g.outcome) g.outcome = 'daily';
+    const best = dailyBest(this.day);
+    g.hud.showOverlay('NO TRIES LEFT', [
+      `You have had your ${DAILY_TRIES} goes at today's challenge`,
+      best !== null ? `Your best today <b>${fmtTime(best)}</b>` : 'A new challenge tomorrow',
+    ].join(' &nbsp;·&nbsp; '), { canRestart: false });
+    return true;
   }
 
   /** Once a frame, after the physics. */

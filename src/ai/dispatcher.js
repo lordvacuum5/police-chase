@@ -545,6 +545,29 @@ export class Dispatcher {
             (v) => `${v.cs}, on duty, available.`,
             (v) => `${v.cs}, back on patrol.`,
           ], vars, false, { low: true, every: 40 });
+        } else if (u.vehicle.specKey === 'interceptor' || u.vehicle.specKey === 'van' || u.vehicle.specKey === 'suv' || u.vehicle.specKey === 'cruiser') {
+          // What it is, as it comes on: the fleet is the stars ("I really want to be able to see a kind of difference between these
+          // cars"), and now it is heard.
+          const lines = {
+            interceptor: [
+              (v) => `${v.cs}, interceptor joining. Closing fast.`,
+              (v) => `${v.cs}, interceptor en route. I'll catch them.`,
+              (v) => `${v.cs}, interceptor on the way, ${v.dir}bound. Coming in hot.`,
+            ],
+            van: [
+              (v) => `${v.cs}, van en route. We'll ram them off.`,
+              (v) => `${v.cs}, van joining. Brace for contact.`,
+            ],
+            suv: [
+              (v) => `${v.cs}, SUV joining. Nowhere to hide off-road.`,
+              (v) => `${v.cs}, SUV en route. We can follow them anywhere.`,
+            ],
+            cruiser: [
+              (v) => `${v.cs}, cruiser joining.`,
+              (v) => `${v.cs}, cruiser en route, ${v.dir}bound.`,
+            ],
+          }[u.vehicle.specKey];
+          this.game.say(`joining-${u.vehicle.specKey}`, lines, vars, false, { low: true, every: 20 });
         } else {
           this.game.say('responding', [
             (v) => `${v.cs}, responding.`,
@@ -651,7 +674,8 @@ export class Dispatcher {
     if (this.tier >= 4 && this.trimTimer <= 0) {
       let pick = null, pickD = 0;
       for (const u of live) {
-        if (u.vehicle.specKey !== 'patrol') continue;
+        // And at five, the Cruisers too: five is the Interceptor's (main.js policeKindFor).
+        if (u.vehicle.specKey !== 'patrol' && !(this.tier >= 5 && u.vehicle.specKey === 'cruiser')) continue;
         if (u.role === ROLE.BOX || u.role === ROLE.PIT || u.role === ROLE.BLOCK) continue;
         const d = this.game.watcherDistance(u.vehicle.position);
         if (d > pickD) { pick = u; pickD = d; }

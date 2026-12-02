@@ -214,17 +214,27 @@ export class Commentary {
           'Control, pursuit authorised. Commentary please.',
           'Control, all units, pursuit authorised.',
         ],
+        // The fleet climbs with it (main.js policeKindFor), and Control says so: Cruisers at three, SUVs at four with the patrol cars
+        // stood down, the Interceptors and the vans at five. "Put it in the radio, and also come up with some more radio lines."
         3: [
           'Control, tactical contact authorised.',
           'Control, contact authorised. Roadblocks going in.',
+          'Control, cruisers joining. Tactical contact authorised.',
+          'Control, all units, cruisers to the pursuit.',
+          'Control, contact authorised. Cruisers and roadblocks going in.',
         ],
         4: [
-          'Control, interceptors joining. Take them off the road.',
-          'Control, interceptors deploying. Force them to stop.',
+          'Control, SUVs deploying. Take them off the road.',
+          'Control, patrol cars stand down. SUVs and cruisers only.',
+          'Control, SUVs to the pursuit. Force them to stop.',
+          'Control, all units, SUVs joining. Patrol cars clear the area.',
         ],
         5: [
           'Control, all units, critical incident.',
           'Control, critical incident. Every car to assist.',
+          'Control, critical incident. Interceptors released.',
+          'Control, all units, interceptors and vans deploying.',
+          'Control, interceptors are out. Vans to ram, air support to assist.',
         ],
       };
       if (lines[tier]) this._say(`tier${tier}`, lines[tier], {}, { hot: true, force: true, cooldown: 60 });

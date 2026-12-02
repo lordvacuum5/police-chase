@@ -71,6 +71,17 @@ function farTree(b, x, z, h, base, turn, conifer) {
   blob(b, x, h * 0.68, z, r * 1.08, r * 0.95, r * 1.08, turn, _c.copy(base).offsetHSL(0, 0, 0.015));
 }
 
+/**
+ * How far out the trunk drawTree draws for this tree reaches at a car's bumper height, m: for its collider (physics/world.js addTrunk).
+ * Its half-width there, a little over to allow for the square trunk turned any way (its corners are 1.41 of it out).
+ */
+export function trunkRadius(x, z, h, conifers = 0.25) {
+  const conifer = !OLD && hash(x, z, 1) < conifers;
+  const w = conifer ? 0.35 + h * 0.025 : OLD ? 0.65 * 2 : 0.55 + h * 0.035;
+  const top = conifer ? 0.6 : 0.55, tall = h * (conifer ? 0.5 : 0.55), y = 0.6;
+  return (w / 2) * (1 - (1 - top) * Math.min(1, y / tall)) * 1.15;
+}
+
 export function drawTree(b, x, z, h, crown, turn, conifers = 0.25) {
   // The old tree, to compare: sessionStorage 'pc.oldtrees' = 1 and reload.
   if (OLD) { oldTree(b, x, z, h, crown, turn); return; }

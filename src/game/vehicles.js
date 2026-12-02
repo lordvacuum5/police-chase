@@ -406,6 +406,35 @@ export const SPECS = {
     topSpeedHint: 99,
   }),
 
+  /**
+   * The Cruiser: the old interceptor, the big American saloon (resources/models/police-interceptor.glb), back for three and four stars.
+   * "Wanted level 3, the old interceptor comes in. You have to figure out a new name ... the old interceptor is kind of probably the
+   * worst out of the 3." Heavier than the Interceptor, less engine, more drag, less grip on the loose than the SUV.
+   */
+  cruiser: makeSpec({
+    name: 'Cruiser',
+    gears: POLICE_GEARS.slice(),
+    mass: 1840,
+    frontWeight: 0.56,
+    dims: { w: 1.98, h: 1.3, l: 5.05 },
+    wheelbase: 2.98,
+    suspension: Object.assign({}, baseSuspension, { stiffness: 41000, arbFront: 13000, arbRear: 9200, dampRebound: 6200 }),
+    engine: Object.assign({}, baseEngine, {
+      torqueCurve: scaled(POLICE_POWER, [
+        [800, 318], [1500, 450], [2500, 552], [3500, 590],
+        [4500, 575], [5500, 522], [6500, 430], [7200, 345],
+      ]),
+    }),
+    brakes: { maxTorque: 3600, frontBias: 0.64, handbrakeTorque: 2900, abs: 1, gripBonus: 1.52 },
+    aero: { dragArea: 0.78, downforce: 0.3 },
+    gripScale: 0.97 * POLICE_GRIP * ROLL_PAYBACK,
+    gripBias: { front: 1.08, rear: 1.06 },
+    offRoadGrip: 1.7 * POLICE_OFFROAD,
+    offRoadLatLimit: 18.5,
+    durability: 2.7,
+    topSpeedHint: 92,
+  }),
+
   /** Unmarked pursuit car. Fastest thing they have, and hardest to spot. */
   unmarked: makeSpec({
     name: 'Unmarked',
@@ -810,7 +839,7 @@ export function fleeingSpec(base) {
  * models; README, "The gap between cars".
  */
 const BODY_MIDDLE = {
-  patrol: -0.195, interceptor: -0.16, unmarked: 0.065, suv: 0.02, van: -0.205,
+  patrol: -0.195, interceptor: -0.16, cruiser: -0.16, unmarked: 0.065, suv: 0.02, van: -0.205,
   runner: -0.055, supercar: 0.284, offroad: -0.26, hatchback: -0.255, estate: -0.30, civsuv: -0.14,
 };
 for (const k of Object.keys(BODY_MIDDLE)) SPECS[k].colliderZ = BODY_MIDDLE[k];
@@ -849,7 +878,20 @@ const AI_POLICE_BUMP_GRIP = 0.45;
 // And just after touching down from a jump somebody can see: less of a drop. Vehicle._landingSettle.
 const AI_POLICE_LAND_GRIP = 0.6;
 const HUMAN_POLICE = {};
-for (const k of ['patrol', 'interceptor', 'unmarked', 'suv', 'van']) {
+/**
+ * What makes each car the force sends its own, the computer driving: "I really want to be able to see a kind of difference between
+ * these cars. That like the SUV definitely better off-roading and it's strong, and like the interceptor, the new interceptor is really
+ * fast ... And the old interceptor is kind of probably the worst out of the 3." On top of the fleet's own (below). Not your car's.
+ */
+const AI_CHARACTER = {
+  // Five stars only: the insanely fast one. More engine and less drag; fragile with it.
+  interceptor: { power: 1.3, drag: 0.82, top: 1.15, durability: 0.85 },
+  // Three and four: the old one, the slowest of the three.
+  cruiser: { power: 0.95, drag: 1.05, top: 0.95, durability: 1 },
+  // Four: off the road as well as on it, and hard to break.
+  suv: { power: 1, drag: 1, top: 1, durability: 1.5, offRoad: 1.3 },
+};
+for (const k of ['patrol', 'interceptor', 'cruiser', 'unmarked', 'suv', 'van']) {
   const s = SPECS[k];
   HUMAN_POLICE[k] = s;
   const gears = s.gears ? s.gears.slice() : null;
@@ -857,13 +899,13 @@ for (const k of ['patrol', 'interceptor', 'unmarked', 'suv', 'van']) {
   SPECS[k] = Object.assign({}, s, {
     gripScale: s.gripScale * AI_POLICE_GRIP,
     highSpeedTyre: { from: 8, to: 30, stiffness: { front: 2.3, rear: 2.9 }, grip: { front: 1.45, rear: 1.47 } },
-    offRoadGrip: s.offRoadGrip * 1.15,
+    offRoadGrip: s.offRoadGrip * 1.15 * ((AI_CHARACTER[k] || {}).offRoad || 1),
     engine: Object.assign({}, s.engine, {
-      torqueCurve: s.engine.torqueCurve.map(([rpm, nm]) => [rpm, Math.round(nm * AI_POLICE_POWER)]),
+      torqueCurve: s.engine.torqueCurve.map(([rpm, nm]) => [rpm, Math.round(nm * AI_POLICE_POWER * ((AI_CHARACTER[k] || {}).power || 1))]),
     }),
-    aero: Object.assign({}, s.aero, { dragArea: s.aero.dragArea * AI_POLICE_DRAG }),
-    topSpeedHint: s.topSpeedHint * 1.25,
-    durability: s.durability * AI_POLICE_DURABILITY,
+    aero: Object.assign({}, s.aero, { dragArea: s.aero.dragArea * AI_POLICE_DRAG * ((AI_CHARACTER[k] || {}).drag || 1) }),
+    topSpeedHint: s.topSpeedHint * 1.25 * ((AI_CHARACTER[k] || {}).top || 1),
+    durability: s.durability * AI_POLICE_DURABILITY * ((AI_CHARACTER[k] || {}).durability || 1),
     wreckPower: 1,
     wreckAt: 1,
     sceneryShare: 0.5,
@@ -973,6 +1015,7 @@ export const LIVERIES = {
   supercar:    { body: 0xb3101e, accent: 0x141416, glass: 0x0b0f14, trim: 0x101113 },
   patrol:      { body: 0xeef2f6, accent: 0x13233f, glass: 0x0e1319, trim: 0x14171b },
   interceptor: { body: 0x0f1626, accent: 0xe8edf4, glass: 0x0d1218, trim: 0x14171b },
+  cruiser:     { body: 0xeef2f6, accent: 0x13233f, glass: 0x0e1319, trim: 0x14171b },
   unmarked:    { body: 0x23272e, accent: 0x1a1e24, glass: 0x0c1015, trim: 0x15181c },
   suv:         { body: 0xf1f4f7, accent: 0x13233f, glass: 0x0b1016, trim: 0x15181c },
   van:         { body: 0xeef1f4, accent: 0x13233f, glass: 0x0b1016, trim: 0x1b1f25 },

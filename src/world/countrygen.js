@@ -24,12 +24,12 @@
 
 import * as THREE from 'three';
 import { chunkMesh } from './chunks.js';
-import { drawTree, treeDetail, chunkTrees, lowTrees } from './trees.js';
+import { drawTree, treeDetail, chunkTrees, lowTrees, trunkRadius } from './trees.js';
 import { buildingDetail } from './buildtex.js';
 import { groundDetail } from './groundtex.js';
 import { RoadGraph, ROAD_KIND } from './roadgraph.js';
 import { approachesAt, addNodeWedges } from './junctions.js';
-import { GROUP, groups, addStaticBox, addCanopy, nearBuilding, EDGE_FACE, RAPIER } from '../physics/world.js';
+import { GROUP, groups, addStaticBox, addTrunk, addCanopy, nearBuilding, EDGE_FACE, RAPIER } from '../physics/world.js';
 import { makeRng, rand, randInt, clamp, lerp, dist2, TAU } from '../util/math.js';
 import {
   WORLD_HALF, CELL, GRID_N, KERB_H, SURF_GRASS, SURF_ROAD, SURF_PAVED, PALETTE,
@@ -1211,7 +1211,7 @@ function addTreeT(ctx, b, pieces, x, z, scale = 1) {
   // A third of the woods conifers (world/trees.js).
   drawTree(b, x, z, h, crown, turn, 0.33);
   pieces.push([s, b.vertexCount, x, z]);
-  addStaticBox(ctx.sim.world, x, ctx.at(x, z) + 2.6, z, 0.65, 2.6, 0.65, GROUP.PROP);
+  addTrunk(ctx.sim.world, x, ctx.at(x, z), z, trunkRadius(x, z, h, 0.33));
   // From the highest ground under the crown, not the foot of the trunk: on a
   // hillside the crown's uphill edge is that much nearer the ground, and a
   // car climbing past met leaves where it could see none.
