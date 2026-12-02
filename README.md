@@ -11172,3 +11172,26 @@ bit."* The orbit and the drift are gone. A run is now a route of 200 m or more (
 flown along at 17 m/s, 11-20 m up, looking 40 m ahead, up to 18 s. When the police are after a civilian, that comes
 first: 12 s from behind and above, beside, or high over it, eased after the car, looking between it and the nearest
 unit. City, a bolting traffic car: the camera 31-50 m from it all the way, at up to 41 m/s.
+
+### Dents mended in the bay; none from the map's edge; known cars; the bonnet view bolted on
+
+*"The damage on my car doesn't get repaired when I repair at the repair station, like the actual visible damage."*
+game/dents.js knocks the dents out while the station is repairing, and asked `game.garage.repairing` and `inBay`: since
+the second station came, `game.garage` is the pair (`Garages`), which had neither, so it never started. The pair answers
+both now, and a dented car with no damage to mend counts as worn, so the bay works on it too. Haldon: a dent, into the
+bay, repairing, flat again 3 s later.
+
+*"I get visible damage from hitting the edge of the map barrier."* The wall round the map already cost no damage
+(takeImpact); a hit there is now marked `edge` and leaves no dent.
+
+*"If you like go over 50 miles an hour, then even if they're still trying to have a look at you, then they should anyway
+initiate wanted level 1 ... it should be easier for them to see me ... if they stay relatively close to you for like 10
+seconds ... just initiate it."* The car having its look (game/known.js): seen doing over 50 mph, one star and a pursuit
+for speeding; in sight within 30 m for 10 s in all, a look, as 2.5 s within 10 m still is. Haldon: 26 m/s away from it,
+one star at once.
+
+*"When I'm on the bonnet view camera ... You can see inside the car slightly. So just make sure it's ... completely
+attached to the actual bonnet."* The seat was on the body, but where it looked trailed the body, the shake and the
+rumble moved the camera, and the clearance over the ground could lift it: on a hard landing, through the bodywork. The
+bonnet view now takes the car's own turn, looking 2.7 degrees below its nose; a knock shakes the view, not the seat.
+Dropped 6 m with a full shake and rumble: 1.064 m up from the car the whole way.

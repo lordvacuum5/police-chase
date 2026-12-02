@@ -482,7 +482,8 @@ export class Garage {
     const p = this.game.player;
     const there = this.inBay(p) && !this.game.outcome;
     const still = there && p.speed < STILL;
-    const worn = p.damage > 0.001 || p.wheels.some((w) => w.condition < 0.999);
+    // Dented counts as worn: a knock off the edge of the map, or a friendly one, dents it with no damage to mend (game/dents.js).
+    const worn = p.damage > 0.001 || p.wheels.some((w) => w.condition < 0.999) || !!(this.game.dents && this.game.dents.dented.has(p));
 
     if (!there) {
       this.stillFor = 0;
@@ -618,6 +619,15 @@ export class Garages {
   covers(x, z, margin = 0) { return this.list.some((g) => g.covers(x, z, margin)); }
 
   update(dt) { for (const g of this.list) g.update(dt); }
+
+  /**
+   * Working on your car in one of them, and is it in a bay: what game/dents.js asks to knock the dents out. It asked the one station
+   * these used to be, and on this it found neither, so the dents never went: "the damage on my car doesn't get repaired when I repair
+   * at the repair station, like the actual visible damage."
+   */
+  get repairing() { return this.list.some((g) => g.repairing); }
+
+  inBay(v) { return this.list.some((g) => g.inBay(v)); }
 
   /** The one you are in, if you are in one. */
   get readout() {

@@ -34,6 +34,17 @@ const STOP_SPOT = 40;
 /** The good look: within this gap, m, in sight (hedges count), for this long in all, s. */
 const LOOK_CLOSE = 10;
 const LOOK_TIME = 2.5;
+/**
+ * Easier to be known: in sight and within LOOK_NEAR m of the car having its look for LOOK_NEAR_FOR s in all, that is a look too. "I
+ * think it should be easier for them to see me ... if they stay relatively close to you for like 10 seconds, then ... just initiate it".
+ */
+const LOOK_NEAR = 30;
+const LOOK_NEAR_FOR = 10;
+/**
+ * And going over this, m/s (50 mph), with it after you is a chase at once, at one star: "if you like go over 50 miles an hour, then
+ * even if they're still trying to have a look at you, then they should anyway initiate wanted level 1, because that's breaking the law".
+ */
+const STOP_SPEEDING = 50 * 0.44704;
 /** What a look is worth when they drop back: it drains this much slower than it fills. */
 const LOOK_DRAIN = 0.4;
 /** Pulling away from the car looking at you, while it can still see you: this far from it, m, is failing to stop. */
@@ -152,7 +163,23 @@ export class KnownCar {
     const sees = d._visibleTo(u, p);
     const close = gap < LOOK_CLOSE && sees;
     s.look = close ? s.look + dt : Math.max(0, s.look - dt * LOOK_DRAIN);
-    if (s.look >= LOOK_TIME) { this._recognised(u); return; }
+    if (gap < LOOK_NEAR && sees) s.near = (s.near || 0) + dt;
+    if (s.look >= LOOK_TIME || (s.near || 0) >= LOOK_NEAR_FOR) { this._recognised(u); return; }
+    // Speeding away from it, seen: one star for that, whatever the look has come to.
+    if (sees && p.speed > STOP_SPEEDING) {
+      const word = d._bearingWord(u.vehicle.position, p.position);
+      this._release();
+      this.look = 0;
+      const h = g.heat;
+      if (h.value <= 0) h.bump(1, 'speeding');
+      if (h.value < 1) h.value = 1;
+      h.peak = Math.max(h.peak, h.value);
+      g.say('knownSpeeding', [
+        (v) => `${v.cs}, vehicle's taken off at speed, heading ${v.dir}bound. In pursuit.`,
+        (v) => `${v.cs}, they're speeding off, ${v.dir}bound. Going after them.`,
+      ], { cs: u.callsign, dir: word }, true);
+      return;
+    }
     // Out of its sight long enough, it has lost you: no pursuit.
     s.unseen = sees ? 0 : s.unseen + dt;
     if (s.unseen > STOP_UNSEEN) {

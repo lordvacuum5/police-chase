@@ -958,7 +958,12 @@ export class Vehicle {
     if (dy > 0 && this._prevVel.y < 0) dy *= window.__landingShare === undefined ? LANDING_SHARE : window.__landingShare;
     const dv = Math.hypot(dx, dy, dz) + spinStop;
     // A hard one, kept with the way it pushed the car, for the dents (game/dents.js).
-    if (dv > HIT_KEEP) this.lastHit = { x: dx, y: dy, z: dz, dv, ground: this._onlyGround(), at: performance.now() };
+    // `edge`: the wall round the map, which costs nothing (takeImpact) and leaves no dent either: "I get visible damage from hitting
+    // the edge of the map barrier ... make sure you don't get any damage from it, like visible damage".
+    if (dv > HIT_KEEP) {
+      const edge = Math.abs(this.position.x) > EDGE_FACE - 6 || Math.abs(this.position.z) > EDGE_FACE - 6;
+      this.lastHit = { x: dx, y: dy, z: dz, dv, ground: this._onlyGround(), edge, at: performance.now() };
+    }
     // Below this a knock is just a knock: kerbs, cones, a scrape along a wall
     // and the ordinary bumping of a pack of cars all sit under it. Raised
     // along with `durability` so bodywork survives a chase that involves

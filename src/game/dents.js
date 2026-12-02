@@ -43,7 +43,7 @@ export class Dents {
       if (h && h.at !== v._dentAt) {
         v._dentAt = h.at;
         if (!this.dented.has(v)) v._dentRepairs = v.repairs || 0;
-        if (!online && !window.__noDents && !h.ground && h.dv >= DENT_FROM && v.view && !v.isAircraft
+        if (!online && !window.__noDents && !h.ground && !h.edge && h.dv >= DENT_FROM && v.view && !v.isAircraft
           && (v === p || Math.hypot(v.position.x - p.position.x, v.position.z - p.position.z) < DENT_NEAR)) {
           this.queue.push([v, h]);
         }

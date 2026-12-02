@@ -112,6 +112,10 @@ const CAM_CLEAR = 0.6;
 /** How quickly the air camera swings round behind the aircraft's nose, 1/s. */
 const AIR_FOLLOW = 7;
 const HOOD_CLEAR = 0.3;
+/** The bonnet view's turn from the car's: facing its nose (+Z; a camera looks down its own -Z), HOOD_DOWN below it, rad. */
+const HOOD_DOWN = Math.atan2(1.4, 30);
+const HOOD_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HOOD_DOWN));
 /** How far the view may be swung down below and up above the usual, rad. */
 const LOOK_LOW = -0.25;
 const LOOK_HIGH = 1.1;
@@ -393,6 +397,18 @@ export class ChaseCamera {
     }
 
     // ---- apply ----
+    if (mode === 'hood') {
+      // Bolted to the body, turn and all: "when I'm ... going up a really big hill really fast and do a massive jump and then hit down,
+      // when I'm on the bonnet view camera ... You can see inside the car slightly. So just make sure it's ... completely attached to
+      // the actual bonnet." The look used to trail the body, the shake moved the camera up and down, and the clearance over the ground
+      // could lift it -- each, on a hard landing, put it through the bodywork. Now the car's own turn, looking HOOD_DOWN below its nose;
+      // a knock shakes the view, not the seat; nothing moves it off the seat.
+      this.camera.position.copy(this.pos);
+      this.camera.quaternion.copy(_carQuat).multiply(HOOD_TURN);
+      const knock = this.shake * this.shake * 0.02 + (this.buzzFor > 0 ? this.buzz * 0.004 : 0);
+      if (this.buzzFor > 0) { this.buzzFor = Math.max(0, this.buzzFor - dt); if (this.buzzFor <= 0) this.buzz = 0; }
+      if (knock > 0.0001) { this.camera.rotateX((Math.random() - 0.5) * knock); this.camera.rotateY((Math.random() - 0.5) * knock); }
+    } else {
     this._aboveGround(this.pos, mode === 'hood' ? HOOD_CLEAR : CAM_CLEAR);
     this.camera.position.copy(this.pos);
     if (this.shake > 0.001) {
@@ -420,6 +436,7 @@ export class ChaseCamera {
     if (mode !== 'cinematic') {
       const roll = clamp(-v.lateralSpeed * 0.006, -0.07, 0.07);
       this.camera.rotateZ(roll);
+    }
     }
 
     // The field of view is vertical, so on a screen taller than it is wide --
