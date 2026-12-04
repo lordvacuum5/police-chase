@@ -17,7 +17,11 @@ version = sys.argv[2] if len(sys.argv) > 2 else time.strftime('%Y%m%d%H%M%S')
 # What the game is made of; nothing else in the folder is wanted offline.
 WANT = ('index.html', 'manifest.webmanifest', 'sw.js')
 DIRS = ('src', 'vendor', 'resources')
-SKIP = ('.md',)
+SKIP = ('.md', '.LICENSE', '.txt')
+# Only what the server will hand out (server/Program.cs serves known types only): vendor/*.LICENSE came back 404, and the
+# app's first copy stopped there every time -- it never finished, never used it, never offered an update.
+SERVED = ('.html', '.js', '.mjs', '.json', '.webmanifest', '.wasm', '.glb', '.gltf', '.bin', '.png', '.jpg', '.jpeg', '.webp',
+          '.ogg', '.mp3', '.wav', '.css', '.svg', '.ico')
 
 files = {}
 for name in WANT:
@@ -27,7 +31,7 @@ for name in WANT:
 for d in DIRS:
     for dirpath, _, names in os.walk(os.path.join(root, d)):
         for n in names:
-            if n.endswith(SKIP):
+            if n.endswith(SKIP) or not n.lower().endswith(SERVED):
                 continue
             p = os.path.join(dirpath, n)
             rel = os.path.relpath(p, root).replace(os.sep, '/')

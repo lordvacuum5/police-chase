@@ -43,7 +43,10 @@ self.addEventListener('fetch', (e) => {
 
 async function serve(req, url) {
   const v = await activeVersion();
-  const cache = await caches.open(`pc-${v || 'boot'}`);
+  // No full copy yet: the network first, and what it gives kept for offline. Served from what was kept first, an app whose
+  // first copy never finished went on playing the version it first saw, for good.
+  if (!v) return bootServe(req, url);
+  const cache = await caches.open(`pc-${v}`);
   // The page itself, whatever it was asked for as ("/", "/index.html", "/?map=...").
   const nav = req.mode === 'navigate' || url.pathname.endsWith('/');
   const hit = nav ? await cache.match(new URL('index.html', self.registration.scope).href) : await cache.match(req, { ignoreSearch: true });
@@ -55,6 +58,21 @@ async function serve(req, url) {
     return res;
   } catch (err) {
     const any = await caches.match(nav ? new URL('index.html', self.registration.scope).href : req, { ignoreSearch: true });
+    if (any) return any;
+    throw err;
+  }
+}
+
+async function bootServe(req, url) {
+  const cache = await caches.open('pc-boot');
+  const nav = req.mode === 'navigate' || url.pathname.endsWith('/');
+  const key = nav ? new URL('index.html', self.registration.scope).href : req;
+  try {
+    const res = await fetch(req, { cache: 'no-cache' });
+    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+    return res;
+  } catch (err) {
+    const any = await cache.match(key, { ignoreSearch: true });
     if (any) return any;
     throw err;
   }
@@ -101,6 +119,8 @@ async function check() {
       const same = old && oldFiles[name] === info.files[name] && await old.match(url);
       if (same) { await fresh.put(url, same); continue; }
       const res = await fetch(url, { cache: 'reload' });
+      // Not there to be had (a file the server does not serve): left out, not the whole copy given up for it.
+      if (res.status === 404) continue;
       if (!res.ok) throw new Error(`${name}: ${res.status}`);
       await fresh.put(url, res);
     }
@@ -110,10 +130,13 @@ async function check() {
   } catch (err) { return; }    // half done: the rest next time, what is in `fresh` kept
   await setMeta(`/__files-${info.version}`, JSON.stringify(info.files));
   if (!now) {
-    // The first copy: nothing to swap out from under anybody, so it is the one in use from now on.
+    // The first copy: the one in use from now on. A page already open may be running an older one kept before it (an app whose
+    // first copy never finished), so it is offered the update too: tapped, it simply reloads onto this one.
     await setMeta('/__active', info.version);
     active = info.version;
+    const hadBoot = await caches.has('pc-boot');
     await caches.delete('pc-boot');
+    if (hadBoot) tell({ type: 'update-ready', version: info.version });
     return;
   }
   await setMeta('/__ready', info.version);

@@ -11267,3 +11267,12 @@ settled 0.35 m low (its middle 0.394 m up instead of 0.746). The box now reaches
 
 *"On the police radio ... 'We're in pursuit of a civilian car.' ... that really doesn't make any sense."* "In pursuit of a
 vehicle" / "of another vehicle". Voice packs v9, 0 clips missing.
+
+*"I was playing with the app, and the app I don't think has updated ... there's no option appears to update."* The
+app's list had vendor/rapier.LICENSE and three.LICENSE, which the server will not hand out (no known type): 404, the
+first copy gave up there every time, so no copy was ever in use -- and, before one is, sw.js served what the first load
+had kept, first. The app played the version it first saw, for good, and never offered another. Now: the list has only
+what the server serves (tools/version.py); a 404 is left out rather than stopping the copy; before the first copy the
+network comes first; and a page that was running on the early copy is offered the update when the full one is in.
+Checked live: of 129 files listed, those two were the only ones not served. Tested here with a missing file in the list:
+the copy finished (128 files) and was put in use.
