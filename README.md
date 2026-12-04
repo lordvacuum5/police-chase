@@ -11326,3 +11326,11 @@ heat.js); one star is as it was. And after a person, two stars now has what was 
 the road ahead (one on its own; abreast is still from three) and a cut-off from a side road (every 22 s at most). No PIT,
 no box, no ramming at two. tests/crawl.js, Wexbury, two stars, the force on you, held at 2 mph: busted after 47 s before
 (when the cars had boxed it to a stop) and 24 s now. Driving at two stars, 80 s: 2 blocks ahead and 1 cut-off, none before.
+
+*"I can't exchange insurance information. I want a bar ... 10 seconds ... I don't need ... a big like writing ... it
+should only work ... once the civilian car has like gone onto the pavement and has stopped, and then you ... stop it really
+quite close to it."* The exchange is now the ticket's bar, labelled EXCHANGING DETAILS: both stopped (it for 0.8 s), the
+gap between the cars under 4 m, 10 s; it keeps what it has if you shift, and no banner after. Ashfield: side-swiped, it
+pulled over and stopped, parked 1.5 m behind it, the bar ran 10 s, it drove on.
+*"They recognize my car instantly ... maybe it needs to be a tiny bit more delayed."* A hit and run puts your car on file
+only once the car sent has reached the one you hit (as for a parked car), not the moment you go.

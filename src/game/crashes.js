@@ -12,7 +12,8 @@
 //
 // Each crash is a scene of its own, as many as happen ("this should be able to happen infinite times"), while you are not wanted, in your
 // own car, single player, not the daily. A traffic car in one (a knock, a scrape, or one bounced clear) pulls onto the verge with its
-// hazards on (Traffic: `crash`). Stopped within EXCHANGE_NEAR of it for EXCHANGE_FOR: details exchanged, it drives on. Further than LEFT_AT,
+// hazards on (Traffic: `crash`). Once it has stopped, you stopped within EXCHANGE_GAP of it for EXCHANGE_FOR (the bar): details
+// exchanged, it drives on. Further than LEFT_AT,
 // or LEFT_AFTER without stopping by it: a hit and run -- your car on file (game/known.js, reason 'hitrun'), Control puts it out, a patrol
 // car goes to it, lights and siren on, and sits by it CHAT_FOR; then both go. A parked car's alarm with your car against it: a patrol car
 // goes to it, lights and siren on. You within TICKET_NEAR of it or of the scene when it is there: it pulls up beside you and TICKET_FOR of
@@ -31,9 +32,15 @@ const GLANCE_GAP = 2.5;
 /** A scrape: touching a traffic car this fast apart, m/s, or for this long, s. */
 const SCRAPE_SPEED = 2;
 const SCRAPE_FOR = 0.4;
-/** Details: stopped within this of the car you hit, m, for this long, s. */
-const EXCHANGE_NEAR = 15;
-const EXCHANGE_FOR = 2.5;
+/**
+ * Details: "a bar showing 10 seconds ... it should only work ... once the civilian car has like gone onto the pavement and has stopped,
+ * and then you ... stop it really quite close to it." Both stopped, the gap between the cars under EXCHANGE_GAP m, for EXCHANGE_FOR s;
+ * no message after ("you don't need to say that"). Was 2.5 s within 15 m of its middle, and a banner.
+ */
+const EXCHANGE_GAP = 4;
+const EXCHANGE_FOR = 10;
+/** The car you hit counts as pulled over once it has been stopped this long, s. */
+const PARKED_UP = 0.8;
 /** A hit and run: this far from it, m, or this long without stopping by it, s. */
 const LEFT_AT = 80;
 const LEFT_AFTER = 30;
@@ -101,7 +108,10 @@ export class Crashes {
       if (u && u.vehicle.blipFor > 0) u.vehicle.blipFor = Math.max(0, u.vehicle.blipFor - dt);
       if (s.kind === 'car') this._car(dt, s, p);
       else this._parked(dt, s, p);
-      if (s.phase === 'ticket' && this.scenes.includes(s)) ticketing = true;
+      if (this.scenes.includes(s) && (s.phase === 'ticket' || (s.kind === 'car' && s.phase === 'stopped' && s.bar))) {
+        ticketing = true;
+        if (s.kind === 'car') this._bar(s.together / EXCHANGE_FOR, Math.max(0, EXCHANGE_FOR - s.together), 'EXCHANGING DETAILS');
+      }
     }
     if (!ticketing && this.el) this.el.classList.remove('on');
   }
@@ -151,7 +161,7 @@ export class Crashes {
     c.crash = true;                         // Traffic: onto the verge, hazards on, stopped
     hit.hazards = true;
     this.scenes.push({ kind: 'car', c, v: hit, t: 0, together: 0, phase: 'stopped', blip: 0, wait: 0 });
-    g.hud.toast('YOU HIT A CAR · STOP NEXT TO IT');
+    g.hud.toast('YOU HIT A CAR · STOP RIGHT BY IT WHEN IT HAS PULLED OVER');
   }
 
   _car(dt, s, p) {
@@ -159,15 +169,20 @@ export class Crashes {
     if (v.removed) { this._end(s); return; }
     const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
     if (s.phase === 'stopped') {
-      s.together = gap < EXCHANGE_NEAR && p.speed < 1 ? s.together + dt : Math.max(0, s.together - dt * 0.5);
-      if (s.together >= EXCHANGE_FOR) {
-        g.hud.flash('INSURANCE DETAILS EXCHANGED', 'Drive carefully', 3);
-        this._end(s);
-        return;
+      s.still = v.speed < 0.5 ? (s.still || 0) + dt : 0;
+      const between = gap - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+      const ready = s.still >= PARKED_UP;
+      if (ready && between < EXCHANGE_GAP && p.speed < 0.8) {
+        s.together += dt;
+        s.bar = true;
+        if (s.together >= EXCHANGE_FOR) { this._end(s); return; }
+      } else {
+        // Out of it, it is kept, not lost; it only fills while you are there.
+        s.bar = s.together > 0 && between < EXCHANGE_GAP * 3;
       }
-      if (gap > LEFT_AT || s.t > LEFT_AFTER) {
-        // A hit and run: on file at once, and a car to the one you hit.
-        this._file('hitrun');
+      // Gone without: a hit and run. Not while the details are part done and you are still by it.
+      if (gap > LEFT_AT || (s.t > LEFT_AFTER && s.together <= 0)) {
+        // Control told, and a car to the one you hit; your car is on file only once it is there and has the details (below).
         g.say('crashHitRun', [
           (x) => `Control, all units, reports of a hit and run ${x.road}. Any unit to attend.`,
           (x) => `Control, any units, a hit and run ${x.road}. The other driver has made off.`,
@@ -185,6 +200,9 @@ export class Crashes {
       if (!this._drive(u, v.position, dt, PULL_UP + 2)) return;
       uv.onCall = false;
       s.phase = 'chat';
+      // The details taken, and only now: the car symbol. "They recognize my car instantly ... maybe it needs to be a tiny bit more
+      // delayed."
+      this._file('hitrun');
       g.say('crashScene', [
         (x) => `${x.cs}, at the scene. Other driver's gone. Taking details.`,
         (x) => `${x.cs}, on scene. Speaking to the driver now.`,
@@ -278,7 +296,7 @@ export class Crashes {
     const moved = dist2(p.position.x, p.position.z, s.anchor.x, s.anchor.z);
     if (moved > TICKET_DRIVE && p.speed > TICKET_FAST) { this._pursue(u); return; }
     if (p.speed < 1.5) s.got += dt;
-    this._bar(s.got / TICKET_FOR, Math.max(0, TICKET_FOR - s.got));
+    this._bar(s.got / TICKET_FOR, Math.max(0, TICKET_FOR - s.got), 'BEING TICKETED');
     if (s.got >= TICKET_FOR) {
       g.hud.flash('TICKETED', 'No further action', 3);
       g.say('crashTicketed', [
@@ -375,8 +393,10 @@ export class Crashes {
     v.reverseHold = 0;
   }
 
-  _bar(f, left) {
+  _bar(f, left, label) {
     if (!this.el) return;
+    if (!this.label) this.label = document.getElementById('ticketlabel');
+    if (this.label && this.label.textContent !== label) this.label.textContent = label;
     this.el.classList.add('on');
     this.fill.style.width = `${Math.round(Math.min(1, f) * 100)}%`;
     this.secs.textContent = left.toFixed(1);
