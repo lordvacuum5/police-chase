@@ -24,6 +24,12 @@ const _dir = new THREE.Vector3();
 
 /** How long the police keep hunting after losing contact, in seconds. */
 export const SEARCH_SECONDS = 60;
+/**
+ * In a chase of your own, by the level you are at: "on level 1 ... only search for you for like 30 seconds. And level 2 ... 50
+ * seconds ... level 3 ... 60 seconds ... level 4 ... 1 minute and 20 seconds ... level 5 ... 2 minutes." (Dispatcher.searchSeconds;
+ * the daily and the runner keep SEARCH_SECONDS.)
+ */
+const SEARCH_BY_TIER = [30, 30, 50, 60, 80, 120];
 
 /**
  * How long the force keeps a hard fix on you after losing sight. Inside this
@@ -169,6 +175,13 @@ export class Dispatcher {
   get contactGap() { return this.game.daily ? (this.game.daily.short ? SHORT_CONTACT_GAP : DAILY_CONTACT_GAP) : this.person ? CONTACT_GAPS[this.tier] : CONTACT_GAP; }
 
   /** After somebody playing, in an ordinary chase: see PERSON_TIER. */
+  /** How long they hunt for you once they have lost you, s: by your level in a chase of your own (SEARCH_BY_TIER). */
+  get searchSeconds() {
+    if (!this.person) return SEARCH_SECONDS;
+    const h = this.game.heat;
+    return SEARCH_BY_TIER[Math.max(0, Math.min(SEARCH_BY_TIER.length - 1, h ? h.tier : 0))];
+  }
+
   get person() { return !this.game.daily && !this.game.runner; }
 
   /** How many units of each role, at a wanted level. */
@@ -463,7 +476,7 @@ export class Dispatcher {
         k.position.copy(target.position);
         k.velocity.copy(target.linvel);
       }
-      k.confidence = clamp01(1 - k.timeSinceSeen / SEARCH_SECONDS);
+      k.confidence = clamp01(1 - k.timeSinceSeen / this.searchSeconds);
     }
   }
 
@@ -1625,9 +1638,9 @@ export class Dispatcher {
       // None here: a police player's own machine, where nobody is driven.
       return { text: n ? `PURSUED — ${n} UNIT${n === 1 ? '' : 'S'} ENGAGED` : 'IN PURSUIT', cls: 'spotted' };
     }
-    if (k.timeSinceSeen < SEARCH_SECONDS) {
+    if (k.timeSinceSeen < this.searchSeconds) {
       return {
-        text: `SEARCHING — ${(SEARCH_SECONDS - k.timeSinceSeen).toFixed(1)}s`,
+        text: `SEARCHING — ${(this.searchSeconds - k.timeSinceSeen).toFixed(1)}s`,
         cls: 'searching',
       };
     }

@@ -88,7 +88,7 @@ export class Heat {
    * search window, so the countdown on the HUD is telling you exactly how long
    * you have to stay hidden.
    */
-  get evadeRequired() { return SEARCH_SECONDS; }
+  get evadeRequired() { const d = this.game.dispatcher; return d && d.searchSeconds ? d.searchSeconds : SEARCH_SECONDS; }
 
   bump(amount, reason) {
     if (this.value <= 0 && amount > 0) {

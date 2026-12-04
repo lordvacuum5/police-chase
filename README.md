@@ -11353,3 +11353,38 @@ now the roads' tarmac grain over their concrete grey.
 flew on over an arrest and over the BUSTED screen (the HUD faded out), and on a phone nothing got you out. Now an arrest
 starting, or the run ending, counts as input: back behind the car at once, and another minute before it wanders again. Test:
 idle camera running, bust timer set to 0.3 s: off on that frame, and not back on when the timer went to 0.
+
+### Crash reports late; the look's lights; the railway bridge shut; the river, the search, the helicopter (2026-12-04)
+
+*"There should be a delay, random delay ... 5 seconds or 20 seconds."* A parked car's report and a hit and run's go out 5-20 s
+after (test: 19.7 s). *"They engage pursuit, they say ... going to have a look ... you're in pursuit of me now"*: the look's
+line is dropped, or cut off, when the look ends. *"Flashing a different colour, like purple and blue, almost like
+inspecting"*: the car having a look flashes purple where the red was.
+
+*"If you touch the edge, you just get hit by an invisible wall ... I don't want any vehicle to be able to go over it,
+including mine."* Wexbury's railway bridge has steel palisade gates at each end, red and white boards across them, shut and
+solid; they swing open, away from the bridge, 6 s before the train and shut behind it (both measured: open the whole time the
+train is there). A car driven at one at 18 m/s stopped dead.
+
+*"It's very easy because you just jump over ... make it so they can't sink ... and there's no more friction in the water."*
+A police car the force drives is not slowed by water and never floods. tests/rivercross.js (you parked 45 m one side, a unit
+45 m the other, three stars): before, it went in, flooded to 0.43, backed out and went round, nearest 60 m; now on your bank
+in 10 s, nearest 6 m.
+
+*"Level 1 ... 30 seconds. Level 2 ... 50 ... level 3 ... 60 ... level 4 ... 1 minute and 20 seconds ... level 5 ... 2
+minutes."* The search after losing you, by level (Dispatcher.searchSeconds); the daily and the runner keep 60.
+
+*"Make the helicopter search pattern much better ... really, really easy to avoid."* It spiralled round the last sighting out
+to 150 m. Now it searches the ground in 40 m squares, within a reach growing 10 m/s from 70 m, nearest the middle first and a
+little the way you were going, at 60 m/s, not looking twice at a square for 60 s. tests/heliseek.js, nine hiding places
+150-450 m from where you were lost, two minutes each: before found 1 of 9; now 7 of 9 (the misses vary by run: tried with the
+middle carried ahead at 45% of your speed, 6/9 and never the ones beside; with a strong pull ahead, 5/9). And at five stars the
+next aircraft is up 25 s after one goes to refuel, not 70: *"You wait for the helicopter to land."*
+
+*"The searchlight thing ... I can see it just underneath my car ... a really small version ... underneath the boot."* The
+cone's point was on the ground and its wide end the same again under it: moved along by half its length after it was turned
+over. Now from the aircraft down to the pool.
+
+*"Even when you're in pursuit of them, it's really easy for me just to not be sighted ... I have to intentionally let them
+see me."* In a chase below the level on file, a unit's look counts from 60 m (was 22), and 8 s in the force's sight is
+recognition too. Test: known at three stars, chased at one: back to three with the nearest unit at 36 m.

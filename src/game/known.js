@@ -34,6 +34,9 @@ const STOP_SPOT = 40;
 /** The good look: within this gap, m, in sight (hedges count), for this long in all, s. */
 const LOOK_CLOSE = 10;
 const LOOK_TIME = 2.5;
+/** In a chase, lower than the level on file: a good look from this far, m; or in the force's sight this long, s. */
+const LOOK_CHASE = 60;
+const CHASE_SEEN_FOR = 8;
 /**
  * Easier to be known: in sight and within LOOK_NEAR m of the car having its look for LOOK_NEAR_FOR s in all, that is a look too. "I
  * think it should be easier for them to see me ... if they stay relatively close to you for like 10 seconds, then ... just initiate it".
@@ -107,7 +110,12 @@ export class KnownCar {
       if (this.stop) this._release();
       if (h.tier >= this.file.tier) { this.look = 0; return; }
       // Wanted at a lower level than on file: any unit's good look puts it back up.
-      const close = d.units.some((u) => !u.human && !u.vehicle.disabled && this._gap(u) < LOOK_CLOSE && d._visibleTo(u, p));
+      // Already after you, they are looking at you: "even when you're in pursuit of them, it's really easy for me just to not be
+      // sighted by them ... I have to intentionally let them see me." In a chase, any unit with you in sight within LOOK_CHASE
+      // (not LOOK_CLOSE) has its look, or the force has had you in sight (the chase's own contact) for CHASE_SEEN_FOR s.
+      const close = d.units.some((u) => !u.human && !u.vehicle.disabled && this._gap(u) < LOOK_CHASE && d._visibleTo(u, p));
+      this.chaseSeen = d.knowledge.seen ? (this.chaseSeen || 0) + dt : 0;
+      if (this.chaseSeen >= CHASE_SEEN_FOR) { this.chaseSeen = 0; this._recognised(this._nearest(d.units)); return; }
       this.look = close ? this.look + dt : Math.max(0, this.look - dt * LOOK_DRAIN);
       if (this.look >= LOOK_TIME) this._recognised(this._nearest(d.units));
       return;

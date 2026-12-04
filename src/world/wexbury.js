@@ -262,6 +262,7 @@ export function buildWexbury(sim, scene, seed = 51807) {
   if (rail) meshes.push(buildRailTrack(ctx, rail));
   for (const m of meshes) if (m) scene.add(m);
   const railway = rail ? new Railway(ctx, rail, scene) : null;
+  if (railway && canal) railway.addGates(canal.spans.filter((sp) => sp.rail));
 
   const inCanal = (x, z) => water.levelAt(x, z) !== null && !water.fordAt(x, z);
   return {

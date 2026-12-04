@@ -1312,6 +1312,10 @@ function carriageGeometry(cab) {
  * drawn -- a car can go straight through them -- but everything the AI drives
  * stops for the lights like a red signal (stopDistanceAt).
  */
+/** The bridge gates (Railway.addGates): open this long, s, before the train is there; this long to swing, s. */
+const GATE_AHEAD = 6;
+const GATE_SWING = 2.2;
+
 export class Railway {
   constructor(ctx, rail, scene) {
     this.rail = rail;
@@ -1363,6 +1367,80 @@ export class Railway {
     }
     this.crossings = rail.cross.map((c) => this._buildCrossing(c, scene));
     this.meshes = [];
+  }
+
+  /**
+   * Gates across the line at each end of a railway bridge (Wexbury's, over the river): "if you touch the edge, you just get hit
+   * by an invisible wall ... I don't want any vehicle to be able to go over it, including mine." Not an invisible wall: a pair of
+   * steel palisade gates, hinged on the parapets' ends and meeting in the middle, solid while shut. They swing open, away from the
+   * bridge, for the train only (GATE_AHEAD s before it is there, until it is gone), and are not solid while open.
+   */
+  addGates(spans) {
+    const H = 1.9, GREEN = 0x2c4a3b, RED = 0xb8231c, WHITE = 0xeeeeea;
+    this.gates = [];
+    for (const sp of spans) {
+      const lx = sp.dz, lz = -sp.dx;
+      for (const e of [-1, 1]) {
+        const a = e < 0 ? -sp.La + 0.6 : sp.Lb - 0.6;
+        const cx = sp.x + sp.dx * a, cz = sp.z + sp.dz * a;
+        const y = this.at(cx, cz);
+        // Where on the line (the train's own measure) the gate stands.
+        let s = 0, bd = Infinity;
+        for (let k = 0; k < this.rail.points.length; k++) {
+          const q = this.rail.points[k], d = (q.x - cx) ** 2 + (q.z - cz) ** 2;
+          if (d < bd) { bd = d; s = this.rail.sAt[k]; }
+        }
+        const leaves = [];
+        for (const side of [1, -1]) {
+          const len = sp.hw - 0.05;
+          const hx = cx + lx * sp.hw * side, hz = cz + lz * sp.hw * side;
+          // Closed: pointing in to the middle. Open: pointing out, away from the bridge.
+          const closed = Math.atan2(-lz * side, -lx * side), open = Math.atan2(sp.dz * e, sp.dx * e);
+          let swing = open - closed;
+          while (swing > Math.PI) swing -= TAU;
+          while (swing < -Math.PI) swing += TAU;
+          // The leaf, drawn along local +X from its hinge.
+          const b = new MeshBuilder();
+          b.addBox(0.14, H + 0.2, 0.14, 0.07, H * 0.5, 0, GREEN);
+          for (const yy of [0.25, 0.95, H - 0.15]) b.addBox(len, 0.1, 0.08, len * 0.5, yy, 0, GREEN);
+          for (let x = 0.3; x < len - 0.1; x += 0.22) {
+            b.addBox(0.06, H, 0.05, x, H * 0.5, 0, GREEN);
+            b.addTaperedBox(0.07, 0.16, 0.06, x, H + 0.08, 0, GREEN, 0.1, 0.4);
+          }
+          // A red and white board across the middle: the bridge is shut to anything but the train.
+          for (let x = 0.4, k = 0; x < len - 0.3; x += 0.5, k++) b.addBox(0.5, 0.32, 0.1, x + 0.25, 1.3, 0, k % 2 ? WHITE : RED);
+          const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
+          mesh.castShadow = true;
+          mesh.name = 'railgate';
+          mesh.position.set(hx, y, hz);
+          mesh.rotation.y = -closed;
+          this.scene.add(mesh);
+          const mx = hx + Math.cos(closed) * len * 0.5, mz = hz + Math.sin(closed) * len * 0.5;
+          const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -closed);
+          const col = this.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(len * 0.5, 1.4, 0.12).setTranslation(mx, y + 1.0, mz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+              .setFriction(0.3).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)),
+          );
+          leaves.push({ mesh, col, closed, swing });
+        }
+        this.gates.push({ s, leaves, f: 0 });
+      }
+    }
+  }
+
+  _stepGates(dt) {
+    if (!this.gates) return;
+    for (const g of this.gates) {
+      let want = 0;
+      for (let t = 0; t <= GATE_AHEAD && !want; t += 0.5) if (this._occupies(this.clock + t, g.s, 30)) want = 1;
+      const f = want ? Math.min(1, g.f + dt / GATE_SWING) : Math.max(0, g.f - dt / GATE_SWING);
+      if (f === g.f) continue;
+      const was = g.f > 0.02;
+      g.f = f;
+      const e = f * f * (3 - 2 * f);
+      for (const l of g.leaves) l.mesh.rotation.y = -(l.closed + l.swing * e);
+      if (was !== f > 0.02) for (const l of g.leaves) l.col.setEnabled(!(f > 0.02));
+    }
   }
 
   /**
@@ -1475,6 +1553,7 @@ export class Railway {
 
   step(dt) {
     this.clock += dt;
+    this._stepGates(dt);
     const f = this.frontAt(this.clock);
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];

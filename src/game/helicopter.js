@@ -43,6 +43,21 @@ const CREW_EYES = 55;
 const BEAM_TRACK = 2.6;          // how fast the light follows a target it holds
 const BEAM_SWEEP = 1.1;          // how fast it hunts when it has lost you
 const BEAM_MAX_OFFSET = 210;     // how far from the aircraft the light reaches
+/** The search (Helicopter._updateBeam): squares of the ground, m; how fast the light goes from one to the next, m/s. */
+const SEARCH_CELL = 40;
+const SEARCH_SPEED = 60;
+/** Where the car could be: the reach from the start, and its growth, m/s, up to the most, m. */
+const SEARCH_R0 = 70;
+const SEARCH_GROW = 10;
+const SEARCH_R_MAX = 480;
+/** The middle of it carried on the way the car was going: this share of the way it could have gone, up to this far, m. */
+const SEARCH_AHEAD = 0.1;
+const SEARCH_ON_MAX = 300;
+/** And squares ahead of the last sighting, the way it was going, counted as this much nearer per metre ahead. */
+const SEARCH_FORWARD = 0.3;
+/** How much nearer the middle counts for, against nearer the light; a square lit this long ago, s, is looked at again. */
+const SEARCH_MIDDLE = 1.6;
+const SEARCH_FORGET = 60;
 
 /**
  * Endurance. It is a real aircraft with a fuel load, and going off to refuel
@@ -51,6 +66,7 @@ const BEAM_MAX_OFFSET = 210;     // how far from the aircraft the light reaches
  */
 const ENDURANCE = 165;           // seconds on station
 const REFUEL_TIME = 70;          // seconds away
+const REFUEL_TOP = 25;           // seconds away at five stars (the relief aircraft)
 
 /**
  * Top speed, m/s. Faster than any car, but it still has to cover ground.
@@ -246,7 +262,8 @@ export class Helicopter {
       ]);
     }
     if (this.fuel <= 0) {
-      this.refuelTimer = REFUEL_TIME;
+      // At five stars another aircraft is up soon after: "You wait for the helicopter to land, and yeah, it's pretty easy."
+      this.refuelTimer = this.game.heat && this.game.heat.tier >= 5 ? REFUEL_TOP : REFUEL_TIME;
       this._warned = false;
       this.stand_down('refuel');
       return;
@@ -352,31 +369,49 @@ export class Helicopter {
       aimZ = target.position.z + target.linvel.z * 0.35;
       rate = BEAM_TRACK;
     } else {
-      // Hunting: circle the last place anybody saw the car, widening the
-      // search the longer it has been, since the car has had longer to go.
-      const cx = k && k.position ? k.position.x : target.position.x;
-      const cz = k && k.position ? k.position.z : target.position.z;
-      this.sweepPhase += dt * 0.9;
-      // A spiral that starts again, not a ring that expands away.
-      //
-      // This used to be `34 + widen` for the radius, with `widen` growing
-      // monotonically with the time since anybody saw the car. That traces a
-      // ring whose radius marches outward and never comes back -- so a car
-      // sitting near the place it was lost gets swept once in the first few
-      // seconds and is then never lit again, however long the aircraft stays
-      // up. Reported as exactly that: during a search "the helicopter can't
-      // see the subject and start pursuing again".
-      //
-      // The radius now runs from the middle out to however far the search has
-      // grown and then resets, so the light covers the disc instead of a line
-      // on the edge of it. The angular sweep is unchanged, so the two together
-      // are a spiral of about four turns per pass.
-      const reach = k ? Math.min(150, 40 + Math.max(0, k.timeSinceSeen - 3) * 4) : 40;
-      const pass = ((this.sweepPhase * 0.042) % 1 + 1) % 1;
-      const r = 12 + (reach - 12) * pass;
-      aimX = cx + Math.cos(this.sweepPhase) * r;
-      aimZ = cz + Math.sin(this.sweepPhase) * r;
-      rate = BEAM_SWEEP;
+      // Hunting. "Make the helicopter search pattern much better, because at the moment it's really, really easy to avoid."
+      // It was a spiral round the last sighting, out to 150 m at the most: a car that had driven on 300 m and parked was never
+      // lit (tests/heliseek.js: found at 1 of 9 spots in two minutes). Now a search of the ground, square by square: the
+      // squares (SEARCH_CELL m) within reach of where the car could have got to -- the last sighting carried on along the way it
+      // was going, SEARCH_AHEAD of the way it could have gone, the reach growing at SEARCH_GROW m/s -- the light taken to the
+      // nearest one not lit in the last SEARCH_FORGET s, nearer the likely middle first, at SEARCH_SPEED, and every square it
+      // passes over marked.
+      const t = k ? Math.max(0, k.timeSinceSeen) : 0;
+      const lx = k && k.position ? k.position.x : target.position.x;
+      const lz = k && k.position ? k.position.z : target.position.z;
+      const vx = k && k.velocity ? k.velocity.x : 0, vz = k && k.velocity ? k.velocity.z : 0;
+      const vs = Math.hypot(vx, vz);
+      const hx = vs > 1 ? vx / vs : 0, hz = vs > 1 ? vz / vs : 0;
+      const on = vs > 1 ? Math.min(vs * t * SEARCH_AHEAD, SEARCH_ON_MAX) : 0;
+      const cx = lx + hx * on, cz = lz + hz * on;
+      const R = Math.min(SEARCH_R_MAX, SEARCH_R0 + t * SEARCH_GROW);
+      if (!this.searchCells || this._searchFor !== k) { this.searchCells = new Map(); this._searchFor = k; this.searchAim = null; }
+      // A new loss (it was seen again since): a fresh search.
+      if (t < this._searchT) { this.searchCells.clear(); this.searchAim = null; }
+      this._searchT = t;
+      const now = this.game.clock || 0;
+      const key = (i, j) => i * 100003 + j;
+      const C = SEARCH_CELL;
+      this.searchCells.set(key(Math.round(this.beam.x / C), Math.round(this.beam.z / C)), now);
+      const fresh = (i, j) => { const at = this.searchCells.get(key(i, j)); return at === undefined || now - at > SEARCH_FORGET; };
+      const aim = this.searchAim;
+      if (!aim || Math.hypot(aim.x - this.beam.x, aim.z - this.beam.z) < C * 0.4 || !fresh(aim.i, aim.j)) {
+        let best = null, bs = Infinity;
+        const i0 = Math.floor((cx - R) / C), i1 = Math.ceil((cx + R) / C), j0 = Math.floor((cz - R) / C), j1 = Math.ceil((cz + R) / C);
+        for (let i = i0; i <= i1; i++) {
+          for (let j = j0; j <= j1; j++) {
+            const x = i * C, z = j * C, dc = Math.hypot(x - cx, z - cz);
+            if (dc > R || !fresh(i, j)) continue;
+            const sc = Math.hypot(x - this.beam.x, z - this.beam.z) + dc * SEARCH_MIDDLE - Math.max(0, (x - lx) * hx + (z - lz) * hz) * SEARCH_FORWARD;
+            if (sc < bs) { bs = sc; best = { x, z, i, j }; }
+          }
+        }
+        // All of it lit lately: back round from the middle.
+        this.searchAim = best || { x: cx, z: cz, i: Math.round(cx / C), j: Math.round(cz / C) };
+      }
+      aimX = this.searchAim.x;
+      aimZ = this.searchAim.z;
+      rate = 0;
     }
 
     // Keep the light within reach of the aircraft.
@@ -387,8 +422,14 @@ export class Helicopter {
       aimZ = this.pos.z + (oz / off) * BEAM_MAX_OFFSET;
     }
 
-    this.beam.x = damp(this.beam.x, aimX, rate, dt);
-    this.beam.z = damp(this.beam.z, aimZ, rate, dt);
+    if (rate > 0) {
+      this.beam.x = damp(this.beam.x, aimX, rate, dt);
+      this.beam.z = damp(this.beam.z, aimZ, rate, dt);
+    } else {
+      // Searching: swung straight at the next square, at the crew's pace.
+      const bx = aimX - this.beam.x, bz = aimZ - this.beam.z, bd = Math.hypot(bx, bz), step = SEARCH_SPEED * dt;
+      if (bd <= step) { this.beam.x = aimX; this.beam.z = aimZ; } else { this.beam.x += (bx / bd) * step; this.beam.z += (bz / bd) * step; }
+    }
 
     this.beamLocked = this._lit(target);
     // Lit the whole time it is up: searching is when the light matters most.
@@ -583,11 +624,12 @@ export function buildHelicopterMesh() {
  */
 function buildBeam() {
   // Built along +Y with unit length, so it can be pointed and stretched.
+  // Its middle at the origin, its point at -Y (the aircraft's end: _syncMesh turns +Y to point down the beam to the pool) and
+  // its wide end at +Y, on the pool. It was moved along by half its length after the flip, which put its point on the ground
+  // where the light landed and its wide end as far again under it: "I can see it just underneath my car ... a really small
+  // version, like ... just underneath the boot of my car."
   const geo = new THREE.ConeGeometry(BEAM_RADIUS, BEAM_LEN, 20, 1, true);
-  geo.translate(0, -BEAM_LEN * 0.5, 0);
-  // Cone apex is at +Y; we want the apex at the aircraft, so flip it.
   geo.rotateX(Math.PI);
-  geo.translate(0, BEAM_LEN * 0.5, 0);
   const beam = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
     color: 0xfff3c4, transparent: true, opacity: 0.12,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,

@@ -3596,6 +3596,14 @@ class Game {
       v.flooded = under;
       // Any of it in the water at all, wheels and all.
       v.wet = level !== null && v.position.y - v.spec.dims.h * 0.5 < level;
+      // A police car the force drives goes through water as if it were not there: "make it so they can't sink ... and there's no
+      // more friction in the water". Wexbury's river was the way out of five stars: "you just jump over ... wait for the
+      // helicopter to land, and yeah, it's pretty easy." Not slowed, and its engine never floods. Yours (and a police player's) as
+      // before.
+      if (v.isPolice && v !== this.player) {
+        if (v.flood > 0) v.flood = 0;
+        continue;
+      }
       // Held back as it wades: "a ford ... It slows you down and splashes".
       if (v.wet && !v.disabled) {
         const depth = Math.min(1, (level - (v.position.y - v.spec.dims.h * 0.5)) / 0.6), k = 1 - Math.exp(-WADE_DRAG * depth * dt);
