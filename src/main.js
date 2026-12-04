@@ -115,6 +115,9 @@ const MAX_VEHICLES = 40;
  */
 const LOCK_LIMIT_PC = 56, LOCK_LIMIT_PHONE = 34;
 const LOCK_UNITS_PC = 42, LOCK_UNITS_PHONE = 24;
+/** The lockdown's board, when frames are late: down LOCK_SHED at a time, never below LOCK_FLOOR (Game._trackPerformance). */
+const LOCK_SHED = 6;
+const LOCK_FLOOR = 26;
 const PHONE = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 /** A traffic car farther off than this casts no shadow, m: past the shadow map's reach. */
 const SHADOW_TRAFFIC = 120;
@@ -1071,7 +1074,7 @@ class Game {
   /** How many police a lockdown sends: as many as this machine was given, inside the board's limit as it stands. */
   get lockUnits() {
     const n = window.__lockUnits || (PHONE ? LOCK_UNITS_PHONE : LOCK_UNITS_PC);
-    return Math.max(8, Math.min(n, this.vehicleLimit - 10));
+    return Math.max(8, Math.min(n, this.vehicleLimit - 6));
   }
 
   carCount() {
@@ -4698,7 +4701,13 @@ class Game {
           this.trafficCut = true;
           this.radio('[graphics] less traffic to hold frame rate');
           this.fpsTimer = 0;
-        } else if (this.fps < 26 && this.quality === 0 && this.vehicleLimit > 22) {
+        } else if (this.fps < 26 && this.quality === 0 && this.heat && this.heat.lockdown && this.vehicleLimit > LOCK_FLOOR) {
+          // In the lockdown, a few at a time: "there were only like 15 police on me. Why aren't there loads and loads more?"
+          // The two rungs below took a laptop from its lockdown board straight to 22, twelve police.
+          this.vehicleLimit = Math.max(LOCK_FLOOR, this.vehicleLimit - LOCK_SHED);
+          this.radio('[graphics] fewer units to hold frame rate');
+          this.fpsTimer = 0;
+        } else if (this.fps < 26 && this.quality === 0 && !(this.heat && this.heat.lockdown) && this.vehicleLimit > 22) {
           // Last resort, and the only one that touches the game rather than
           // the picture: a smaller pursuit. Eighteen cars cost about twice the
           // simulation time of nine, which a phone does not always have, and
@@ -4712,7 +4721,7 @@ class Game {
           this.vehicleLimit = 22;
           this.radio('[graphics] fewer units to hold frame rate');
           this.fpsTimer = 0;
-        } else if (this.fps < 26 && this.quality === 0 && this.vehicleLimit > 14) {
+        } else if (this.fps < 26 && this.quality === 0 && !(this.heat && this.heat.lockdown) && this.vehicleLimit > 14) {
           this.vehicleLimit = 14;
           this.radio('[graphics] fewer units again to hold frame rate');
           this.fpsTimer = 0;

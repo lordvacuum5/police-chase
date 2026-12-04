@@ -11412,3 +11412,11 @@ takes the board down on a machine that cannot hold it.
 To test it: **type SIX** (*"make it so I have to type in 6, but on the actual keyboard instead of just the number key"*). Straight
 into the lockdown with the helicopter, the run stops scoring, as the other typed levels do; not in the daily, multiplayer or the
 other modes. Measured on Ashfield, 10 s after: six stars, 51 police, 6 bridges sealed, no traffic, 0 errors.
+
+*"I just escaped from them just then because the helicopter ran out of fuel ... Almost seems easier than wanted level 5 ...
+15 police on me. Why aren't there loads and loads more?"* Two causes. The laptop's frame-rate ladder had cut the board to 22 at
+five stars (with 47 traffic cars about), and the lockdown kept that cut: 12 police. Now the lockdown always puts the board back to
+its own size (the traffic is going), and if frames are late in it the ladder takes 6 off at a time, never below 26, instead of
+straight to 22 then 14. Test: board cut to 22, then SIX: 40 s later the board 56, 51 police. And out of sight for 12 s, a
+camera has you (radio: "cameras have them on ..."): the force knows where you are and which way you are going, as when they lose
+sight of you; not sooner again than every 15 s.

@@ -34,6 +34,9 @@ const ROLL_FOR = 20;
 /** A stinger laid ahead of you every so often, s; at most this many down at once. */
 const STINGER_EVERY = 11;
 const STINGERS_MAX = 4;
+/** Out of sight this long, s, and a camera sees you: the search starts again where you are. Not sooner again than REPORT_EVERY. */
+const REPORT_AFTER = 12;
+const REPORT_EVERY = 15;
 
 export class Lockdown {
   constructor(game) {
@@ -48,6 +51,7 @@ export class Lockdown {
     this.on = false;
     this.rollIn = ROLL_EVERY * 0.5;
     this.stingIn = 4;
+    this.reportIn = 0;
     document.body.classList.remove('lockdown');
   }
 
@@ -75,6 +79,7 @@ export class Lockdown {
     if (g.outcome) return;
     this._roll(dt);
     this._sting(dt);
+    this._report(dt);
   }
 
   start() {
@@ -82,8 +87,11 @@ export class Lockdown {
     h.lockdown = true;
     this.on = true;
     document.body.classList.add('lockdown');
-    // Room for them: as many as this machine was given (Game.lockLimit), unless it has already had to shed cars to hold its frame.
-    if (g.vehicleLimit >= g.maxVehicles) g.vehicleLimit = g.lockLimit;
+    // Room for them: as many as this machine was given (Game.lockLimit), even where five stars' traffic had made it shed cars
+    // (the traffic goes now): a laptop kept its five-star cut, and "there were only like 15 police on me". If the lockdown itself
+    // is too much, the frame-rate ladder takes a few off at a time (Game._trackPerformance), and gets a fresh look first.
+    g.vehicleLimit = g.lockLimit;
+    g.fpsTimer = 0;
     const id = g.mapDef && g.mapDef.id;
     const lines = id === 'wexbury' ? [
       () => 'Control, all units. Wexbury is in lockdown. Every road out is closed.',
@@ -196,6 +204,27 @@ export class Lockdown {
     if (!u || !u.vehicle || u.vehicle.removed) return;
     u.setRole(ROLE.PURSUE);
     this.game.dispatcher.adopt(u);
+  }
+
+  /**
+   * Out of sight a while: a camera has you, and they know where you are again. "I just escaped from them just then because
+   * the helicopter ran out of fuel ... almost seems easier than wanted level 5." Not eyes on (no arrest, no PIT from it): where
+   * you are and which way you are going, as a radio report gives it, so the whole force turns towards you.
+   */
+  _report(dt) {
+    const g = this.game, d = g.dispatcher, k = d.knowledge, p = g.player;
+    this.reportIn -= dt;
+    if (k.seen || k.timeSinceSeen < REPORT_AFTER || this.reportIn > 0) return;
+    this.reportIn = REPORT_EVERY;
+    k.position.copy(p.position);
+    k.velocity.copy(p.linvel);
+    k.timeSinceSeen = 0;
+    k.confidence = 1;
+    g.say('lockCamera', [
+      (v) => `Control, cameras have them ${v.road}. All units.`,
+      (v) => `Control, camera hit ${v.road}. Close it down.`,
+      (v) => `Control, they're on camera ${v.road}. Move in.`,
+    ], { road: g.roadName(p.position) }, true, { every: 10 });
   }
 
   /** A stinger kerb to kerb on the road ahead, every STINGER_EVERY s while they can see you. */
