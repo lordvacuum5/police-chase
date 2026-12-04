@@ -276,7 +276,13 @@ export class Traffic {
     for (const c of this.cars) {
       // Held at a crash (game/crashes.js): stopped, on the handbrake, not in reverse.
       if (c.hold) {
-        if (!c.v.dormant) { c.v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 }); if (c.v.gear < 0) c.v.gear = 1; }
+        // Braking to a stop first (on the handbrake alone it rolled on at 2-4 m/s), then the handbrake; never into reverse.
+        if (!c.v.dormant) {
+          const moving = c.v.forwardSpeed > 0.5;
+          c.v.setControls({ throttle: 0, brake: moving ? 1 : 0, steer: 0, handbrake: moving ? 0 : 1 });
+          if (c.v.gear < 0) c.v.gear = 1;
+          c.v.reverseHold = 0;
+        }
         c.inWay = null;
         continue;
       }

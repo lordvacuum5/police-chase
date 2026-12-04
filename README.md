@@ -11276,3 +11276,15 @@ what the server serves (tools/version.py); a 404 is left out rather than stoppin
 network comes first; and a page that was running on the early copy is offered the update when the full one is in.
 Checked live: of 129 files listed, those two were the only ones not served. Tested here with a missing file in the list:
 the copy finished (128 files) and was put in use.
+
+*"If I hit a civilian car whilst driving ... a lot of them ... didn't really pull over ... in the American map."* Ashfield,
+alongside a moving traffic car and steering into it: a second of contact, at most 2 m/s change in a frame -- a scrape,
+never one knock over the 4 m/s a hit is kept from, so it was never seen. Now touching a traffic car 2 m/s apart, or for
+0.4 s, is a crash too, and a knock that has already bounced them apart counts the traffic car knocked at the same moment
+within 2.5 m. The held car brakes to a stop (on the handbrake alone it rolled on at 2-4 m/s). 5 of 5 side-swipes caught,
+the car stopped, details exchanged within 15 m.
+
+*"There seems to be a lot of pursuit of the police cars. Constantly they're in pursuit of civilian vehicles ... make ...
+civilian cars and police cars ... less likely to hit each other?"* tests/civchases.js, Ashfield: parked 7 min, 3 chases
+(2 red lights, 1 bump); driving round 7 min, 2 (red lights); in a 3-star chase 6 min, none. Not constant here. A bump with
+a patrol car now starts one only if the traffic car drove into it (closing on it faster), not the patrol car into it.

@@ -145,6 +145,13 @@ const HIT_GAP = 1.2;
  */
 const HIT_RUN_CHANCE = 0.25;
 
+/** How fast `a` was moving toward `b`, m/s (its velocity along the line between them). */
+function closingOn(a, b) {
+  const dx = b.position.x - a.position.x, dz = b.position.z - a.position.z, d = Math.hypot(dx, dz) || 1;
+  const lv = a.linvel || { x: 0, z: 0 };
+  return (lv.x * dx + lv.z * dz) / d;
+}
+
 export class Suspects {
   constructor(game) {
     this.game = game;
@@ -712,6 +719,10 @@ export class Suspects {
         v._suspectHitAt = v.lastImpactAt;
         let other = null;
         g.world.contactPairsWith(v.collider, (o) => { if (o.__vehicle && o.__vehicle.isTraffic) other = o.__vehicle; });
+        // Only if it drove into the patrol car, not the patrol car into it: "I do want it to be when they hit a police car, that they
+        // are in pursuit ... is there a way to make the civilian cars ... and police cars ... less likely to hit each other?" Whoever was
+        // closing on the other faster is the one that hit.
+        if (other && closingOn(other, v) <= closingOn(v, other)) other = null;
         if (other) {
           const c = g.traffic.recordOf(other);
           const s = this.offence(c, 'hit', u);

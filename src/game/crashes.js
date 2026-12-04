@@ -25,6 +25,11 @@ import { dist2 } from '../util/math.js';
 const HIT_FROM = 2.5;
 /** A parked car whose alarm goes with your car's middle this near its own, m, was hit by you. */
 const PARKED_TOUCH = 7;
+/** A glancing knock: a traffic car knocked within 300 ms of yours, this near (gap between the cars), m. */
+const GLANCE_GAP = 2.5;
+/** A scrape: touching a traffic car this fast apart, m/s, or for this long, s. */
+const SCRAPE_SPEED = 2;
+const SCRAPE_FOR = 0.4;
 /** Details: stopped within this of the car you hit, m, for this long, s. */
 const EXCHANGE_NEAR = 15;
 const EXCHANGE_FOR = 2.5;
@@ -79,7 +84,7 @@ export class Crashes {
     this._hookParked();
     const g = this.game, p = g.player;
     if (!this._allowed()) { if (this.scene) this._end(); return; }
-    if (!this.scene) { this._carHit(); return; }
+    if (!this.scene) { this._carHit(dt); return; }
     const s = this.scene;
     s.t += dt;
     if (s.t > GIVE_UP) { this._end(); return; }
@@ -96,14 +101,49 @@ export class Crashes {
   // ---------------------------------------------------------------- a car
 
   /** A new hard knock with a traffic car in it: either way round. */
-  _carHit() {
+  _carHit(dt) {
     const g = this.game, p = g.player, h = p.lastHit;
+    // A scrape: touching, softly, never one knock hard enough to count (Ashfield, alongside one: a second of contact, at most
+    // 2 m/s change in a frame). Touching at SCRAPE_SPEED apart, or for SCRAPE_FOR, is a crash too.
+    let scraped = null;
+    const was = this._touching || new Set(), now = new Set();
+    g.world.contactPairsWith(p.collider, (o) => {
+      const v = o.__vehicle;
+      if (scraped || !v || !v.isTraffic || v.isSuspect || v.removed) return;
+      let touching = false;
+      g.world.contactPair(p.collider, o, (m) => { if (m.numContacts() > 0) touching = true; });
+      if (!touching) return;
+      const rel = Math.hypot(p.linvel.x - v.linvel.x, p.linvel.z - v.linvel.z);
+      now.add(v);
+      v._scrapeFor = (v._scrapeFor || 0) + dt;
+      if (rel >= SCRAPE_SPEED || v._scrapeFor >= SCRAPE_FOR) scraped = v;
+    });
+    // Apart again: its count starts over.
+    for (const v of was) if (!now.has(v)) v._scrapeFor = 0;
+    this._touching = now;
+    if (scraped) { scraped._scrapeFor = 0; this._startCar(scraped); return; }
     if (!h || h.at === this._seenHit) return;
     this._seenHit = h.at;
     if (h.dv < HIT_FROM || h.edge) return;
     let hit = null;
     g.world.contactPairsWith(p.collider, (o) => { const v = o.__vehicle; if (!hit && v && v.isTraffic && !v.isSuspect && !v.removed) hit = v; });
-    const c = hit && g.traffic.cars.find((x) => x.v === hit);
+    // Or already apart: a glancing knock at speed bounces them clear before this looks. A traffic car knocked at the same moment,
+    // its bodywork within GLANCE_GAP of yours.
+    if (!hit) {
+      let best = Infinity;
+      for (const c of g.traffic.cars) {
+        const v = c.v;
+        if (v.dormant || v.removed || v.isSuspect || !v.lastHit || Math.abs(v.lastHit.at - h.at) > 300) continue;
+        const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+        if (gap < GLANCE_GAP && gap < best) { best = gap; hit = v; }
+      }
+    }
+    if (hit) this._startCar(hit);
+  }
+
+  _startCar(hit) {
+    const g = this.game;
+    const c = g.traffic.cars.find((x) => x.v === hit);
     if (!c) return;
     c.hold = true;
     this.scene = { kind: 'car', c, v: hit, t: 0, together: 0 };
