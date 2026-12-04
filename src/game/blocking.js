@@ -8,7 +8,7 @@
 // Not wanted, your own car, stopped, with HELD_UP traffic cars queued behind it (Traffic records what each car is waiting on, `inWay`): REPORT_AFTER
 // seconds of it and Control puts it out; the nearest patrol car (or a new one) says it will look, is taken off the force's board and
 // driven to you, as the car that comes to look at a known car is (game/known.js). In sight and close, it blips its lights and siren
-// every BLIP_EVERY s; still there after ARREST_AFTER s of that, you are arrested. Moving off lets it go back to its beat.
+// every BLIP_EVERY s; still there after PURSUE_AFTER s of that, a one-star pursuit (it was an arrest: "that seems awful"). Moving off lets it go back to its beat.
 
 import { ROLE } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
@@ -25,12 +25,19 @@ const QUEUE_DEPTH = 8;
 /** Not holding anybody up for this long, s, and the count starts again; moving this fast, m/s, for this long, s, likewise. */
 const CLEAR_FOR = 8;
 const MOVED_SPEED = 4, MOVED_FOR = 3;
-/** The unit: on scene within this gap and in sight, m; blips this often, s, this long; arrests after this long on scene, s. */
+/** The unit: on scene within this gap and in sight, m; blips this often, s, this long; a pursuit after this long on scene, s. */
 const ON_SCENE = 22;
 const BLIP_EVERY = 1.6, BLIP_FOR = 0.7;
-const ARREST_AFTER = 12;
+const PURSUE_AFTER = 10;
 /** It gives up after this long without getting there, s; a new one is called no sooner than this, s. */
 const GIVE_UP = 90;
+/**
+ * A patrol car this near is sent, m; further, a new one from out of sight nearby. And one that has got no nearer by STUCK_GAIN m in
+ * STUCK_FOR s is swapped for a new one: Wexbury, a car sent from far off sat behind the very queue it was coming about for 90 s.
+ */
+const PICK_NEAR = 300;
+const STUCK_FOR = 15;
+const STUCK_GAIN = 10;
 const AGAIN = 30;
 
 export class TrafficBlock {
@@ -117,6 +124,7 @@ export class TrafficBlock {
     u.setRole(ROLE.PURSUE);
     this.unit = u;
     this.t = 0;
+    this.bestGap = undefined;
     this.onScene = 0;
     this.blipIn = 0;
     this.warned = false;
@@ -136,18 +144,33 @@ export class TrafficBlock {
       const dd = u.distanceTo(p.position);
       if (dd < bd) { bd = dd; best = u; }
     }
-    if (best && bd < 600) return best;
+    if (best && bd < PICK_NEAR) return best;
     const made = g.spawnPoliceNear(p.position, 1);
     return made || best;
   }
 
-  /** On its way, then on scene: the blips, and the arrest. */
+  /** On its way, then on scene: the blips, and the pursuit. */
   _attend(dt) {
     const g = this.game, u = this.unit, p = g.player, d = g.dispatcher;
     if (!u.vehicle || u.vehicle.removed || u.vehicle.disabled) { this._release(); this.again = AGAIN; return; }
     this.t += dt;
     u.update(dt, p);
     const v = u.vehicle;
+    // Not getting any nearer: a fresh one from nearby, once a while.
+    const far = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
+    if (this.bestGap === undefined || far < this.bestGap - STUCK_GAIN) { this.bestGap = far; this.gainAt = this.t; }
+    if (far > ON_SCENE && this.t - this.gainAt > STUCK_FOR) {
+      const fresh = g.spawnPoliceNear(p.position, 1);
+      if (fresh) {
+        this._release();
+        fresh.setRole(ROLE.PURSUE);
+        this.unit = fresh;
+        this.bestGap = undefined;
+        this.t = 0;
+        return;
+      }
+      this.gainAt = this.t;
+    }
     const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
     // On scene: pulls up rather than shoving you.
     if (gap < ON_SCENE * 0.5) v.setControls({ throttle: 0, brake: v.forwardSpeed > 0.5 ? 1 : 0, steer: 0, handbrake: v.forwardSpeed > 0.5 ? 0 : 1 });
@@ -163,13 +186,18 @@ export class TrafficBlock {
           (x) => `${x.cs}, I've got it. Lights on, letting them know.`,
         ], { cs: u.callsign }, false, { every: 20 });
       }
-      if (this.onScene > ARREST_AFTER && p.speed < 1) {
-        g.say('blockArrest', [
-          (x) => `${x.cs}, driver won't move. One detained.`,
-          (x) => `${x.cs}, they wouldn't shift. Driver's under arrest.`,
+      if (this.onScene > PURSUE_AFTER && p.speed < 1) {
+        // A pursuit at one star, not an arrest out of nowhere: "then I want them to start wanting level 1 pursuit, not just instant
+        // bust me without any warning. That seems awful." The unit is already there, so the chase is on top of you.
+        g.say('blockPursuit', [
+          (x) => `${x.cs}, driver won't move. Stopping them.`,
+          (x) => `${x.cs}, they wouldn't shift. Lights on, we're stopping them.`,
         ], { cs: u.callsign }, true);
         this._release();
-        if (g.onBusted) g.onBusted();
+        const h = g.heat;
+        if (h.value <= 0) h.bump(1, 'obstructing traffic');
+        if (h.value < 1) h.value = 1;
+        h.peak = Math.max(h.peak, h.value);
       }
       return;
     }

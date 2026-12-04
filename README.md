@@ -11223,3 +11223,20 @@ middle two-thirds of an app icon and pads the rest; the maskable icon was the fu
 car's middle. Now its own: the picture at 70% in the middle, its edge faded (a rounded 22% feather) into a blurred,
 darkened copy of itself spread to the edges (resources/icons/icon-maskable-*.png): the whole car inside the part
 Android keeps, and no edge to see.
+
+### Blocking traffic is a pursuit, not an arrest; the app: no full-screen button, the right shape at once, the screen kept on
+
+*"Then I want them to start wanting level 1 pursuit, not just instant bust me without any warning. That seems awful."*
+The unit on scene, 10 s of you not moving (`PURSUE_AFTER`), is now one star for obstructing traffic. A unit sent from far
+off sat behind the very queue for 90 s on Wexbury; now one over 300 m away is not sent (a new one comes from out of sight
+nearby), and one that has got no nearer by 10 m in 15 s is swapped for a new one. Wexbury: reported, on scene, blips,
+one star 10 s later.
+
+*"With the app, there shouldn't be any option for full screen."* The touch controls hid the button in an installed app,
+but only for `display-mode: standalone`; ours opens as `fullscreen`. Both now.
+
+*"When I first load into the app for a bit, it's all like squashed and elongated."* An app going full screen after the
+page has started can report the old size; the size is now compared every frame and the view fixed the moment it differs.
+
+*"Is there a way to make it that ... the screen doesn't turn off for like 5 minutes?"* src/core/wakelock.js: the screen
+wake lock (Chrome and those built on it, Vivaldi too), asked for on a touch, click or key, let go after 5 minutes of none.

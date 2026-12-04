@@ -87,8 +87,10 @@ function place(el, x, y) {
 
 /** Launched from the home screen, with no browser chrome around it. */
 function standalone() {
+  // Installed (manifest.webmanifest asks for "fullscreen", which a browser may give as standalone): "with the app, there shouldn't
+  // be any option for full screen."
   return window.navigator.standalone === true
-    || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    || (window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches);
 }
 
 /**

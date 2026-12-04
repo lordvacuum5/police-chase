@@ -2883,6 +2883,10 @@ class Game {
 
   _loop = (now) => {
     requestAnimationFrame(this._loop);
+    // The window's size, every frame, not only when it says it changed: opened as an app, it goes full screen after the page has
+    // started, and the resize it reports can carry the old size -- "when I first load into the app for a bit, it's all like
+    // squashed and elongated ... and then it kind of fixes itself." Two numbers compared: nothing, unless they differ.
+    if (window.innerWidth !== this._sizedW || window.innerHeight !== this._sizedH) this._resize();
 
     let dt = (now - this.last) / 1000;
     this.last = now;
@@ -4593,6 +4597,8 @@ class Game {
   }
 
   _resize() {
+    this._sizedW = window.innerWidth;
+    this._sizedH = window.innerHeight;
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);

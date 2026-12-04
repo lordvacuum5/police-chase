@@ -1097,6 +1097,8 @@ body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
   window.addEventListener('unhandledrejection', e => show('ERROR: ' + (e.reason?.stack || e.reason)));
   // The installed app's copy and its updates first: even a game that fails to start can then be updated.
   import('./src/core/appupdate.js').then(m => m.startAppUpdates()).catch(() => {});
+  // And the screen kept on while it is played (up to 5 minutes of nothing).
+  import('./src/core/wakelock.js').then(m => m.keepScreenOn()).catch(() => {});
   import('./src/main.js').catch(e => show('BOOT FAILED: ' + (e.stack || e)));
 </script>
 
