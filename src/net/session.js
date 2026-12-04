@@ -380,7 +380,8 @@ class Session {
       create: !rejoin && o.create ? '1' : '0',
       map: o.map || '',
       night: o.wet && o.wet.night ? '1' : '0',
-      rain: o.wet && o.wet.rain ? '1' : '0',
+      // Snow as rain: the server knows only rain, and everybody must have the same grip (game/weather.js).
+      rain: o.wet && (o.wet.rain || o.wet.snow) ? '1' : '0',
     }).toString();
   }
 
@@ -494,7 +495,7 @@ class Session {
       // thing that answers joins, so it knows all of this without asking.
       this.role = 'escapee';
       this.map = map;
-      this.conditions = { night: !!wet.night, rain: !!wet.rain };
+      this.conditions = { night: !!wet.night, rain: !!(wet.rain || wet.snow) };
       this.escapeeId = this.id;
       this.players = [{ id: this.id, name: this.name, role: 'escapee' }];
     }

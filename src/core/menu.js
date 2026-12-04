@@ -464,7 +464,7 @@ function buildCarCards(list, key, chosen) {
   }
 }
 
-/** Day or night, dry or rain: two switches, remembered for next time. */
+/** Day or night; dry, rain or snow: remembered for next time. */
 /**
  * Single player, hosting, or joining.
  *
@@ -733,6 +733,7 @@ function buildConditions() {
       b.textContent = label;
       b.addEventListener('click', () => {
         cond[key] = value;
+        if (key === 'sky') { cond.rain = value === 'rain'; cond.snow = value === 'snow'; }
         setConditions(cond);
         for (const x of buttons) x.classList.toggle('on', x === b);
       });
@@ -743,7 +744,9 @@ function buildConditions() {
     holder.appendChild(wrap);
   };
   seg('night', [['DAY', false], ['NIGHT', true]]);
-  seg('rain', [['DRY', false], ['RAIN', true]]);
+  // Dry, rain or snow: one choice of three, kept as two flags (game/weather.js).
+  cond.sky = cond.snow ? 'snow' : cond.rain ? 'rain' : 'dry';
+  seg('sky', [['DRY', 'dry'], ['RAIN', 'rain'], ['SNOW', 'snow']]);
 }
 
 /** The best five runs so far, if there are any. */

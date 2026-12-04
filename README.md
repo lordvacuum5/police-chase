@@ -11476,3 +11476,20 @@ by the engine; they still average about 80 there, the gain is in more of them be
 *"The daily challenge when you're the police ... it's so hard ... I think the Land Rover needs to have less health on the daily
 challenge when it's running away from you."* The getaway Badger was as tough as the same car with you driving it (4.0, the Runner
 1.0); now half that, 2.0 (RUNNER_TOUGH in game/daily.js). Checked in a stop-them daily: the Badger at 2.0, 0 errors.
+
+### Snow (game/weather.js)
+
+*"Make it so there's an option where the rain option is to make it have snow? So there's like the entire ground is white, some
+of the trees are kind of covered, and it's snowing with snowflakes. Also make the ground a bit more slippery."* The menu's weather
+is now DRY · RAIN · SNOW. In snow:
+
+- White where it faces up: each Lambert material's shader mixes toward snow by how much the surface points at the sky (its world
+  normal, instancing included). The ground nearly all white; roofs, walls' tops, pavements and props' tops white; trees and
+  hedges a dusting (a gentler cut, their leaves being steep: at the first try the cut for roofs left a pine bare, and one for the
+  ground made it all white). Roads, markings and lit windows left as they are.
+- 3200 flakes drifting down round the camera, swaying; rain's overcast sky, a little brighter; the ground's fill light whiter.
+- Grip 0.65 of dry for every car on every surface (rain 0.8), which the police plan for as rain's is.
+- Not in the daily (always dry, as before), and in multiplayer a snowy game is a rainy one: the server knows only rain, and
+  everybody has to have the same grip.
+
+Checked: Haldon by day, Ashfield at night, grip 0.65, no console errors; all four maps and the daily with snow chosen, 0 errors.
