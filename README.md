@@ -11348,3 +11348,8 @@ your car on file within 25 m for 2.5 s knows it: the jobs are left and the chase
 writing your ticket). Haldon: one on its way, you put 14 m ahead of it: one star.
 *"On the same picture, you can see it's untextured, that entire thing."* Haldon's farmyards were the one flat colour left:
 now the roads' tarmac grain over their concrete grey.
+
+*"If you start to be busted when you're in the cinematic camera, you instantly get snapped back to reality."* The idle camera
+flew on over an arrest and over the BUSTED screen (the HUD faded out), and on a phone nothing got you out. Now an arrest
+starting, or the run ending, counts as input: back behind the car at once, and another minute before it wanders again. Test:
+idle camera running, bust timer set to 0.3 s: off on that frame, and not back on when the timer went to 0.

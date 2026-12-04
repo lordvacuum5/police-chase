@@ -51,6 +51,10 @@ export class IdleCam {
   update(dt) {
     const g = this.game, p = g.player, cam = g.camera;
     if (this._pad()) this.lastInput = performance.now();
+    // "If you start to be busted when you're in the cinematic camera, you instantly get snapped back to reality." Once an arrest
+    // starts (or the run is over), it is as if you had touched it: back behind the car, the HUD and the BUSTED screen in view, and
+    // another minute before it wanders again. Before, it went on flying over the arrest, and on a phone there was no way out of it.
+    if (g.outcome || (g.heat && g.heat.bustTimer > 0)) this.lastInput = performance.now();
     const allowed = p && !g.paused && !g.daily && !window.__noIdleCam && !document.hidden;
     const idle = (performance.now() - this.lastInput) / 1000;
     if (this.active && (idle < 0.5 || !allowed)) { this._stop(); return; }
