@@ -918,6 +918,17 @@ export class GameAudio {
   }
 
   /**
+   * Lines of a kind (key starting `prefix`) overtaken by events: dropped from the queue, and cut off if on the air. "If they see
+   * me and they engage pursuit, they say ... going to have a look ... well, no, you're in pursuit of me now" (game/known.js).
+   */
+  unsay(prefix) {
+    if (!this.ready) return;
+    this.radioQueue = this.radioQueue.filter((m) => !(m.key && m.key.startsWith(prefix)));
+    const c = this.currentMsg;
+    if (c && c.key && c.key.startsWith(prefix) && this._endCurrent) this._endCurrent();
+  }
+
+  /**
    * Whether anything is on the net or waiting for it. Commentary checks this
    * so a line waits for space instead of being thrown away at the queue.
    */

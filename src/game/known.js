@@ -144,6 +144,7 @@ export class KnownCar {
     if (i >= 0) d.units.splice(i, 1);
     u.setRole(ROLE.PURSUE);
     this.stop = { unit: u, look: 0, t: 0, blipIn: 0, unseen: 0 };
+    if (u.vehicle) u.vehicle.inspecting = true;     // purple and blue (LightBars)
     // Saying what the car is on file for (game/crashes.js): "otherwise they might say it's this earlier subject from before. Doesn't
     // quite make sense."
     const why = this.file && this.file.reason;
@@ -246,7 +247,10 @@ export class KnownCar {
   /** The looking unit back on the force's board, on its beat or into the chase. */
   _release() {
     const u = this.stop && this.stop.unit;
+    // Whatever ended the look -- known, a pursuit, lost -- its "going to have a look" is out of date if not heard yet.
+    if (this.stop && this.game.audio && this.game.audio.unsay) this.game.audio.unsay('knownStop-');
     this.stop = null;
+    if (u && u.vehicle) u.vehicle.inspecting = false;
     if (!u || !u.vehicle || u.vehicle.removed) return;
     u.vehicle.blipFor = 0;
     u.setRole(ROLE.PATROL);

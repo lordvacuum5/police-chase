@@ -44,6 +44,14 @@ const PARKED_UP = 0.8;
 /** A hit and run: this far from it, m, or this long without stopping by it, s. */
 const LEFT_AT = 80;
 const LEFT_AFTER = 30;
+/**
+ * A report takes a while to come in: "it's instant that they ... say ... we got a vehicle run away after hitting the parked car ...
+ * there should be a delay, random delay ... 5 seconds or 20 seconds, like in between that range." A parked car's alarm, and a hit
+ * and run once you have gone, are put out over the radio (and a car sent) REPORT_MIN to REPORT_MAX s later.
+ */
+const REPORT_MIN = 5;
+const REPORT_MAX = 20;
+const reportDelay = () => REPORT_MIN + Math.random() * (REPORT_MAX - REPORT_MIN);
 /** The unit: pulled up this far from what it came to, m (gap between cars); at most this pace on the way, m/s; sat by the car this long, s. */
 const PULL_UP = 7;
 const PACE = 30;
@@ -190,6 +198,14 @@ export class Crashes {
       }
       // Gone without: a hit and run. Not while the details are part done and you are still by it.
       if (gap > LEFT_AT || (s.t > LEFT_AFTER && s.together <= 0)) {
+        s.phase = 'reporting';
+        s.delay = reportDelay();
+      }
+      return;
+    }
+    if (s.phase === 'reporting') {
+      s.delay -= dt;
+      if (s.delay <= 0) {
         // Control told, and a car to the one you hit; your car is on file only once it is there and has the details (below).
         g.say('crashHitRun', [
           (x) => `Control, all units, reports of a hit and run ${x.road}. Any unit to attend.`,
@@ -242,18 +258,30 @@ export class Crashes {
       if (o !== p && !o.removed && !o.isAircraft && Math.hypot(t.x - o.position.x, t.z - o.position.z) < mine) return;
     }
     const at = { x: t.x, y: t.y, z: t.z };
+    // Reported, and a car sent, a few seconds on (REPORT_MIN..REPORT_MAX).
+    this.scenes.push({ kind: 'parked', car, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0, blip: 0, wait: 0 });
+    g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
+  }
+
+  _report(s) {
+    const g = this.game, at = s.at;
     const u = this._send(at);
-    if (!u) return;
-    this.scenes.push({ kind: 'parked', car, at, t: 0, unit: u, phase: 'coming', got: 0, blip: 0, wait: 0 });
+    if (!u) { this._end(s); return; }
+    s.unit = u;
+    s.phase = 'coming';
     g.say('crashParked', [
       (x) => `Control, any units, a car alarm going off ${x.road}. Damage to a parked vehicle.`,
       (x) => `Control, report of a parked car hit ${x.road}. Any unit to attend.`,
     ], { road: g.roadName(at) }, false, { every: 15 });
     this._attending(u);
-    g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
   }
 
   _parked(dt, s, p) {
+    if (s.phase === 'reporting') {
+      s.delay -= dt;
+      if (s.delay <= 0) this._report(s);
+      return;
+    }
     const g = this.game, u = s.unit, v = u.vehicle;
     if (s.phase === 'coming') {
       // Lights and siren to the scene, wherever you have got to.

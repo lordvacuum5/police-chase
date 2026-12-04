@@ -4534,7 +4534,7 @@ class Game {
         const lamps = v.view.userData.lamps
           || (v.view.geometry && v.view.geometry.userData.lamps)
           || LAMP_OFFSETS;
-        this.lights.place(v, lamps, v.lampPhase || 0, _drawn);
+        this.lights.place(v, lamps, v.lampPhase || 0, _drawn, !!v.inspecting);
       }
       if (v.hazards) this.hazards.place(v, _drawn);
     }

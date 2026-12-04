@@ -131,6 +131,9 @@ export class LightBars {
 
     this.red = mk(0xff2418);
     this.blue = mk(0x2f7dff);
+    // A car only going to have a look (game/known.js) flashes purple where the red would be: "it's quite hard to tell which one's
+    // just going to have a look. I wonder if it should be flashing a different colour, like purple and blue, almost like inspecting."
+    this.purple = mk(0xb23cff);
     this.time = 0;
     this.count = 0;
 
@@ -152,13 +155,15 @@ export class LightBars {
     };
     this.glowRed = glow(0xff3a2a);
     this.glowBlue = glow(0x3f8cff);
+    this.glowPurple = glow(0xbf55ff);
     this._nRed = 0;
     this._nBlue = 0;
+    this._nPurple = 0;
   }
 
   /** How strong the halo is: faint by day, much stronger in the dark. */
   setGlow(opacity, size) {
-    for (const p of [this.glowRed, this.glowBlue]) {
+    for (const p of [this.glowRed, this.glowBlue, this.glowPurple]) {
       p.material.opacity = opacity;
       p.material.size = size;
     }
@@ -169,6 +174,7 @@ export class LightBars {
     this.count = 0;
     this._nRed = 0;
     this._nBlue = 0;
+    this._nPurple = 0;
   }
 
   /**
@@ -180,7 +186,7 @@ export class LightBars {
    * A light bar that ignores that sits a few centimetres off the roof it is
    * bolted to, and at speed it swims.
    */
-  place(vehicle, offsets, phaseOffset = 0, basis = null) {
+  place(vehicle, offsets, phaseOffset = 0, basis = null, purple = false) {
     if (this.count >= this.capacity) return;
     const t = (this.time * 3.4 + phaseOffset) % 1;
     const leftOn = t < 0.16 || (t > 0.24 && t < 0.40);
@@ -192,13 +198,20 @@ export class LightBars {
       _a.copy(offsets[k]).applyQuaternion(quat).add(basis ? basis.position : vehicle.position);
       _q.copy(quat);
       const on = k === 0 ? leftOn : rightOn;
-      const mesh = k === 0 ? this.red : this.blue;
+      const first = purple ? this.purple : this.red;
+      const mesh = k === 0 ? first : this.blue;
       _s.setScalar(on ? 1 : 0.0001);
       _m.compose(on ? _a : _zero, _q, _s);
       mesh.setMatrixAt(i, _m);
+      // The left lamp's other colour, off for this car.
+      if (k === 0) {
+        _s.setScalar(0.0001);
+        _m.compose(_zero, _q, _s);
+        (purple ? this.red : this.purple).setMatrixAt(i, _m);
+      }
       if (on) {
-        const pts = k === 0 ? this.glowRed : this.glowBlue;
-        const n = k === 0 ? this._nRed++ : this._nBlue++;
+        const pts = k === 0 ? (purple ? this.glowPurple : this.glowRed) : this.glowBlue;
+        const n = k === 0 ? (purple ? this._nPurple++ : this._nRed++) : this._nBlue++;
         pts.geometry.attributes.position.setXYZ(n, _a.x, _a.y, _a.z);
       }
     }
@@ -207,9 +220,11 @@ export class LightBars {
   end() {
     this.red.count = this.count;
     this.blue.count = this.count;
+    this.purple.count = this.count;
     this.red.instanceMatrix.needsUpdate = true;
     this.blue.instanceMatrix.needsUpdate = true;
-    for (const [pts, n] of [[this.glowRed, this._nRed], [this.glowBlue, this._nBlue]]) {
+    this.purple.instanceMatrix.needsUpdate = true;
+    for (const [pts, n] of [[this.glowRed, this._nRed], [this.glowBlue, this._nBlue], [this.glowPurple, this._nPurple]]) {
       pts.geometry.setDrawRange(0, n);
       pts.geometry.attributes.position.needsUpdate = true;
     }
