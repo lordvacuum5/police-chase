@@ -58,6 +58,9 @@ const PICK_NEAR = 500;
 const GIVE_UP = 180;
 const MAX_SCENES = 4;
 const BLIP_EVERY = 1.6, BLIP_FOR = 0.7;
+/** A car on its way that has got no nearer by STUCK_GAIN m in STUCK_FOR s is swapped for a fresh one. */
+const STUCK_GAIN = 10;
+const STUCK_FOR = 20;
 
 export class Crashes {
   constructor(game) {
@@ -108,6 +111,7 @@ export class Crashes {
       if (u && u.vehicle.blipFor > 0) u.vehicle.blipFor = Math.max(0, u.vehicle.blipFor - dt);
       if (s.kind === 'car') this._car(dt, s, p);
       else this._parked(dt, s, p);
+      this._watch(s);
       if (this.scenes.includes(s) && (s.phase === 'ticket' || (s.kind === 'car' && s.phase === 'stopped' && s.bar))) {
         ticketing = true;
         if (s.kind === 'car') this._bar(s.together / EXCHANGE_FOR, Math.max(0, EXCHANGE_FOR - s.together), 'EXCHANGING DETAILS');
@@ -309,6 +313,30 @@ export class Crashes {
 
   // --------------------------------------------------------------- shared
 
+  /**
+   * On its way and getting no nearer -- the wrong side of the ring road, stuck behind something -- for STUCK_FOR s: swapped for a
+   * fresh car sent from nearby, as game/blocking.js does.
+   */
+  _watch(s) {
+    if (s.phase !== 'coming' || !s.unit || !this.scenes.includes(s)) return;
+    const to = s.kind === 'car' ? s.v.position : s.at, v = s.unit.vehicle;
+    const d = dist2(v.position.x, v.position.z, to.x, to.z);
+    if (s.best === undefined || d < s.best - STUCK_GAIN) { s.best = d; s.gainT = s.t; return; }
+    if (s.t - s.gainT < STUCK_FOR) return;
+    const old = s.unit;
+    const fresh = this.game.spawnPoliceNear(to, 1);
+    if (!fresh) { s.gainT = s.t; return; }
+    s.unit = null;
+    this._release(old);
+    const i = this.game.dispatcher.units.indexOf(fresh);
+    if (i >= 0) this.game.dispatcher.units.splice(i, 1);
+    fresh.setRole(ROLE.RESPOND);
+    fresh.driver.setPath([]);
+    fresh.vehicle.onCall = true;
+    s.unit = fresh;
+    s.best = undefined;
+  }
+
   /** Your car on file (the car symbol, game/known.js), for `reason`: what a unit says when it knows you again. */
   _file(reason) {
     const g = this.game, p = g.player, k = g.known;
@@ -378,8 +406,13 @@ export class Crashes {
     u._crashRepath = (u._crashRepath || 0) - dt;
     if (!d.hasPath || u._crashRepath <= 0) {
       u._crashRepath = 3;
-      const n = g.graph.nearestNode(to.x, to.z);
+      // At the scene's height and from the car's own: on Ashfield a crash beside the raised ring road, asked flat, could find the
+      // ring's junction over it, and the car went round the edge of the map with its lights on ("they didn't actually come to the
+      // civilian cars ... just driving around the edge of the map").
+      const n = g.graph.nearestNode(to.x, to.z, to.y !== undefined ? to.y : null);
+      g.graph.queryY = v.position.y - 0.9;
       const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, 3.0, Infinity, v.speed, 9);
+      g.graph.queryY = null;
       if (pts && pts.length > 1) d.setPath(pts);
     }
     v.setControls(d.hasPath ? d.followPath(dt, cap) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
@@ -411,13 +444,16 @@ export class Crashes {
       s.c.v.hazards = false;
       if (this.game.traffic._route && !s.c.v.removed) this.game.traffic._route(s.c);
     }
-    const u = s.unit;
-    if (u && u.vehicle && !u.vehicle.removed) {
-      u.vehicle.blipFor = 0;
-      u.vehicle.onCall = false;
-      u.setRole(ROLE.PATROL);
-      u.driver.setPath([]);
-      if (!this.game.dispatcher.units.includes(u)) this.game.dispatcher.adopt(u);
-    }
+    this._release(s.unit);
+  }
+
+  /** A unit back on the board, on its beat, lights off. */
+  _release(u) {
+    if (!u || !u.vehicle || u.vehicle.removed) return;
+    u.vehicle.blipFor = 0;
+    u.vehicle.onCall = false;
+    u.setRole(ROLE.PATROL);
+    u.driver.setPath([]);
+    if (!this.game.dispatcher.units.includes(u)) this.game.dispatcher.adopt(u);
   }
 }

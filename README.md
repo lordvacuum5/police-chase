@@ -11334,3 +11334,10 @@ gap between the cars under 4 m, 10 s; it keeps what it has if you shift, and no 
 pulled over and stopped, parked 1.5 m behind it, the bar ran 10 s, it drove on.
 *"They recognize my car instantly ... maybe it needs to be a tiny bit more delayed."* A hit and run puts your car on file
 only once the car sent has reached the one you hit (as for a parked car), not the moment you go.
+
+*"The police cars ... turned on their sirens ... but they didn't actually come to the civilian cars. They were just driving
+around the edge of the map with their flashing lights on."* (Ashfield.) The car sent routed to the junction nearest the
+scene asked flat, height ignored: beside or under the raised ring road that can be the ring's junction above, and the way
+there is round the edge of the map. Now the junction at the scene's height, the path planned from the car's own (as
+RoadGraph does for decks). And a car on its way that has got no nearer by 10 m in 20 s is swapped for a fresh one from
+nearby (tested by pinning one: swapped at 20 s, the new one closing). In a normal run a car 341 m off arrived in 20 s.
