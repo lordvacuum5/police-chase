@@ -244,6 +244,12 @@ const ARC_LEAD_SHARE = 0.6;
 const ARC_LEAD = false;
 
 const BAND_REACH = 130;
+/** Five stars and the lockdown, on top of the band: engine (and less drag) at range, grip, and stability (Officer._updateAssist). */
+const FIVE_BOOST = 1.6;
+const FIVE_GRIP = 2.0;
+const FIVE_STABILITY = 1.4;
+const FIVE_BELIEF = 1;
+const FIVE_BOLD = 1.5;
 /** How hard a chasing unit presses, as a share of its car, at one to five stars (Officer.pace); and the road limit it may exceed by. */
 const TIER_PACE = [0.8, 0.8, 0.86, 0.94, 0.98, 1.0];
 const TIER_LIMIT = [1.7, 1.7, 2.2, 3.0, 3.0, 3.0];
@@ -3246,6 +3252,10 @@ export class Officer {
     a.noSpin = window.__noSpin === undefined ? NO_SPIN : window.__noSpin;
     // Nor rolls over. See Vehicle._guardFlip.
     a.noFlip = window.__noFlip !== false;
+    // Five stars' driving (below) back to ordinary unless it is earned again this frame.
+    if (this._belief0 === undefined) this._belief0 = this.driver.bandBelief;
+    this.driver.bandBelief = this._belief0;
+    this.driver.bold = 1;
     const chasing = target && this.chaseTier > 0 && this.role !== ROLE.PATROL;
     if (!chasing) {
       a.boost = 1; a.grip = 1; a.stability = 0; a.steer = 1; a.rotate = 0;
@@ -3321,8 +3331,25 @@ export class Officer {
     const wantDrift = (this.driver.driftWish || 0) * BAND_DRIFT
       * (this.bandDrift === undefined ? 1 : this.bandDrift) * this.aggression;
     a.drift = damp(a.drift, wantDrift, DRIFT_EASE, dt);
-    a.grip = damp(a.grip, wantGrip, BAND_EASE, dt);
-    a.stability = damp(a.stability, wantStability, BAND_EASE, dt);
+    // Five stars and the lockdown: past caring how it looks. "On wanted level 6 and 5, like it doesn't matter if they act a little bit
+    // odd and just a bit insane ... they have 100% grip ... It's like infinite grip and infinite speed ... You can give them much
+    // better acceleration if you want as well." More engine and less drag at any distance outside the close fight, more grip and
+    // stability everywhere. tests/edgechase.js; `window.__five = { boost, grip }` to sweep, `{ off: true }` for without.
+    const five = typeof window !== 'undefined' && window.__five || {};
+    let gripTo = wantGrip, stabTo = wantStability;
+    if (this.chaseTier >= 5 && !this.tame && !five.off) {
+      const fb = five.boost === undefined ? FIVE_BOOST : five.boost, fg = five.grip === undefined ? FIVE_GRIP : five.grip;
+      a.boost = Math.max(a.boost, 1 + (fb - 1) * engaged);
+      gripTo = Math.max(wantGrip, 1 + (fg - 1) * Math.max(engaged, 0.5));
+      stabTo = Math.max(wantStability, FIVE_STABILITY * Math.max(engaged, 0.5));
+      // And they drive on it: every speed limit the driver sets itself (stopping short of a wall or a hedge, a corner) is worked
+      // out from the grip it believes in, and with a share of it believed they still drove the lanes at 75 km/h behind you at 160.
+      this.driver.bandBelief = five.belief === undefined ? FIVE_BELIEF : five.belief;
+      // And brakes later for what is ahead, while far enough back to be shielded (engaged; see the end of this).
+      this.driver.bold = 1 + ((five.bold === undefined ? FIVE_BOLD : five.bold) - 1) * engaged;
+    }
+    a.grip = damp(a.grip, gripTo, BAND_EASE, dt);
+    a.stability = damp(a.stability, stabTo, BAND_EASE, dt);
     // Still on the way: a crash costs this unit time, not its whole chase. Only
     // while it is still on the way, though -- inside 30 m a police car takes its
     // knocks like anything else, or the close fight is against something that

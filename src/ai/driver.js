@@ -1192,14 +1192,17 @@ export class Driver {
     const keep = open ? OPEN_KEEP : 7;
     const aStop = open ? this._stopAccel(aBrake * OPEN_BRAKE) : aBrake;
     const usable = Math.max(0, this._clear - keep);
-    let limit = Math.sqrt(2 * aStop * usable);
+    // `bold`: five stars' and the lockdown's units a way back (Officer._updateAssist), every stopping-distance limit that much
+    // higher. They cannot be hurt that far back (assist.shielded), so a misjudged stop costs them time, not the car.
+    const bold = this.bold || 1;
+    let limit = Math.sqrt(2 * aStop * usable) * bold;
     // Each clause recorded, for the same reason drive() records its own.
     const c = this.caps;
     c.sClear = limit; c.sTravel = Infinity; c.sRunout = Infinity;
     c.sArc = Infinity; c.sBack = Infinity;
 
     // Stopping distance along the line of travel.
-    c.sTravel = Math.sqrt(2 * aStop * Math.max(0, this._clearTravel - keep));
+    c.sTravel = Math.sqrt(2 * aStop * Math.max(0, this._clearTravel - keep)) * bold;
     limit = Math.min(limit, c.sTravel);
 
     // How much road is left in front of us, which is the junction question:
@@ -2247,7 +2250,7 @@ export class Driver {
       const relief = 1 + this.wallTurn * Math.min(Math.abs(s.alpha), 1.2);
       const open = this._openGround();
       const usable = Math.max(0, this.wallNear - (open ? OPEN_KEEP : this.wallKeep)) * relief;
-      caps.wall = Math.sqrt(2 * this._stopAccel(mu * 9.81 * (open ? OPEN_GRIP : this.wallGrip)) * usable);
+      caps.wall = Math.sqrt(2 * this._stopAccel(mu * 9.81 * (open ? OPEN_GRIP : this.wallGrip)) * usable) * (this.bold || 1);
       speed = Math.min(speed, caps.wall);
     }
 
@@ -2258,7 +2261,7 @@ export class Driver {
       const mu = this._mu();
       const open = this._openGround();
       const usable = Math.max(0, this.treeNear - (open ? OPEN_KEEP : TREE_KEEP));
-      const cap = Math.sqrt(2 * this._stopAccel(mu * 9.81 * (open ? OPEN_GRIP : this.wallGrip)) * usable);
+      const cap = Math.sqrt(2 * this._stopAccel(mu * 9.81 * (open ? OPEN_GRIP : this.wallGrip)) * usable) * (this.bold || 1);
       caps.wall = Math.min(caps.wall, cap);
       speed = Math.min(speed, cap);
     }

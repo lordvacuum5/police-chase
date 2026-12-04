@@ -11441,3 +11441,32 @@ now 38 in 100 (FIVE_NEW), the rest the cruiser and the SUV; roadblocks at five t
 
 Parked cars in the lockdown (*"get rid of those if it uses up ... put even more police down"*): measured, Wexbury (274 parked),
 lockdown, 45 police, a frame 28.5 ms with them, 28.3 ms without. They cost nothing worth having back, so they stay.
+
+#### Five stars and the lockdown: left-behind cars put back ahead; driving "a bit insane"; the red ring on the minimap
+
+*"Some of the units are so far behind me that I never really get to see them. So make it so they then kind of despawn and then
+they kind of spawn new ... getting closer to me."* And, on Ashfield's outer lanes in the standard car, where only the helicopter
+kept up: *"why can't they just go ... they have 100% grip ... It's like infinite grip and infinite speed ... you can give them much
+better acceleration ... on [wanted level] 6 and 5, like it doesn't matter if they act a little bit odd and just a bit insane."*
+
+- **Put back ahead** (Dispatcher._manageRoster): at five stars and up, while they have you, a car more than 400 m off (behind
+  you, or anywhere past 600 m), out of sight for 4 s, goes, and a new one is put up the road ahead of you going your way
+  (Game.spawnPoliceAhead, 90-420 m on); one every 0.25 s. The spawner's own new cars go there first too. Up the road may be in
+  view on open lanes only from 280 m off (every spot ahead was in view: 0 of 7 tries found one); and a clear line past 500 m does
+  not count as seen (across the fields a car 900 m back was "seen" and never went).
+- **Driving** (Officer._updateAssist): at five stars and up, 1.6 times the engine and less drag outside the close fight, double the
+  grip and more stability everywhere, all of the extra grip believed (so their corner and braking speeds use it), and braking for
+  what is ahead 1.5 times later while far enough back to be crash-proof. `window.__five = { off: true }` for without.
+- **The red ring** (*"make it slightly smaller so I can actually just see it ... It's like the very, very edge of the minimap"*):
+  not by seeing less (five stars' ring is 230 m, the lockdown's 414 m, against a minimap 235 m either side): the small map draws
+  back until the ring is 80% of the way to its edge (470 m across at three stars as before, 575 at five, 1035 in the lockdown).
+
+tests/edgechase.js: Ashfield, a ghost car carried round the country lanes outside the ring at 170 km/h (it cannot be stopped; the
+game's own driver was boxed in inside 30 s, and on its own does only 58 km/h round there), helicopter grounded, after the first
+30 s. Five stars, before (three runs): 1.3-1.7 police within 100 m, 5.6-7.5 within 300 m, 1.9-2.3 over 600 m, eyes on you 44-67%
+of the time. After: 2.5 within 100 m, 11.3 within 300 m, 0.8 over 600 m, eyes on 87%. Lockdown after: 52 police, 5.5 within
+100 m, 24 within 300 m, eyes on 93%; the ~20 over 600 m are the sealed bridges' crews. In steps (five stars): the engine and grip
+alone, eyes on 87%, 8.4 within 300 m; grip 2 against 1.6 with all of it believed, no clear difference (kept 2); braking later,
+8.4 to 11.3 within 300 m. Why they were slow at all: the chasers between 40 and 400 m back averaged 75 km/h against your 161, and
+were held mostly by stopping short of what is ahead (walls, hedges, trees: "wall", "clear") and the turn to the aim ("arc"), not
+by the engine; they still average about 80 there, the gain is in more of them being near. All four maps and the daily: 0 errors.

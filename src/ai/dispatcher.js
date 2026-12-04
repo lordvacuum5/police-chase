@@ -38,6 +38,16 @@ const LOCK_REACH_GROW = 8;
 const LOCK_REACH_MAX = 1600;
 const OLD_SEARCH = () => typeof window !== 'undefined' && !!window.__oldSearch;
 const LOCK_RHINO_EVERY = 12;
+/** Five stars and up, in a chase: a unit this far back, m, and out of sight this long, s, is put back in ahead; one every BEHIND_GAP s. */
+const BEHIND_FAR = 400;
+const BEHIND_FOR = 4;
+const BEHIND_GAP = 0.25;
+/** And put in where you can see, only this far off or more, m (Game.spawnPoliceAhead's seenPast). */
+const AHEAD_SEEN_PAST = 280;
+/** Past this, m, in a clear line is not in view for that: across open fields a car 900 m back was "seen" and never went. */
+const BEHIND_SEEN = 500;
+/** And past this, m, whichever side of you: going round a bend, one across the curve flicked between behind and ahead. */
+const BEHIND_ANY = 600;
 
 /**
  * How long the force keeps a hard fix on you after losing sight. Inside this
@@ -568,7 +578,12 @@ export class Dispatcher {
 
     if (alive.length < want && this.spawnTimer <= 0) {
       this.spawnTimer = this.lockdown ? 0.5 : 1.6;
-      const u = this.game.spawnPoliceNear(target.position, this.tier);
+      // Five stars and up, in a chase: up the road ahead of you first (Game.spawnPoliceAhead, 90-420 m on, going your way), for
+      // the same reason the left-behind are moved there (below). Anywhere 210-700 m off, a lockdown's fresh cars were most of the
+      // 23 of its 50 that sat over 600 m away. tests/edgechase.js.
+      const ahead = this.tier >= 5 && this.knowledge.seen && this.game.carCount() < this.game.vehicleLimit - 4
+        && !window.__noRespawn ? this.game.spawnPoliceAhead(target, this.tier, { seenPast: AHEAD_SEEN_PAST }) : null;
+      const u = ahead || this.game.spawnPoliceNear(target.position, this.tier);
       if (u) {
         this.units.push(u);
         // A car joining the ambient patrol is not responding to anything --
@@ -622,6 +637,8 @@ export class Dispatcher {
     // A wreck blocking a side street is fine for a while -- it is a hazard the
     // chase has to deal with -- but a permanently dead unit that the roster
     // still counts as active would quietly starve the pursuit of cars.
+    this.behindTimer = (this.behindTimer || 0) - dt;
+    const contact = this.knowledge.seen || this.knowledge.timeSinceSeen < this.trackSeconds;
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       if (u.human) continue;                // somebody else is driving it
@@ -649,7 +666,26 @@ export class Dispatcher {
       // the one the dispatcher is holding as its blocker or its authorised
       // PIT, and dropping it from the roster without clearing those leaves the
       // dispatcher steering a car that no longer exists.
-      if (far || wrecked || stranded) this.retire(u);
+      if (far || wrecked || stranded) { this.retire(u); continue; }
+
+      // Five stars and the lockdown: left far behind in a chase, out of everyone's sight, and it goes; the spawner puts a fresh one
+      // up the road ahead of you (Game.spawnPoliceNear). "Some of the units are so far behind me that I never really get to see
+      // them. So make it so they then kind of despawn and then they kind of spawn new ... getting closer to me." Not while they are
+      // searching: spread out is what a search is for. tests/edgechase.js.
+      const ahead = target && target.forward
+        ? ((vp.x - target.position.x) * target.forward.x + (vp.z - target.position.z) * target.forward.z) / Math.max(1, d) : 0;
+      if (this.tier >= 5 && contact && d > BEHIND_FAR && (ahead < 0.5 || d > BEHIND_ANY) && u.role !== ROLE.BLOCK && u.role !== ROLE.BOX
+        && !this.game.nearHuman(vp) && (d > BEHIND_SEEN || !this._visibleTo(u, target))) u.behindFor = (u.behindFor || 0) + dt;
+      else u.behindFor = 0;
+      if (u.behindFor > BEHIND_FOR && this.behindTimer <= 0 && !window.__noRespawn) {
+        this.behindTimer = BEHIND_GAP;
+        this.retire(u);
+        // Its place taken up the road ahead of you, going your way, not left to the spawner: that puts a car anywhere from 210 to
+        // 700 m off, often behind again, and in the lockdown they were taken off and put back far away over and over (38 in a minute
+        // and a half, with 24 of the 50 still over 600 m off).
+        const n = this.game.spawnPoliceAhead(target, this.tier, { seenPast: AHEAD_SEEN_PAST });
+        if (n) { this.units.push(n); this.respawned = (this.respawned || 0) + 1; }
+      }
     }
 
     // Over budget, which is what a chase *ending* looks like: nine cars on the

@@ -1987,7 +1987,7 @@ class Game {
     return null;
   }
 
-  spawnPoliceAhead(target, tier) {
+  spawnPoliceAhead(target, tier, opts = {}) {
     if (this.carCount() >= this.vehicleLimit) return null;
     // The daily challenge's police are all preset (DailyChallenge, the spawn plan): none of the force's own.
     if (this.daily) return null;
@@ -2045,7 +2045,7 @@ class Game {
         if (dist2(n.x, n.z, b.x, b.z) < 140) { nearBlock = true; break; }
       }
       if (nearBlock) continue;
-      candidates.push({ node: n, via: rec.viaNode, score: Math.abs(d - 150) });
+      candidates.push({ node: n, via: rec.viaNode, d, score: Math.abs(d - 150) });
     }
     if (!candidates.length) return null;
     // Best-fitting site first, but keep going down the list: a site can fail
@@ -2080,7 +2080,9 @@ class Game {
       // fifty metres up the road is worse than no rolling block; the
       // dispatcher tries again after its cooldown, by which time the road
       // ahead has usually turned a corner.
-      if (this.seenByAnyone(pos)) continue;
+      // `seenPast`: in view, but no nearer than this, m, is allowed. Five stars' and the lockdown's cars put back in up the road
+      // (Dispatcher._manageRoster): out on open lanes every spot up the road is in view, and none was ever found (0 of 7 tries).
+      if (this.seenByAnyone(pos) && !(opts.seenPast && best.d > opts.seenPast && !this.nearHuman(pos))) continue;
       let occupied = false;
       for (const v of this.vehicles) {
         if (dist2(v.position.x, v.position.z, pos.x, pos.z) < 8) { occupied = true; break; }

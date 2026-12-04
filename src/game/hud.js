@@ -23,6 +23,8 @@ const MAP_SPAN = 470;         // metres visible on the minimap
  * view, and the rest is a drag away.
  */
 const BIG_SPAN = 1150;
+/** The small map widens until the red ring is this share of the way to its edge (Hud._drawMinimap). */
+const RING_FIT = 0.8;
 
 export class Hud {
   constructor(game) {
@@ -726,7 +728,14 @@ export class Hud {
     // so passing PI instead of the car's heading gives a north-up map and every
     // marker, tail and the N itself follow without a single special case.
     const big = this.mapBig;
-    const span = big ? BIG_SPAN : MAP_SPAN;
+    // Wide enough for the red ring to sit inside the edge: "how far they can see me ... the red ring around me. Can you make it
+    // slightly smaller so I can actually just see it? It's like the very, very edge of the minimap." Five stars' ring is 230 m
+    // against the map's 235 m either side, and the lockdown's 414 m was off it altogether. Not by seeing less (that would make five
+    // stars easier): the map draws back until the ring is RING_FIT of the way to the edge, and eases there.
+    const sight = this.suspectRange || (heat.tier > 0 && dispatcher.inContact && dispatcher.sightRange) || 0;
+    const want = clamp((sight * 2) / RING_FIT, MAP_SPAN, BIG_SPAN);
+    this.smallSpan = this.smallSpan ? this.smallSpan + (want - this.smallSpan) * 0.04 : want;
+    const span = big ? BIG_SPAN : this.smallSpan;
     const heading = Math.atan2(player.forward.x, player.forward.z);
     const ang = big ? Math.PI : heading;
 
