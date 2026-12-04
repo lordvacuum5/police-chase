@@ -889,6 +889,14 @@
   }
 /* The idle camera (game/idlecam.js): the HUD out of the way of the view. */
 body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
+/* Level six (game/lockdown.js): a sixth star, red, and the edge of the screen pulsing red. */
+#stars b.six { color: #ff2b2b; text-shadow: 0 0 8px rgba(255, 40, 40, 0.9); }
+body.lockdown::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 5;
+  box-shadow: inset 0 0 90px 18px rgba(220, 20, 20, 0.55);
+  animation: lockpulse 1.6s ease-in-out infinite;
+}
+@keyframes lockpulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 /* "Install app" on the menu (src/core/appupdate.js). */
 #installbtn {
   display: block; margin: -4px auto 12px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--blue);

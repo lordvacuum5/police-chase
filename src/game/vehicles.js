@@ -618,6 +618,29 @@ export const SPECS = {
 };
 
 /**
+ * Level six's armoured truck (game/lockdown.js): the van's body, half as heavy again and as strong in every spring and in its
+ * engine, so it drives like the van but cannot be shoved, and it all but cannot be broken. "Armoured trucks ... slow and so
+ * heavy you can't shove them; they just plough through" -- the tank, near enough.
+ */
+{
+  const v = SPECS.van, K = 1.7;
+  const sus = v.suspension;
+  SPECS.armoured = Object.assign({}, v, {
+    name: 'Armoured Truck',
+    mass: v.mass * K,
+    suspension: Object.assign({}, sus, {
+      stiffness: sus.stiffness * K, dampCompress: sus.dampCompress * K, dampRebound: sus.dampRebound * K,
+      bumpStop: sus.bumpStop * K, maxForce: sus.maxForce * K, arbFront: sus.arbFront * K, arbRear: sus.arbRear * K,
+    }),
+    engine: Object.assign({}, v.engine, { torqueCurve: v.engine.torqueCurve.map(([r, t]) => [r, t * K * 0.95]) }),
+    brakes: Object.assign({}, v.brakes, { maxTorque: v.brakes.maxTorque * K, handbrakeTorque: v.brakes.handbrakeTorque * K }),
+    wheelMass: v.wheelMass * 1.4,
+    durability: 40,
+    topSpeedHint: 38,
+  });
+}
+
+/**
  * Traffic: ordinary cars on the road (game/traffic.js). Not driven by anyone
  * in a hurry, so modest engines, and soft enough that a police car shoving one
  * aside wins. Sized to their models in resources/models (traffic-*.glb): body
@@ -891,7 +914,7 @@ const AI_CHARACTER = {
   // Four: off the road as well as on it, and hard to break.
   suv: { power: 1, drag: 1, top: 1, durability: 1.5, offRoad: 1.3 },
 };
-for (const k of ['patrol', 'interceptor', 'cruiser', 'unmarked', 'suv', 'van']) {
+for (const k of ['patrol', 'interceptor', 'cruiser', 'unmarked', 'suv', 'van', 'armoured']) {
   const s = SPECS[k];
   HUMAN_POLICE[k] = s;
   const gears = s.gears ? s.gears.slice() : null;
@@ -1019,6 +1042,7 @@ export const LIVERIES = {
   unmarked:    { body: 0x23272e, accent: 0x1a1e24, glass: 0x0c1015, trim: 0x15181c },
   suv:         { body: 0xf1f4f7, accent: 0x13233f, glass: 0x0b1016, trim: 0x15181c },
   van:         { body: 0xeef1f4, accent: 0x13233f, glass: 0x0b1016, trim: 0x1b1f25 },
+  armoured:    { body: 0x2b2f33, accent: 0xd8b52a, glass: 0x0b1016, trim: 0x121416 },
   offroad:     { body: 0x4c7a3a, accent: 0xe9e2c8, glass: 0x0e1319, trim: 0x15171a },
   hatchback:   { body: 0x8a8d90, accent: 0x1a1d21, glass: 0x0e1319, trim: 0x15171a },
   estate:      { body: 0x7a2a26, accent: 0x1a1d21, glass: 0x0e1319, trim: 0x15171a },

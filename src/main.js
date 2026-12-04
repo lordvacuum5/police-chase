@@ -67,6 +67,7 @@ import { Garages } from './game/garage.js';
 import { KnownCar } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
+import { Lockdown } from './game/lockdown.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
@@ -107,6 +108,14 @@ const MAX_SUBSTEPS = 5;
  * and room for a couple of other players' cars in multiplayer.
  */
 const MAX_VEHICLES = 40;
+/**
+ * Level six (game/lockdown.js): the board's limit in a lockdown, and the police it sends, by machine. "Just try and basically fit as
+ * many police cars as possible, really, without it lagging ... adjust the amount of police cars for phone or PC." The frame-rate
+ * ladder (Game._checkFps) still takes the limit down if the machine cannot hold it.
+ */
+const LOCK_LIMIT_PC = 56, LOCK_LIMIT_PHONE = 34;
+const LOCK_UNITS_PC = 42, LOCK_UNITS_PHONE = 24;
+const PHONE = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 /** A traffic car farther off than this casts no shadow, m: past the shadow map's reach. */
 const SHADOW_TRAFFIC = 120;
 /** Past this far from any person's car and the camera, m, a car's wheels are worked out at half the rate (_pickHalf). */
@@ -539,6 +548,7 @@ class Game {
     this.blocking = new TrafficBlock(this);
     // Crashes with the public: details exchanged, or a ticket, or failing to stop (game/crashes.js).
     this.crashes = new Crashes(this);
+    this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
     // before it -- so an aircraft is put on the roof now rather than left
     // standing in the road where _initPlayer had to leave it.
@@ -691,7 +701,7 @@ class Game {
 
   _initEffects() {
     this.skids = new SkidMarks(this.scene, 2600);
-    this.lights = new LightBars(this.scene, MAX_VEHICLES);
+    this.lights = new LightBars(this.scene, LOCK_LIMIT_PC + 8);
     this.hazards = new HazardLights(this.scene);
     this._wheelPool(MAX_VEHICLES);
   }
@@ -1055,6 +1065,15 @@ class Game {
    * its own small number (game/traffic.js) and must never be why a roadblock
    * or a pursuit car is refused.
    */
+  /** The board's normal limit, and a lockdown's (see LOCK_LIMIT_PC). */
+  get maxVehicles() { return MAX_VEHICLES; }
+  get lockLimit() { return window.__lockLimit || (PHONE ? LOCK_LIMIT_PHONE : LOCK_LIMIT_PC); }
+  /** How many police a lockdown sends: as many as this machine was given, inside the board's limit as it stands. */
+  get lockUnits() {
+    const n = window.__lockUnits || (PHONE ? LOCK_UNITS_PHONE : LOCK_UNITS_PC);
+    return Math.max(8, Math.min(n, this.vehicleLimit - 10));
+  }
+
   carCount() {
     return this.vehicles.length - (this.traffic ? this.traffic.cars.length : 0);
   }
@@ -2242,7 +2261,7 @@ class Game {
    * be -- then far enough away that it reads as a van in the distance rather
    * than a van appearing.
    */
-  spawnRhino(target, tier) {
+  spawnRhino(target, tier, kind = 'van') {
     if (this.carCount() >= this.vehicleLimit) return null;
     if (this.daily) return null;
     const g = this.graph;
@@ -2306,14 +2325,14 @@ class Game {
       }
       if (occupied) continue;
 
-      const v = this.createVehicle('van', 'van', pos, heading, { police: true, spawn: true });
+      const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
       if (!v) continue;
       v.lampPhase = this.rng();
       // Already up to a fair speed at them, so the whole run is spent
       // accelerating rather than pulling away from a standstill: three and a
       // half tonnes takes its time, and the meeting is only seconds off.
       v.setVelocity({ x: Math.sin(heading) * 24, y: 0, z: Math.cos(heading) * 24 });
-      return new Officer(this, v, { skill: SKILL.advanced, kind: 'van' });
+      return new Officer(this, v, { skill: SKILL.advanced, kind });
     }
     return null;
   }
@@ -2406,6 +2425,7 @@ class Game {
     if (this.known && this.known.stop && this.known.stop.unit) out.push(this.known.stop.unit);
     if (this.blocking && this.blocking.unit) out.push(this.blocking.unit);
     if (this.crashes) out.push(...this.crashes.units());
+    if (this.lockdown) out.push(...this.lockdown.units());
     return out;
   }
 
@@ -2874,6 +2894,8 @@ class Game {
     this.known.reset();
     this.blocking.reset();
     this.crashes.reset();
+    this.lockdown.reset();
+    if (this.vehicleLimit > MAX_VEHICLES) this.vehicleLimit = MAX_VEHICLES;
     this.helicopter.reset();
     this.heliGrounded = false;
     this.props.reset();
@@ -4108,6 +4130,7 @@ class Game {
         this.known.update(dt);
         this.blocking.update(dt);
         this.crashes.update(dt);
+        this.lockdown.update(dt);
       }
       this.commentary.update(dt);
       // After the heat, so an arrest is seen the frame it happens and the stars are put back to five.

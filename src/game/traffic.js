@@ -186,6 +186,9 @@ const JUNCTION_BOX = 9, JUNCTION_LOOK = 32;
 /** Is this point of a route on a big raised road? */
 const onBig = (at) => !!(at && at.edge && at.edge.elevated && LANES[at.edge.kind]);
 
+/** Level six: a traffic car this far from everyone, m, and out of sight, is gone (none come in its place). */
+const LOCK_GONE = 60;
+
 export class Traffic {
   constructor(game) {
     this.game = game;
@@ -238,6 +241,8 @@ export class Traffic {
         || (map.trafficFar && !up && far > TRAFFIC_GONE && !this._behind(p, -0.8))
         || (c.v.disabled && far > TRAFFIC_NEAR)
         || (c.stuckFor > 20 && far > 80)
+        // Level six (game/lockdown.js): "no more traffic spawns, and ... it kind of just despawns ... once it's relatively far away".
+        || (g.heat && g.heat.lockdown && far > LOCK_GONE)
         || p.y < -10;
       // Under the ground: its bodywork ignores the hills (see adopt), so one off the edge of a raised road goes
       // through where it lands, to the plate beneath, and sat there for the rest of the game. Nobody sees it go.
@@ -254,7 +259,7 @@ export class Traffic {
     const count = window.__trafficCount || map.trafficCount || TRAFFIC_COUNT;
     const mp = g.humanPositions && g.humanPositions().length > 0;
     const want = Math.round((g.vehicleLimit < 30 || g.trafficCut ? count / 2 : count) * (mp ? MP_SHARE : 1));
-    if (!this.preset && this.cars.length < want && this._spawnIn <= 0 && watchers.length) {
+    if (!this.preset && !(g.heat && g.heat.lockdown) && this.cars.length < want && this._spawnIn <= 0 && watchers.length) {
       // Oftener the faster they are going through it, on the map that has it out to the fog.
       this._spawnIn = map.trafficFar ? Math.max(0.1, 0.35 - (g.player ? g.player.speed : 0) * 0.005) : 0.35;
       this._spawn(watchers, nearest);

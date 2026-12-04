@@ -11388,3 +11388,23 @@ over. Now from the aircraft down to the pool.
 *"Even when you're in pursuit of them, it's really easy for me just to not be sighted ... I have to intentionally let them
 see me."* In a chase below the level on file, a unit's look counts from 60 m (was 22), and 8 s in the force's sight is
 recognition too. Test: known at three stars, chased at one: back to three with the nearest unit at 36 m.
+
+### Level six: the lockdown (game/lockdown.js)
+
+*"Being at level 5 for 3 minutes ... there should be no way to escape ... literally no police cars despawn, and they just like at
+full speed just zoom around the map, just searching for you ... make the area that they can actually see you around like quite
+a lot bigger ... we only have one helicopter ... just try and basically fit as many police cars as possible, really, without it
+lagging."* And: *"Don't make wanted level 5 any easier"*: everything below is behind `heat.lockdown`, which only three minutes
+at five stars in one go turns on.
+
+Six stars (the sixth red), the screen's edge pulsing red, LOCKDOWN on the screen and on the radio. The heat never comes down and
+the search never ends. No traffic comes; what there is goes once 60 m from you and out of sight. Every bridge over water is
+closed with a block that stays (Ashfield: 6; Wexbury: the one not next to you; Haldon has none). Three cars abreast driven at you
+down the road ahead every 30 s (test: from 146 m to on you in 4 s, and stopped the car); a stinger laid ahead every 11 s; the
+head-on truck every 12 s and it is the armoured one (the van 1.7 times as heavy and as strong, dark grey with a yellow stripe,
+durability 40). Units never retired unless wrecked; searching at 48 m/s; seeing you 1.8 times as far.
+
+How many: measured on this PC, a frame (one physics step and a draw) on Ashfield: ordinary five stars (15 police, 47 traffic)
+17.0 ms; a lockdown at 51 police, no traffic, 15.8 ms; at 65 police 23.4 ms (43 fps: too many). So a PC gets 56 cars on the
+board (about 51 police), a phone 34 (about 30, no traffic: about an ordinary five stars' load). The frame-rate ladder still
+takes the board down on a machine that cannot hold it.

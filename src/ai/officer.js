@@ -440,6 +440,8 @@ const _origin2 = new THREE.Vector3();
 const SPOT_PATIENCE = 28;
 /** Top speed on the road between search spots, m/s: about 80 km/h. */
 const SEARCH_PACE = 22;
+/** Level six's searching pace, m/s (game/lockdown.js). */
+const LOCK_SEARCH_PACE = 48;
 /** Top speed off it, m/s: about 36 km/h. A garden is not a place to be quick. */
 const SEARCH_OFF_ROAD = 10;
 /**
@@ -882,7 +884,7 @@ export class Officer {
     // because every unit politely sticks to the posted speed.
     // And by how much, with the wanted level: three times it from three stars, less below. See TIER_LIMIT.
     this.driver.limitScale = this.role === ROLE.PATROL ? 1.0
-      : this.role === ROLE.SEARCH ? 1.5
+      : this.role === ROLE.SEARCH ? (this.game.heat.lockdown ? 3.0 : 1.5)
         : typeof window !== 'undefined' && window.__oldPace ? 3.0
         : tierAt(this.afterPerson ? PERSON_LIMIT : TIER_LIMIT, this.suspectTier === undefined ? this.game.heat.value : this.suspectTier);
     this.driver.easyGrip = this.afterPerson && this.role !== ROLE.PATROL ? tierAt(PERSON_GRIP, this.game.heat.value) : 1;
@@ -1243,7 +1245,9 @@ export class Officer {
     // Slowing for the turn off as well: the road planner brakes for bends,
     // not for a gateway half way along a straight.
     const toTurn = this.distanceTo(spot.entry);
-    const pace = spot.offRoad ? clamp(12 + (toTurn - 20) * 0.25, 12, SEARCH_PACE) : SEARCH_PACE;
+    // Level six: "at full speed just zoom around the map, just searching for you as fast as possible."
+    const top = this.game.heat.lockdown ? LOCK_SEARCH_PACE : SEARCH_PACE;
+    const pace = spot.offRoad ? clamp(12 + (toTurn - 20) * 0.25, 12, top) : top;
     // Already on that stretch: straight on to its far end.
     if (!spot.along && road && road.edge === spot.edge) spot.along = true;
     const goal = spot.along ? spot.far : spot.near;

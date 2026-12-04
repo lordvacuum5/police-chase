@@ -84,7 +84,7 @@ export class RoadblockManager {
       }
 
       // The daily challenge's own come and go with the challenge (buildDaily, dropDaily).
-      if (b.daily) continue;
+      if (b.daily || b.lock) continue;
       const d = dist2(b.x, b.z, target.position.x, target.position.z);
       // Only remove it once it is well behind -- never while it is on screen.
       if (d > DESPAWN || !this.allowed) {
@@ -534,6 +534,32 @@ export class RoadblockManager {
     }
     this.blocks.push(block);
     return block;
+  }
+
+  /**
+   * Level six (game/lockdown.js): a whole block, cars, cones and stinger, at `site`, that stays for the rest of the lockdown
+   * wherever you are. "Every exit sealed."
+   */
+  seal(site) {
+    const b = this._build(site);
+    if (!b) return null;
+    b.lock = true;
+    this.blocks.push(b);
+    return b;
+  }
+
+  /** Level six: a stinger kerb to kerb at `site` (on the road ahead of you), with nobody by it. Gone once far behind. */
+  layStinger(site) {
+    const game = this.game, { x, z, tx, tz } = site;
+    const len = Math.max(4, site.width - 0.4);
+    const y = game.roadY(x, z, site.edge);
+    const mesh = new THREE.Mesh(spikeStripGeometry(len), game.stingerMaterial || (game.stingerMaterial = vertexColorMaterial()));
+    mesh.position.set(x, 0.012 + y, z);
+    mesh.rotation.y = Math.atan2(tx, tz);
+    mesh.receiveShadow = true;
+    game.scene.add(mesh);
+    this.blocks.push({ x, z, meshes: [mesh], units: [], cones: [], thrown: true,
+      spikes: { x, y, z, tx, tz, halfLen: len * 0.5, halfDepth: 0.45 } });
   }
 
   dropDaily(b) {

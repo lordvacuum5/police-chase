@@ -30,6 +30,9 @@ export const SEARCH_SECONDS = 60;
  * the daily and the runner keep SEARCH_SECONDS.)
  */
 const SEARCH_BY_TIER = [30, 30, 50, 60, 80, 120];
+/** Level six: how much further they see you (the red ring), and the head-on truck's cooldown, s. */
+const LOCK_SIGHT = 1.8;
+const LOCK_RHINO_EVERY = 12;
 
 /**
  * How long the force keeps a hard fix on you after losing sight. Inside this
@@ -177,10 +180,14 @@ export class Dispatcher {
   /** After somebody playing, in an ordinary chase: see PERSON_TIER. */
   /** How long they hunt for you once they have lost you, s: by your level in a chase of your own (SEARCH_BY_TIER). */
   get searchSeconds() {
+    if (this.lockdown) return Infinity;
     if (!this.person) return SEARCH_SECONDS;
     const h = this.game.heat;
     return SEARCH_BY_TIER[Math.max(0, Math.min(SEARCH_BY_TIER.length - 1, h ? h.tier : 0))];
   }
+
+  /** Level six (game/lockdown.js). */
+  get lockdown() { return !!(this.game.heat && this.game.heat.lockdown); }
 
   get person() { return !this.game.daily && !this.game.runner; }
 
@@ -188,6 +195,11 @@ export class Dispatcher {
   _rules(tier = this.tier) {
     // The short daily: SHORT_UNITS police at most, after you and none waiting (game/daily.js).
     if (this.game.daily && this.game.daily.short && tier > 0) return SHORT_DAILY;
+    // Level six: as many as the machine will run (Game.lockUnits), most of them after you or getting ahead of you.
+    if (this.lockdown && tier > 0) {
+      const n = this.game.lockUnits;
+      return { units: n, pursue: Math.round(n * 0.35), intercept: Math.round(n * 0.35), pit: true, box: false };
+    }
     return (this.person ? PERSON_TIER : TIER)[tier];
   }
 
@@ -393,6 +405,8 @@ export class Dispatcher {
       ? 70 + this.tier * 32
       : (55 + this.tier * 10) * 1.2 * this.lostSightScale;
     if (!hasContact && target.speed < 5) sightRange *= 0.6;
+    // Level six: "make the area that they can actually see you around like quite a lot bigger ... the red circle".
+    if (this.lockdown) sightRange *= LOCK_SIGHT;
 
     // Published for the HUD, which draws it as the detection ring. Taken from
     // the same variable the perception test uses rather than recomputed, so the
@@ -531,7 +545,7 @@ export class Dispatcher {
     const alive = this.units.filter((u) => !u.human && !u.vehicle.disabled && u.role !== ROLE.HOLD);
 
     if (alive.length < want && this.spawnTimer <= 0) {
-      this.spawnTimer = 1.6;
+      this.spawnTimer = this.lockdown ? 0.5 : 1.6;
       const u = this.game.spawnPoliceNear(target.position, this.tier);
       if (u) {
         this.units.push(u);
@@ -594,7 +608,8 @@ export class Dispatcher {
       // multiplayer game a car 900 m from the suspect can be alongside a
       // police player, and they watched it vanish.
       const d = this.game.watcherDistance(u.vehicle.position);
-      const far = d > 900;
+      // Level six: "literally no police cars despawn". Only a wreck goes.
+      const far = d > 900 && !this.lockdown;
 
       // Not by its speed: one rocking to and fro against a wall goes over 1 m/s each way and never counted (tests/citychase.js, Wexbury:
       // one reversing at 3 km/h for minutes, 461 m off). By how far it has got: under STRAND_MOVED m since it was last measured.
@@ -606,7 +621,7 @@ export class Dispatcher {
       // Damaged units are pulled off the board once they are far enough away
       // that you will not see them vanish.
       const wrecked = u.vehicle.disabled && d > 200;
-      const stranded = u.strandedFor > 14 && d > 200;
+      const stranded = u.strandedFor > 14 && d > 200 && !this.lockdown;
 
       // Through retire(), not by splicing the array here: a unit can also be
       // the one the dispatcher is holding as its blocker or its authorised
@@ -648,7 +663,8 @@ export class Dispatcher {
     // instead of keeping thirty cars on a two-car call. Five stars reaches
     // PACK_CAP; nothing below it does -- tier four's ceiling is 17.
     const room = Math.max(want, this.game.vehicleLimit - 6);
-    const ceiling = this.tier > 0 && !(this.game.daily && this.game.daily.short) ? Math.min(want + 3, PACK_CAP, room) : want;
+    const ceiling = this.lockdown ? Math.max(want + 3, live.length)
+      : this.tier > 0 && !(this.game.daily && this.game.daily.short) ? Math.min(want + 3, PACK_CAP, room) : want;
     const over = live.length - ceiling;
     if (over > 0 && this.trimTimer <= 0) {
       let pick = null, pickD = 0;
@@ -673,7 +689,7 @@ export class Dispatcher {
     // for the rest of the chase. So they are stood down one at a time --
     // furthest first, never where you can see it happen, never mid-manoeuvre
     // -- and the spawner above fills each gap with a car from the higher tiers.
-    if (this.tier >= 4 && this.trimTimer <= 0) {
+    if (this.tier >= 4 && this.trimTimer <= 0 && !this.lockdown) {
       let pick = null, pickD = 0;
       for (const u of live) {
         // And at five, the Cruisers too: five is the Interceptor's (main.js policeKindFor).
@@ -1190,8 +1206,9 @@ export class Dispatcher {
         && this.contactCooldown <= 0
         && (this.straightFor > 3.2 || !!this.game.daily) && Math.abs(target.forwardSpeed) > 22) {
       // In the daily challenge, "a fair amount of head-on vehicles", and on a road it is known to be on.
-      this.rhinoCooldown = this.game.daily ? DAILY_RHINO_EVERY : this.person && this.tier >= 5 ? 18 : 30;
-      const u = this.game.spawnRhino(target, this.tier);
+      this.rhinoCooldown = this.game.daily ? DAILY_RHINO_EVERY : this.lockdown ? LOCK_RHINO_EVERY : this.person && this.tier >= 5 ? 18 : 30;
+      // Level six's is the armoured truck (game/lockdown.js).
+      const u = this.game.spawnRhino(target, this.tier, this.lockdown ? 'armoured' : 'van');
       // Nowhere to put it on this stretch: look again shortly rather than
       // waiting out the whole cooldown.
       if (!u) this.rhinoCooldown = 4;
@@ -1204,7 +1221,12 @@ export class Dispatcher {
         assigned.add(u);
         // `roadName` already reads "on Cold Harbour", so nothing here may end
         // with a preposition of its own.
-        this.game.say('rhino', [
+        if (this.lockdown) {
+          this.game.say('rhino-armoured', [
+            (v) => `${v.cs}, armoured truck coming at them ${v.road}. All units clear.`,
+            (v) => `All units, armoured unit head-on ${v.road}. Stand clear.`,
+          ], { cs: u.callsign, road: this.game.roadName(u.position) }, true, { every: 15 });
+        } else this.game.say('rhino', [
           (v) => `${v.cs}, van's coming at them ${v.road}. Brace.`,
           (v) => `All units, van the wrong way ${v.road}. Stand clear.`,
           (v) => `${v.cs}, coming the other way ${v.road}. Stand clear.`,
@@ -1638,6 +1660,7 @@ export class Dispatcher {
       // None here: a police player's own machine, where nobody is driven.
       return { text: n ? `PURSUED — ${n} UNIT${n === 1 ? '' : 'S'} ENGAGED` : 'IN PURSUIT', cls: 'spotted' };
     }
+    if (this.lockdown) return { text: 'LOCKDOWN — SEARCHING', cls: 'searching' };
     if (k.timeSinceSeen < this.searchSeconds) {
       return {
         text: `SEARCHING — ${(this.searchSeconds - k.timeSinceSeen).toFixed(1)}s`,

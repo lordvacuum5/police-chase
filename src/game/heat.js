@@ -83,6 +83,8 @@ export class Heat {
   }
 
   get tier() { return clamp(Math.floor(this.value), 0, MAX); }
+  /** The stars shown: six in a lockdown (game/lockdown.js), which is five stars to everything else. */
+  get stars() { return this.lockdown ? 6 : this.tier; }
   /**
    * Seconds of no contact before the heat starts falling. Matches the police
    * search window, so the countdown on the HUD is telling you exactly how long
@@ -137,7 +139,9 @@ export class Heat {
         this.peak = Math.max(this.peak, this.value);
       } else {
         this.evadeTimer += dt;
-        if (this.evadeTimer > this.evadeRequired) {
+        // Level six: "there should be no way to escape." They go on looking for good.
+        if (this.lockdown) this.evadeTimer = 0;
+        else if (this.evadeTimer > this.evadeRequired) {
           // Decay is slower at high tiers -- shaking five stars takes commitment.
           const decay = lerp(0.55, 0.22, this.tier / MAX);
           this.value = clamp(this.value - decay * dt, 0, MAX);
@@ -346,6 +350,9 @@ export class Heat {
 
   reset() {
     this.value = 0;
+    // Level six (game/lockdown.js): five stars and no way down.
+    this.lockdown = false;
+    this.fiveFor = 0;
     this.evadeTimer = 0;
     this.bustTimer = 0;
     this.peak = 0;
