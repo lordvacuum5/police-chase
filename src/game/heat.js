@@ -13,6 +13,8 @@ import { raycast, groups, GROUP } from '../physics/world.js';
 const MAX = 5;
 /** How long you have to be pinned before the arrest lands. */
 const BUST_SECONDS = 5;
+/** From two stars, this slow, m/s (10 km/h), with a police car within 3 m is being arrested too. */
+const CRAWL_BUST = 10 / 3.6;
 /** On the quarry's ledges: seconds before the warning, the countdown after it, and off them all to start again. See Heat._checkLedges. */
 const LEDGE_GRACE = 10;
 const LEDGE_COUNT = 10;
@@ -312,8 +314,10 @@ export class Heat {
       if (gap < closest) closest = gap;
     }
 
-    // 3 km/h is 0.833 m/s.
-    const pinned = Math.abs(player.forwardSpeed) < (3 / 3.6) && closest <= 3.0;
+    // 3 km/h is 0.833 m/s. From two stars, a crawl is not getting away: "you can literally just drive 2 miles an hour down a
+    // road and you'll be fine." Under CRAWL_BUST with a car on you counts.
+    const slow = this.tier >= 2 && !(typeof window !== 'undefined' && window.__oldCrawl) ? CRAWL_BUST : 3 / 3.6;
+    const pinned = Math.abs(player.forwardSpeed) < slow && closest <= 3.0;
     this.bustPinned = pinned;
 
     if (pinned) {

@@ -11316,3 +11316,13 @@ ready while the menu is up is applied at once; in a run, the bar. Checked every 
 SIREN_RATE, so it had the old synthesised siren; now the recording at 1.03.
 
 tests/allmaps.js now puts back today's tries before loading the daily: the fourth check of a day met NO TRIES LEFT.
+
+### Two stars: they try to stop you
+
+*"At [wanted level] 2 ... maybe they shouldn't ram you, but maybe they should try to stop you, because otherwise ... you can
+literally just drive 2 miles an hour down a road and you'll be fine ... I don't want them to do full out ramming."*
+The arrest wanted under 3 km/h with a car within 3 m; 2 mph is 3.2 km/h. From two stars it is under 10 km/h (`CRAWL_BUST`,
+heat.js); one star is as it was. And after a person, two stars now has what was only from three: a car put down across
+the road ahead (one on its own; abreast is still from three) and a cut-off from a side road (every 22 s at most). No PIT,
+no box, no ramming at two. tests/crawl.js, Wexbury, two stars, the force on you, held at 2 mph: busted after 47 s before
+(when the cars had boxed it to a stop) and 24 s now. Driving at two stars, 80 s: 2 blocks ahead and 1 cut-off, none before.

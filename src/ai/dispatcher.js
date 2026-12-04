@@ -148,7 +148,7 @@ const STRAND_MOVED = 6;
  * After a person, from three stars: a car out of a side road ahead every CUT_EVERY s (by star), and from four a stinger thrown out behind a
  * unit that is ahead of you, every STINGER_EVERY s. "1, 2, 8": cut off from side roads, the radio saying where, and stingers from cars.
  */
-const CUT_EVERY = [0, 0, 0, 16, 11, 8];
+const CUT_EVERY = [0, 0, 22, 16, 11, 8];
 const STINGER_EVERY = 18;
 /** A stinger run (_stingerRun): out to the side to come past, m; how far in front to get, m; the least gap it is thrown at, m; given up after, s. */
 const STINGER_PASS_LAT = 3.6, STINGER_PASS_AHEAD = 14, STINGER_LEAD = 52, STINGER_GAP = 40, STINGER_GIVE_UP = 25;
@@ -1042,7 +1042,9 @@ export class Dispatcher {
     // of a car about to turn off, a block is a block on the wrong road.
     const committed = typeof window !== 'undefined' && window.__oldBlockSite
       ? true : this.straightFor > BLOCK_COMMIT || !!this.game.daily;
-    if (this.tier >= (this.person ? 3 : 2) && k.seen && !this.blockUnit && !this.blockMates.length && !(this.game.daily && this.game.daily.short)
+    // From two stars after a person too, one car on its own (abreast is from three): "at [wanted level] 2 ... they shouldn't ram you,
+    // but maybe they should try to stop you."
+    if (this.tier >= 2 && k.seen && !this.blockUnit && !this.blockMates.length && !(this.game.daily && this.game.daily.short)
         && this.blockCooldown <= 0 && committed
         && this.contactCooldown <= 0 && Math.abs(target.forwardSpeed) > 12) {
       // The daily challenge's route is known, so there is no waiting to see which road it is on, and they
@@ -1098,7 +1100,8 @@ export class Dispatcher {
 
     // ---- 5b2. cut off from a side road ----
     this.cutCooldown = (this.cutCooldown ?? 6) - (this._dtNow || 0);
-    if (this.person && this.tier >= 3 && k.seen && this.cutCooldown <= 0 && Math.abs(target.forwardSpeed) > 8) {
+    // And cut off from a side road from two stars as well; less often there.
+    if (this.person && this.tier >= 2 && k.seen && this.cutCooldown <= 0 && Math.abs(target.forwardSpeed) > 8) {
       this.cutCooldown = CUT_EVERY[this.tier];
       const cut = this.game.spawnCutOff(target, this.tier);
       if (!cut) this.cutCooldown = 3;
