@@ -66,6 +66,7 @@ import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { KnownCar } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
+import { Crashes } from './game/crashes.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
@@ -536,6 +537,8 @@ class Game {
     this.known = new KnownCar(this);
     // Holding the traffic up, not wanted: reported, a unit sent, an arrest (game/blocking.js).
     this.blocking = new TrafficBlock(this);
+    // Crashes with the public: details exchanged, or a ticket, or failing to stop (game/crashes.js).
+    this.crashes = new Crashes(this);
     // The pad only exists once the garage does, and the player is built
     // before it -- so an aircraft is put on the roof now rather than left
     // standing in the road where _initPlayer had to leave it.
@@ -2858,6 +2861,7 @@ class Game {
     this.suspects.reset();
     this.known.reset();
     this.blocking.reset();
+    this.crashes.reset();
     this.helicopter.reset();
     this.heliGrounded = false;
     this.props.reset();
@@ -4083,6 +4087,7 @@ class Game {
         // symbol needs to appear ... and that all needs to work in multiplayer".
         this.known.update(dt);
         this.blocking.update(dt);
+        this.crashes.update(dt);
       }
       this.commentary.update(dt);
       // After the heat, so an arrest is seen the frame it happens and the stars are put back to five.

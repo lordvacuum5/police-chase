@@ -257,7 +257,9 @@ export class Suspects {
         : why === 'red' ? 'through a red light'
           : why === 'bolt' ? 'making off at speed' : 'obstructing a police vehicle';
     g.say('suspect', [
-      (x) => `${x.cs}, in pursuit of a civilian vehicle, ${x.what}.`,
+      // Not "a civilian vehicle": "Obviously, that really doesn't make any sense. So that's just what I call them."
+      (x) => `${x.cs}, in pursuit of a vehicle, ${x.what}.`,
+      (x) => `${x.cs}, in pursuit of another vehicle, ${x.what}.`,
       (x) => `${x.cs}, vehicle ${x.what}, attempting to stop it.`,
       (x) => `${x.cs}, I've got one ${x.what}, following.`,
     ], { cs, what }, true, { every: 6 });

@@ -11240,3 +11240,30 @@ page has started can report the old size; the size is now compared every frame a
 
 *"Is there a way to make it that ... the screen doesn't turn off for like 5 minutes?"* src/core/wakelock.js: the screen
 wake lock (Chrome and those built on it, Vivaldi too), asked for on a touch, click or key, let go after 5 minutes of none.
+
+### Crashes with the public: insurance details, a ticket, or failing to stop
+
+*"If I hit a civilian car ... I pull over ... very near them ... exchanged insurance information ... However, if you fail
+to stop ... or even if they hit you ... the little car symbol should appear, and one police officer, not in a pursuit ...
+slightly faster than patrolling ... staying on the road ... if I am [still there] ... level 1 ... if I'm not ... stop next
+to the civilian car ... then ... both go back to patrolling."* *"If you hit a parked car, you basically need to stop and
+wait for the police officer to come ... pull up next to you ... a [bar], a bit like the busting symbol ... for 10 seconds
+... you have to be stopped ... if you ... properly drive off, then they will initiate [a level 1] pursuit. If you just move
+a tiny bit forward, it shouldn't."* game/crashes.js, one at a time, not wanted, your own car:
+- A traffic car in a hard knock with you (either way round) is held where it stopped (`Traffic` `hold`). Stopped within
+  15 m of it for 2.5 s: INSURANCE DETAILS EXCHANGED, and it drives on. Wexbury: hit, stopped, exchanged, it went 44 m.
+- 80 m from it, or 30 s without stopping by it: your car on file at one star (the car symbol, game/known.js), Control
+  puts it out, and the nearest patrol car (or a new one) is driven to it on the roads at up to 27 m/s. You there and in
+  its sight: one star. Not: it waits 12 s with its lights going, then both go. Wexbury: on scene, details, back on patrol.
+- A parked car's alarm with your car against it (nothing nearer; a parked car is shoved, not hit hard, so there may be no
+  knock to go by): a patrol car comes to you and pulls up beside you (closest 12.1 m in the test: no contact); 10 s of you
+  stopped fills BEING TICKETED (blue, where the busted meter is); creeping is fine, 18 m or 7 m/s from where you stopped
+  is driving off: one star. Gone before it came: failing to stop, as for a car. Pulled up, it does not need to see you
+  round a garden wall to write the ticket (it sat 12 m off for 2 minutes waiting to).
+
+*"When I hit a parked car, their wheel seems to sink into the ground slightly."* The bodywork's ground (the heightfield)
+is 0.35 m under the drawn ground on every map; a parked car's box reached only the drawn ground, so shoved off its spot it
+settled 0.35 m low (its middle 0.394 m up instead of 0.746). The box now reaches the heightfield: 0.75 after a shove.
+
+*"On the police radio ... 'We're in pursuit of a civilian car.' ... that really doesn't make any sense."* "In pursuit of a
+vehicle" / "of another vehicle". Voice packs v9, 0 clips missing.

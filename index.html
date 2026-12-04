@@ -510,6 +510,19 @@
   #bustsecs { margin-top: 6px; font-size: 26px; font-weight: 600; color: #fff; }
   #bust.pulse #bustlabel, #bust.pulse #bustsecs { animation: bustpulse .45s infinite; }
   @keyframes bustpulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+  /* ---- being ticketed (game/crashes.js) ---- */
+  #ticket {
+    position: absolute; top: 16%; left: 50%; transform: translateX(-50%);
+    width: 340px; text-align: center; opacity: 0; transition: opacity .18s; pointer-events: none;
+  }
+  #ticket.on { opacity: 1; }
+  #ticketlabel { font-size: 15px; letter-spacing: 6px; color: var(--blue); margin-bottom: 7px; text-shadow: 0 0 16px rgba(78,163,255,.7); }
+  #tickettrack {
+    height: 13px; background: rgba(8,10,14,.8); border: 1px solid rgba(78,163,255,.5);
+    border-radius: 7px; overflow: hidden; box-shadow: 0 0 22px rgba(78,163,255,.28);
+  }
+  #ticketfill { height: 100%; width: 0%; background: linear-gradient(90deg, #7cc4ff, #2f7bff); }
+  #ticketsecs { margin-top: 6px; font-size: 26px; font-weight: 600; color: #fff; }
 
   /* ---- tracking meter: they have lost sight but still know where you are ---- */
   #track {
@@ -839,6 +852,7 @@
   body.touch #floodwrap { margin-top: 5px; width: 48px; }
   body.touch #track { top: 58px; }
   body.touch #bust { top: 24%; width: min(340px, 70vw); }
+  body.touch #ticket { top: 24%; width: min(340px, 70vw); }
   body.touch #otitle { font-size: 40px; }
   body.touch #btitle { font-size: 34px; }
 
@@ -988,6 +1002,13 @@ body.idlecam #hud { opacity: 0; transition: opacity 1.2s; }
     <div id="bustlabel">BUSTED</div>
     <div id="busttrack"><div id="bustfill"></div></div>
     <div id="bustsecs">5.0</div>
+  </div>
+
+  <!-- Being ticketed (game/crashes.js): as the busted meter, in blue. -->
+  <div id="ticket">
+    <div id="ticketlabel">BEING TICKETED</div>
+    <div id="tickettrack"><div id="ticketfill"></div></div>
+    <div id="ticketsecs">10.0</div>
   </div>
 
   <div id="hint">H — controls</div>

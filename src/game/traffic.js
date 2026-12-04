@@ -227,6 +227,8 @@ export class Traffic {
     const map = (g.world && g.world.__map) || {};
     // Gone: far off, or wrecked or stuck -- and in every case out of sight.
     for (const c of this.cars.slice()) {
+      // Held at a crash (game/crashes.js): stays where it is till that is over.
+      if (c.hold) continue;
       const p = c.v.position;
       const far = nearest(p);
       // Up on a raised road it may be further off before it goes: it can have come into being out there.
@@ -272,6 +274,12 @@ export class Traffic {
     // the player can see; only sleeping waits for nobody to be looking.
     const simRange = window.__trafficSim || map.trafficSim || SIM_RANGE;
     for (const c of this.cars) {
+      // Held at a crash (game/crashes.js): stopped, on the handbrake, not in reverse.
+      if (c.hold) {
+        if (!c.v.dormant) { c.v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 }); if (c.v.gear < 0) c.v.gear = 1; }
+        c.inWay = null;
+        continue;
+      }
       // Asked as this car, at its height: on the raised motorway, not the street under it (RoadGraph.levelOn).
       g.graph.queryY = c.v.position.y - 0.9;
       const far = nearest(c.v.position);

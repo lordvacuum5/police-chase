@@ -22,6 +22,7 @@ import { SPECS } from './vehicles.js';
 import { trafficPaint } from './traffic.js';
 import { RAPIER, GROUP, groups } from '../physics/world.js';
 import { PARK_HY } from '../world/drives.js';
+import { HILL_SINK } from '../world/terrain.js';
 import { standing } from './carlod.js';
 import { FADE1 } from './farcars.js';
 
@@ -187,8 +188,13 @@ export class ParkedCars {
       .setLinearDamping(0.6)
       .setAngularDamping(1.2)
       .setSleeping(true));
-    const vol = 1.9 * PARK_HY * 2 * 4.6;
-    world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, PARK_HY, 2.3)
+    // Down to the bodywork's ground, which is HILL_SINK under the drawn ground on every map (world/terrain.js): to the drawn
+    // ground only, a car shoved off its spot settled onto the heightfield 0.35 m low, its wheels in the tarmac -- "when I hit a
+    // parked car, their wheel seems to sink into the ground slightly."
+    const hy = PARK_HY + HILL_SINK / 2;
+    const vol = 1.9 * hy * 2 * 4.6;
+    world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, hy, 2.3)
+      .setTranslation(0, -HILL_SINK / 2, 0)
       .setDensity(PARK_MASS / vol)
       .setFriction(0.9)
       .setRestitution(0.05)
