@@ -841,7 +841,9 @@ export class DailyChallenge {
     // As tough as the same car is with you driving it, not the getaway's seven times: "it should have the same amount
     // of health as if I was driving the Land Rover. And if it gets to 100% damage, it just says you busted them."
     // (_updateChase.)
-    if (SPECS[v.specKey]) v.spec.durability = SPECS[v.specKey].durability || 1;
+    // And then half that: "The daily challenge when you're the police ... it's so hard ... I think the Land Rover needs to have
+    // less health on the daily challenge when it's running away from you." The Badger is 4.0 (the Runner 1.0); 2.0 here.
+    if (SPECS[v.specKey]) v.spec.durability = (SPECS[v.specKey].durability || 1) * RUNNER_TOUGH;
     v.repair();
     v.teleport({ x: q.x, y: 0.95 + this._y(q.x, q.z), z: q.z }, Math.atan2(q.tx, q.tz));
     v.setVelocity({ x: 0, y: 0, z: 0 });
@@ -1376,3 +1378,5 @@ export class DailyChallenge {
  * run 8% (Badger) to 38% (Stiletto) quicker than that, with five stars after you.
  */
 const DAILY_PACE = { runner: 21, supercar: 24, offroad: 18 };
+/** The getaway car's toughness in the police daily, as a share of the same car with you driving it (DailyChallenge._beginChase). */
+const RUNNER_TOUGH = 0.5;

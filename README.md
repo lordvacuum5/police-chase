@@ -11470,3 +11470,9 @@ alone, eyes on 87%, 8.4 within 300 m; grip 2 against 1.6 with all of it believed
 8.4 to 11.3 within 300 m. Why they were slow at all: the chasers between 40 and 400 m back averaged 75 km/h against your 161, and
 were held mostly by stopping short of what is ahead (walls, hedges, trees: "wall", "clear") and the turn to the aim ("arc"), not
 by the engine; they still average about 80 there, the gain is in more of them being near. All four maps and the daily: 0 errors.
+
+#### The police daily's Land Rover: half the health
+
+*"The daily challenge when you're the police ... it's so hard ... I think the Land Rover needs to have less health on the daily
+challenge when it's running away from you."* The getaway Badger was as tough as the same car with you driving it (4.0, the Runner
+1.0); now half that, 2.0 (RUNNER_TOUGH in game/daily.js). Checked in a stop-them daily: the Badger at 2.0, 0 errors.
