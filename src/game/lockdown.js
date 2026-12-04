@@ -13,7 +13,8 @@
 // six stars). What it changes elsewhere, each behind `heat.lockdown`:
 //   Heat         no going down, ever
 //   Dispatcher   as many units as Game.lockUnits, never retired unless wrecked; seeing you LOCK_SIGHT as far; searching for good;
-//                the head-on truck oftener, and it is the armoured one (vehicles.js `armoured`)
+//                the head-on van oftener (an armoured truck of its own was tried, and taken out: "not as good as ... the
+//                original police van")
 //   Officer      searching at full speed
 //   Traffic      none comes, and what there is goes once it is out of everyone's sight
 // And here: the radio and the banner; every bridge over water closed with a block that stays (RoadblockManager.seal); a rolling

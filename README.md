@@ -11401,8 +11401,8 @@ Six stars (the sixth red), the screen's edge pulsing red, LOCKDOWN on the screen
 the search never ends. No traffic comes; what there is goes once 60 m from you and out of sight. Every bridge over water is
 closed with a block that stays (Ashfield: 6; Wexbury: the one not next to you; Haldon has none). Three cars abreast driven at you
 down the road ahead every 30 s (test: from 146 m to on you in 4 s, and stopped the car); a stinger laid ahead every 11 s; the
-head-on truck every 12 s and it is the armoured one (the van 1.7 times as heavy and as strong, dark grey with a yellow stripe,
-durability 40). Units never retired unless wrecked; searching at 48 m/s; seeing you 1.8 times as far.
+head-on van every 12 s (an armoured truck of its own was tried and taken out: *"it's not as good as what the original police
+van. You didn't need to make another one."*). Units never retired unless wrecked; searching at 48 m/s; seeing you 1.8 times as far.
 
 How many: measured on this PC, a frame (one physics step and a draw) on Ashfield: ordinary five stars (15 police, 47 traffic)
 17.0 ms; a lockdown at 51 police, no traffic, 15.8 ms; at 65 police 23.4 ms (43 fps: too many). So a PC gets 56 cars on the
@@ -11420,3 +11420,24 @@ its own size (the traffic is going), and if frames are late in it the ladder tak
 straight to 22 then 14. Test: board cut to 22, then SIX: 40 s later the board 56, 51 police. And out of sight for 12 s, a
 camera has you (radio: "cameras have them on ..."): the force knows where you are and which way you are going, as when they lose
 sight of you; not sooner again than every 15 s.
+
+#### The search spreads out (all levels)
+
+*"I just sat there for like ... 10 minutes, and they just keep searching around the same area ... They need to be really split up
+... especially at this one level, they have such large ... field of view ... So they can really split off quite a lot more and just
+drive around in the countryside in general."* Two causes. A searcher heading for a spot more than 90 m (SEARCH_FROM) from where you
+were lost was ordered straight back to it, so the whole force milled about one spot; and the search stopped widening at 320 m. Now a
+searcher keeps searching out to the search's reach plus 100 m, a unit coming in starts searching at half the reach, and the reach
+grows to 600 m (Dispatcher.searchReach); in the lockdown 120 m + 8 m a second, to 1600 m, with searchers kept 126 m apart (the
+lockdown's sight) instead of 70. tests/searchspread.js, Haldon, lockdown, 42 units, the car hidden and the force kept blind, two
+minutes lost: old search, every unit within 110 m of the spot (median 72 m), in 5 squares of 100 m; new, median 435 m, 90th 750 m,
+in 30 squares (`s.start(6, true)` for the old one).
+
+#### Five stars' cars
+
+*"Even at ... level 5, we should still have the old interceptors ... it seems very unrealistic to have like so many like supercars
+because they're so expensive. Obviously, on ... level 6, maybe it's more plausible."* Five stars was 85 in 100 the new interceptor;
+now 38 in 100 (FIVE_NEW), the rest the cruiser and the SUV; roadblocks at five the same mix. The lockdown keeps the 85.
+
+Parked cars in the lockdown (*"get rid of those if it uses up ... put even more police down"*): measured, Wexbury (274 parked),
+lockdown, 45 police, a frame 28.5 ms with them, 28.3 ms without. They cost nothing worth having back, so they stay.

@@ -1307,7 +1307,9 @@ export class Officer {
     const k = game.dispatcher.knowledge;
     // Near where you vanished at first, then further out as the minutes go by:
     // you have had time to drive somewhere.
-    const reach = clamp(80 + (k.timeSinceSeen || 0) * 4, 90, 320);
+    const d = game.dispatcher;
+    const reach = d.searchReach !== undefined ? d.searchReach : clamp(80 + (k.timeSinceSeen || 0) * 4, 90, 320);
+    const apart = d.searchSpacing || 70;
     const hs = Math.hypot(k.velocity.x, k.velocity.z);
     const hx = hs > 4 ? k.velocity.x / hs : 0, hz = hs > 4 ? k.velocity.z / hs : 0;
     const wantOff = rng() < 0.75;
@@ -1336,10 +1338,13 @@ export class Officer {
         // Somewhere another searcher is not already going.
         for (const u of game.dispatcher.units) {
           const o = u._searchSpot;
-          if (u !== this && o && u.role === ROLE.SEARCH && dist2(o.x, o.z, px, pz) < 70) score -= 80;
+          if (u !== this && o && u.role === ROLE.SEARCH && dist2(o.x, o.z, px, pz) < apart) score -= 80;
+          // Nor where another searcher already is.
+          else if (u !== this && u.role === ROLE.SEARCH && dist2(u.vehicle.position.x, u.vehicle.position.z, px, pz) < apart * 0.7) score -= 40;
         }
         // And not the far side of the search from this car.
-        score -= dist2(px, pz, v.position.x, v.position.z) * 0.25;
+        // Gentler the wider the search, or every car looks only beside itself.
+        score -= dist2(px, pz, v.position.x, v.position.z) * 0.25 * Math.min(1, 320 / reach);
         picks.push({ x: px, z: pz, offRoad, entry: { x: e.x, z: e.z }, edge: e.edge, score });
       }
       picks.sort((a, b) => b.score - a.score);

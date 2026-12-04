@@ -227,6 +227,9 @@ const SPAWN_WARN = 7;
  */
 const FALL_FLOOR = -14;
 
+/** At five stars (not the lockdown), the share of cars that are the new interceptor; the rest the cruiser and the SUV. */
+const FIVE_NEW = 0.38;
+
 /**
  * Which kind of car answers a call, by wanted level.
  *
@@ -237,7 +240,7 @@ const FALL_FLOOR = -14;
  * out at five, rarely and only one at a time -- it is slow, and a pursuit made
  * of vans is a traffic jam.
  */
-function policeKindFor(tier, roll, vehicles) {
+function policeKindFor(tier, roll, vehicles, lockdown = false) {
   // The fleet by stars: "wanted level 1, normal patrol cars ... Wanted level 2, still normal patrol cars. Wanted level 3, the old
   // interceptor comes in ... once level 4, no more patrol cars ... that's when the SUV comes in ... SUVs and ... the old interceptor
   // chasing, and then at wanted level 5 ... the insanely fast new interceptor ... helicopter, police vans, ramming you". The vans ram
@@ -245,7 +248,11 @@ function policeKindFor(tier, roll, vehicles) {
   if (tier >= 5) {
     const vans = vehicles.filter((v) => v.specKey === 'van' && !v.removed).length;
     if (vans < 2 && roll < 0.18) return 'van';
-    return roll < 0.85 ? 'interceptor' : 'suv';
+    // Five stars: the old interceptor (the cruiser) and the SUV, the new one only now and then. "Even at ... level 5, we should
+    // still have the old interceptors ... it seems very unrealistic to have like so many like supercars because they're so
+    // expensive. Obviously, on ... level 6, maybe it's more plausible." It was 85 in 100 the new one.
+    if (lockdown) return roll < 0.85 ? 'interceptor' : 'suv';
+    return roll < FIVE_NEW ? 'interceptor' : roll < 0.68 ? 'cruiser' : 'suv';
   }
   if (tier === 4) return roll < 0.5 ? 'cruiser' : 'suv';
   if (tier === 3) return roll < 0.5 ? 'cruiser' : 'patrol';
@@ -253,8 +260,8 @@ function policeKindFor(tier, roll, vehicles) {
 }
 
 /** The car for a roadblock or an intercept, by stars: as the pursuit's, without the van. */
-function blockKindFor(tier, roll) {
-  if (tier >= 5) return 'interceptor';
+function blockKindFor(tier, roll, lockdown = false) {
+  if (tier >= 5) return lockdown || roll < FIVE_NEW ? 'interceptor' : roll < 0.65 ? 'cruiser' : 'suv';
   if (tier === 4) return roll < 0.5 ? 'cruiser' : 'suv';
   if (tier === 3) return 'cruiser';
   return 'patrol';
@@ -1817,7 +1824,7 @@ class Game {
     }
     if (!place) return null;
 
-    const kind = policeKindFor(tier, this.rng(), this.vehicles);
+    const kind = policeKindFor(tier, this.rng(), this.vehicles, !!(this.heat && this.heat.lockdown));
 
     const skill = kind === 'unmarked' ? SKILL.pursuit
       : kind === 'interceptor' || kind === 'suv' || kind === 'cruiser' ? (this.rng() < 0.35 ? SKILL.pursuit : SKILL.advanced)
@@ -1903,7 +1910,7 @@ class Game {
     // SUVs make a good wall: the widest, heaviest thing the fleet has short of
     // the van. No patrol cars on a block at four stars and up, same as the
     // pursuit.
-    const kind = tier >= 5 ? (r < 0.45 ? 'interceptor' : 'suv') : tier >= 4 ? (r < 0.45 ? 'cruiser' : 'suv')
+    const kind = tier >= 5 ? (this.heat && this.heat.lockdown ? (r < 0.45 ? 'interceptor' : 'suv') : r < 0.25 ? 'interceptor' : r < 0.6 ? 'cruiser' : 'suv') : tier >= 4 ? (r < 0.45 ? 'cruiser' : 'suv')
       : tier >= 3 && r < 0.4 ? 'cruiser' : 'patrol';
     const v = this.createVehicle(kind, kind, position, heading, { police: true, spawn: true });
     if (!v) return null;
@@ -1968,7 +1975,7 @@ class Game {
         if (this.sim.surfaceAt(pos.x, pos.z) !== 1) { why.offRoad = (why.offRoad || 0) + 1; continue; }
         if (this.seenByAnyone(pos)) { why.seen = (why.seen || 0) + 1; continue; }
         if (this.vehicles.some((v) => dist2(v.position.x, v.position.z, pos.x, pos.z) < 8)) continue;
-        const kind = blockKindFor(tier, this.rng());
+        const kind = blockKindFor(tier, this.rng(), !!(this.heat && this.heat.lockdown));
         const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
         if (!v) continue;
         v.lampPhase = this.rng();
@@ -1994,7 +2001,7 @@ class Game {
     if (!(typeof window !== 'undefined' && window.__oldBlockSite)) {
       const site = this._siteUpRoad(target, dx, dz);
       if (site) {
-        const kind = blockKindFor(tier, this.rng());
+        const kind = blockKindFor(tier, this.rng(), !!(this.heat && this.heat.lockdown));
         const v = this.createVehicle(kind, kind, site.pos, site.heading, { police: true, spawn: true });
         if (v) {
           v.lampPhase = this.rng();
@@ -2080,7 +2087,7 @@ class Game {
       }
       if (occupied) continue;
 
-      const kind = blockKindFor(tier, this.rng());
+      const kind = blockKindFor(tier, this.rng(), !!(this.heat && this.heat.lockdown));
       const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
       if (!v) continue;
       v.lampPhase = this.rng();
@@ -2242,7 +2249,7 @@ class Game {
         if (v !== lv && dist2(v.position.x, v.position.z, pos.x, pos.z) < 4.5) { occupied = true; break; }
       }
       if (occupied) continue;
-      const kind = blockKindFor(tier, this.rng());
+      const kind = blockKindFor(tier, this.rng(), !!(this.heat && this.heat.lockdown));
       const v = this.createVehicle(kind, kind, pos, heading, { police: true, spawn: true });
       if (!v) continue;
       v.lampPhase = this.rng();

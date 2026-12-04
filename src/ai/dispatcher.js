@@ -32,6 +32,11 @@ export const SEARCH_SECONDS = 60;
 const SEARCH_BY_TIER = [30, 30, 50, 60, 80, 120];
 /** Level six: how much further they see you (the red ring), and the head-on truck's cooldown, s. */
 const LOCK_SIGHT = 1.8;
+/** The search's reach (Dispatcher.searchReach): its furthest, m; and in the lockdown, how fast it grows, m/s, and its furthest. */
+const SEARCH_REACH_MAX = 600;
+const LOCK_REACH_GROW = 8;
+const LOCK_REACH_MAX = 1600;
+const OLD_SEARCH = () => typeof window !== 'undefined' && !!window.__oldSearch;
 const LOCK_RHINO_EVERY = 12;
 
 /**
@@ -185,6 +190,23 @@ export class Dispatcher {
     const h = this.game.heat;
     return SEARCH_BY_TIER[Math.max(0, Math.min(SEARCH_BY_TIER.length - 1, h ? h.tier : 0))];
   }
+
+  /**
+   * How far from where they lost you the search reaches by now, m: near at first, wider as you have had time to drive off. "They
+   * just keep searching around the same area ... They need to be really split up ... especially at this one level, they have such
+   * large ... field of view ... So they can really split off quite a lot more and just drive around in the countryside in general."
+   * It stopped at 320 m; now SEARCH_REACH_MAX, and in the lockdown faster and as far as LOCK_REACH_MAX.
+   */
+  get searchReach() {
+    const t = this.knowledge.timeSinceSeen || 0;
+    // The rig's way to the old search (tests/searchspread.js): 320 m at most, searchers turned back past SEARCH_FROM.
+    if (OLD_SEARCH()) return Math.min(320, Math.max(90, 80 + t * 4));
+    if (this.lockdown) return Math.min(LOCK_REACH_MAX, 120 + t * LOCK_REACH_GROW);
+    return Math.min(SEARCH_REACH_MAX, Math.max(90, 80 + t * 4));
+  }
+
+  /** Searchers this far apart at least, m: about what each of them can see. */
+  get searchSpacing() { return this.lockdown && !OLD_SEARCH() ? 70 * LOCK_SIGHT : 70; }
 
   /** Level six (game/lockdown.js). */
   get lockdown() { return !!(this.game.heat && this.game.heat.lockdown); }
@@ -898,7 +920,14 @@ export class Dispatcher {
         // wherever they happen to be standing.
         const from = typeof window !== 'undefined' && window.__searchFrom !== undefined
           ? window.__searchFrom : SEARCH_FROM;
-        const far = u.distanceTo(k.position) > from;
+        // And once searching, out as far as the search reaches by now: a searcher on its way to a spot further out than SEARCH_FROM
+        // was turned round and sent back to the middle, so the whole force milled about one spot -- and where that spot was in a
+        // field none of them could drive within SEARCH_FROM of, nobody searched at all: Haldon, lockdown, two minutes lost, all 42
+        // still driving at it, half of them within 120 m of it (tests/searchspread.js). A unit coming in starts looking once it is
+        // within half the reach.
+        const reach = this.searchReach;
+        const d = u.distanceTo(k.position);
+        const far = OLD_SEARCH() ? d > from : u.role === ROLE.SEARCH ? d > Math.max(from, reach + 100) : d > Math.max(from, reach * 0.5);
         if (far) {
           if (u.role !== ROLE.RESPOND) u.setRole(ROLE.RESPOND, { point: k.position.clone() });
           // Keep the point fresh while the fix is still being updated. _goTo
@@ -1207,8 +1236,9 @@ export class Dispatcher {
         && (this.straightFor > 3.2 || !!this.game.daily) && Math.abs(target.forwardSpeed) > 22) {
       // In the daily challenge, "a fair amount of head-on vehicles", and on a road it is known to be on.
       this.rhinoCooldown = this.game.daily ? DAILY_RHINO_EVERY : this.lockdown ? LOCK_RHINO_EVERY : this.person && this.tier >= 5 ? 18 : 30;
-      // Level six's is the armoured truck (game/lockdown.js).
-      const u = this.game.spawnRhino(target, this.tier, this.lockdown ? 'armoured' : 'van');
+      // The van, level six too: an armoured truck of its own was tried and taken out -- "remove that new van you put in ... it's
+      // not as good as what the original police van. You didn't need to make another one."
+      const u = this.game.spawnRhino(target, this.tier);
       // Nowhere to put it on this stretch: look again shortly rather than
       // waiting out the whole cooldown.
       if (!u) this.rhinoCooldown = 4;
@@ -1221,12 +1251,7 @@ export class Dispatcher {
         assigned.add(u);
         // `roadName` already reads "on Cold Harbour", so nothing here may end
         // with a preposition of its own.
-        if (this.lockdown) {
-          this.game.say('rhino-armoured', [
-            (v) => `${v.cs}, armoured truck coming at them ${v.road}. All units clear.`,
-            (v) => `All units, armoured unit head-on ${v.road}. Stand clear.`,
-          ], { cs: u.callsign, road: this.game.roadName(u.position) }, true, { every: 15 });
-        } else this.game.say('rhino', [
+        this.game.say('rhino', [
           (v) => `${v.cs}, van's coming at them ${v.road}. Brace.`,
           (v) => `All units, van the wrong way ${v.road}. Stand clear.`,
           (v) => `${v.cs}, coming the other way ${v.road}. Stand clear.`,
