@@ -2676,7 +2676,16 @@ class Game {
     for (let n = 0; n < WORDS.length; n++) {
       if (i.typed(WORDS[n])) want = n + 1;
     }
+    // Six only as a word: "Add a way to skip to level 6 for testing ... make it so I have to type in 6, but on the actual
+    // keyboard instead of just the number key." Straight to the lockdown, with the helicopter, as five does.
+    if (i.typed('six')) want = 6;
     if (want === null) return;
+    if (want === 6) {
+      if (this.heat.lockdown) return;
+      if (session.active) { this.hud.toast('NO LOCKDOWN IN MULTIPLAYER'); return; }
+      this._setWanted(6, true);
+      return;
+    }
     // Up, never down: no 0, and no level below the one you are at. "My friend turned it down ... to 0,
     // because he was about to die ... we just started spamming the buttons ... I don't want to be able to
     // change the wanted level down in any way. So I can go up 1, 2, 3, but I can't go back to 2."
@@ -2844,6 +2853,7 @@ class Game {
    * scoring. Shared by the shortcut and by a police player's request.
    */
   _setWanted(want, air = false) {
+    const six = want >= 6;
     want = clamp(want, 0, 5);
     // Setting your own wanted level is worth about sixty points a second at
     // five stars, so the run stops scoring the moment it is used -- including
@@ -2869,6 +2879,12 @@ class Game {
     if (this.heat.value <= 0) this.heat.bump(1, 'a request from the control room');
     this.heat.value = want;
     this.heat.peak = Math.max(this.heat.peak, want);
+    if (six) {
+      // Straight into the lockdown (Lockdown.start), where it may happen: not in the daily, a runner or open world.
+      if (!this.lockdown._allowed()) { this.hud.toast('NO LOCKDOWN HERE · ★★★★★ · NO SCORE'); return; }
+      this.lockdown.start();
+      return;
+    }
     this.hud.toast(`WANTED: ${'★'.repeat(want)} · NO SCORE${air ? '' : ' · NO AIR'}`);
   }
 

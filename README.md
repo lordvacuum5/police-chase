@@ -11408,3 +11408,7 @@ How many: measured on this PC, a frame (one physics step and a draw) on Ashfield
 17.0 ms; a lockdown at 51 police, no traffic, 15.8 ms; at 65 police 23.4 ms (43 fps: too many). So a PC gets 56 cars on the
 board (about 51 police), a phone 34 (about 30, no traffic: about an ordinary five stars' load). The frame-rate ladder still
 takes the board down on a machine that cannot hold it.
+
+To test it: **type SIX** (*"make it so I have to type in 6, but on the actual keyboard instead of just the number key"*). Straight
+into the lockdown with the helicopter, the run stops scoring, as the other typed levels do; not in the daily, multiplayer or the
+other modes. Measured on Ashfield, 10 s after: six stars, 51 police, 6 bridges sealed, no traffic, 0 errors.
