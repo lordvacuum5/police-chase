@@ -1037,6 +1037,9 @@ function buildFarms(ctx, farms) {
   }
   const yards = new THREE.Mesh(y.build(), vertexColorMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
   liftMesh(yards, ctx.at);
+  // The grain the roads have, over their concrete grey: they were the one flat colour left on the map ("you can see it's
+  // untextured, that entire thing").
+  groundDetail(yards, 'tarmac');
   yards.receiveShadow = true;
   yards.name = 'yards';
   return [chunkMesh(mesh), yards];

@@ -11341,3 +11341,10 @@ scene asked flat, height ignored: beside or under the raised ring road that can 
 there is round the edge of the map. Now the junction at the scene's height, the path planned from the car's own (as
 RoadGraph does for decks). And a car on its way that has got no nearer by 10 m in 20 s is swapped for a fresh one from
 nearby (tested by pinning one: swapped at 20 s, the new one closing). In a normal run a car 341 m off arrived in 20 s.
+
+*"I went like right next to one ... they know my car at the top, but they're not like engaged in pursuit."* A car on a
+crash job is off the force's board, and the known-car look (game/known.js) only asks cars on it. Now a crash car that sees
+your car on file within 25 m for 2.5 s knows it: the jobs are left and the chase starts at the level on file (not the one
+writing your ticket). Haldon: one on its way, you put 14 m ahead of it: one star.
+*"On the same picture, you can see it's untextured, that entire thing."* Haldon's farmyards were the one flat colour left:
+now the roads' tarmac grain over their concrete grey.

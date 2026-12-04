@@ -61,6 +61,9 @@ const BLIP_EVERY = 1.6, BLIP_FOR = 0.7;
 /** A car on its way that has got no nearer by STUCK_GAIN m in STUCK_FOR s is swapped for a fresh one. */
 const STUCK_GAIN = 10;
 const STUCK_FOR = 20;
+/** A car on a crash job that sees your car on file within this gap, m, for this long, s, knows it. */
+const LOOK_NEAR = 25;
+const LOOK_FOR = 2.5;
 
 export class Crashes {
   constructor(game) {
@@ -112,6 +115,7 @@ export class Crashes {
       if (s.kind === 'car') this._car(dt, s, p);
       else this._parked(dt, s, p);
       this._watch(s);
+      if (this._knows(dt, s, p)) return;
       if (this.scenes.includes(s) && (s.phase === 'ticket' || (s.kind === 'car' && s.phase === 'stopped' && s.bar))) {
         ticketing = true;
         if (s.kind === 'car') this._bar(s.together / EXCHANGE_FOR, Math.max(0, EXCHANGE_FOR - s.together), 'EXCHANGING DETAILS');
@@ -312,6 +316,24 @@ export class Crashes {
   }
 
   // --------------------------------------------------------------- shared
+
+  /**
+   * A car on a crash job knows your car when it sees it, as one on patrol does (game/known.js): "I went like right next to one ...
+   * they know my car at the top, but they're not like engaged in pursuit." Off the force's board, nothing was asking it. Your car on
+   * file and recognisable, within LOOK_NEAR of it and in its sight for LOOK_FOR s in all: known, and the jobs are left for the chase.
+   * Not the one writing your ticket: that is its own business.
+   */
+  _knows(dt, s, p) {
+    const g = this.game, k = g.known, u = s.unit;
+    if (!u || !this.scenes.includes(s) || s.phase === 'toyou' || s.phase === 'ticket' || !k || !k.file || !k.recognisable) return false;
+    const v = u.vehicle;
+    const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+    if (gap < LOOK_NEAR && g.dispatcher._visibleTo(u, p)) s.look = (s.look || 0) + dt;
+    if ((s.look || 0) < LOOK_FOR) return false;
+    this.reset();
+    k._recognised(u);
+    return true;
+  }
 
   /**
    * On its way and getting no nearer -- the wrong side of the ring road, stuck behind something -- for STUCK_FOR s: swapped for a
