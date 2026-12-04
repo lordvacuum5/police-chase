@@ -97,8 +97,8 @@ export class KnownCar {
     }
     // On file, or the level on file raised, as the chase climbs.
     if (h.tier >= KNOWN_FROM) {
-      if (!this.recognisable || !this.file) this.file = { kind: p.specKey, paint: p.paint || 0, tier: h.tier };
-      else this.file.tier = Math.max(this.file.tier, h.tier);
+      if (!this.recognisable || !this.file) this.file = { kind: p.specKey, paint: p.paint || 0, tier: h.tier, reason: 'chase' };
+      else { this.file.tier = Math.max(this.file.tier, h.tier); this.file.reason = 'chase'; }
     }
     this.again = Math.max(0, this.again - dt);
     if (!this.recognisable) { if (this.stop) this._release(); return; }
@@ -144,7 +144,16 @@ export class KnownCar {
     if (i >= 0) d.units.splice(i, 1);
     u.setRole(ROLE.PURSUE);
     this.stop = { unit: u, look: 0, t: 0, blipIn: 0, unseen: 0 };
-    g.say('knownStop', [
+    // Saying what the car is on file for (game/crashes.js): "otherwise they might say it's this earlier subject from before. Doesn't
+    // quite make sense."
+    const why = this.file && this.file.reason;
+    g.say(`knownStop-${why || 'chase'}`, why === 'hitrun' ? [
+      (x) => `Control, ${x.cs}. Vehicle matching the hit and run. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Think I've got the hit and run car. Pulling it over.`,
+    ] : why === 'parked' ? [
+      (x) => `Control, ${x.cs}. Vehicle matching the one that hit a parked car. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Think that's the car from the parked car damage. Checking it out.`,
+    ] : [
       (x) => `Control, ${x.cs}. Vehicle that matches one from earlier. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the car from before. Pulling it over.`,
       (x) => `Control, ${x.cs}. Same make and colour as earlier's suspect. Checking it out.`,
@@ -217,10 +226,17 @@ export class KnownCar {
     const g = this.game, h = g.heat, tier = this.file.tier;
     if (this.stop) this._release();
     this.look = 0;
-    if (h.value <= 0) h.bump(1, 'matching an earlier suspect');
+    const why = this.file.reason;
+    if (h.value <= 0) h.bump(1, why === 'hitrun' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : 'matching an earlier suspect');
     if (h.value < tier) h.value = tier;
     h.peak = Math.max(h.peak, h.value);
-    g.say('knownSeen', [
+    g.say(`knownSeen-${why || 'chase'}`, why === 'hitrun' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the hit and run vehicle. All units.`,
+      (x) => `Control, ${x.cs}. Positive match on the hit and run car. Requesting backup.`,
+    ] : why === 'parked' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the car that damaged the parked vehicle.`,
+      (x) => `Control, ${x.cs}. Positive match on the car from the parked car damage.`,
+    ] : [
       (x) => `Control, ${x.cs}. Confirmed, it's the vehicle from earlier. All units.`,
       (x) => `Control, ${x.cs}. That's our suspect from before. Same car.`,
       (x) => `Control, ${x.cs}. Positive match on the earlier vehicle. Requesting backup.`,

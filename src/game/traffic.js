@@ -227,8 +227,8 @@ export class Traffic {
     const map = (g.world && g.world.__map) || {};
     // Gone: far off, or wrecked or stuck -- and in every case out of sight.
     for (const c of this.cars.slice()) {
-      // Held at a crash (game/crashes.js): stays where it is till that is over.
-      if (c.hold) continue;
+      // In a crash with you (game/crashes.js): stays till that is over.
+      if (c.crash) continue;
       const p = c.v.position;
       const far = nearest(p);
       // Up on a raised road it may be further off before it goes: it can have come into being out there.
@@ -274,12 +274,11 @@ export class Traffic {
     // the player can see; only sleeping waits for nobody to be looking.
     const simRange = window.__trafficSim || map.trafficSim || SIM_RANGE;
     for (const c of this.cars) {
-      // Held at a crash (game/crashes.js): stopped, on the handbrake, not in reverse.
-      if (c.hold) {
-        // Braking to a stop first (on the handbrake alone it rolled on at 2-4 m/s), then the handbrake; never into reverse.
+      // In a crash with you (game/crashes.js): onto the verge as for blue lights, hazards on, and stopped there; never into reverse.
+      if (c.crash) {
         if (!c.v.dormant) {
-          const moving = c.v.forwardSpeed > 0.5;
-          c.v.setControls({ throttle: 0, brake: moving ? 1 : 0, steer: 0, handbrake: moving ? 0 : 1 });
+          c.v.hazards = true;
+          this._pullOver(c, dt);
           if (c.v.gear < 0) c.v.gear = 1;
           c.v.reverseHold = 0;
         }

@@ -358,7 +358,8 @@ const SIREN_SAMPLES = {
   wail: { from: 9.3, to: 14.02, fade: 0.12 },
   yelp: { from: 5.2, to: 7.216, fade: 0.03 },
 };
-const SIREN_RATE = { patrol: 1, interceptor: 1.06, suv: 0.94, van: 0.87 };
+// The Cruiser too: not listed, it had the old synthesised one -- "if it does change the siren, it kind of sounds awful."
+const SIREN_RATE = { patrol: 1, cruiser: 1.03, interceptor: 1.06, suv: 0.94, van: 0.87 };
 /** How loud each is made, as a loop's average level, before distance. */
 const SIREN_LEVEL = 0.55;
 
@@ -1740,6 +1741,8 @@ export class GameAudio {
       // Those after a civilian as well, who are off this list and on a call whatever
       // anybody's wanted level: they were silent.
       const busy = dispatcher.game && dispatcher.game.suspects ? dispatcher.game.suspects.units() : [];
+      // And those on a job of their own (Game.sideUnits): a car going to a crash with its siren on was silent.
+      if (dispatcher.game && dispatcher.game.sideUnits) busy.push(...dispatcher.game.sideUnits());
       for (const u of busy.length ? dispatcher.units.concat(busy) : dispatcher.units) {
         const blipping = u.vehicle.blipFor > 0;
         const called = u.vehicle.onCall && !u.vehicle.unmarked;

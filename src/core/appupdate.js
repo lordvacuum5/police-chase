@@ -9,7 +9,7 @@
 // the bar shows for BAR_FOR seconds. Not on this machine's own server (development), unless ?sw=1.
 
 const BAR_FOR = 10;
-const CHECK_EVERY = 10 * 60 * 1000;
+const CHECK_EVERY = 5 * 60 * 1000;
 
 export function startAppUpdates() {
   installButton();
@@ -21,7 +21,9 @@ export function startAppUpdates() {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', (e) => {
     const m = e.data || {};
-    if (m.type === 'update-ready') showBar();
+    // On the menu, nothing to lose: straight onto it. "If I reopen the app and the server's already going, it should really just
+    // update it automatically when I open it." In a run, the bar.
+    if (m.type === 'update-ready') { if (onMenu()) apply(); else showBar(); }
     if (m.type === 'applied') location.reload();
   });
   let last = 0;
@@ -31,6 +33,8 @@ export function startAppUpdates() {
   };
   check();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > CHECK_EVERY) check(); });
+  // And now and then while it is open: the app left running for an hour still hears of a new version.
+  setInterval(() => { if (!document.hidden && Date.now() - last > CHECK_EVERY) check(); }, 60 * 1000);
 }
 
 function apply() {

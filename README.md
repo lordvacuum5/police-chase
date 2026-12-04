@@ -11288,3 +11288,31 @@ the car stopped, details exchanged within 15 m.
 civilian cars and police cars ... less likely to hit each other?"* tests/civchases.js, Ashfield: parked 7 min, 3 chases
 (2 red lights, 1 bump); driving round 7 min, 2 (red lights); in a 3-star chase 6 min, none. Not constant here. A bump with
 a patrol car now starts one only if the traffic car drove into it (closing on it faster), not the patrol car into it.
+
+### Crashes, second go: sirens to the scene, hazards on the verge, a hit and run, the ticket only for a parked car
+
+*"I want the police car, like the nearest police car, to then kind of put on its sirens. You can see on the map,
+flashing. And then it goes over, has a look, and ... give you a ticket if you're still there. If you're not, then when
+they get there and they see you're not there, only when that happens, then the little car symbol will appear."* And for a
+moving car: *"they pull over [hazards] ... if I ... don't exchange insurance information, then ... that little car symbol
+should appear ... reports of a vehicle doing hit and run ... send a police car over to ... have a chat with the civilian
+car, and then they both pull off after 10 seconds."* game/crashes.js, rewritten: a scene per crash, as many as happen
+(4 at once at most). The car sent is off the force's board with `onCall` on (lights and siren, flashing on the map); cars
+on jobs of their own (crashes, the known-car check, blocking) are now drawn and heard (`Game.sideUnits`), where they had
+vanished and gone silent. A traffic car hit pulls onto the verge with its hazards on (Traffic `crash`, its pull-over for
+blue lights). Ashfield: side-swiped, it pulled 0.6 m past the kerb, hazards on; driven off, the car symbol at once (reason
+'hitrun'), "reports of a hit and run on Weir Street", a car 270 m off came with its siren on, sat by it 10 s, both went.
+A parked car hit: a car 390 m off came to it, siren on; you there, it pulled up 12 m off you and the ticket ran (no star,
+no file); you gone, the car symbol only when it got there and found you gone (reason 'parked'). The ticket is driving off
+only past 25 m from where you stopped and faster than 9 m/s ("I moved for 3 miles an hour and instantly ... a pursuit"):
+being near the scene when it arrives is now a ticket, not a chase. Recognised later (game/known.js), the radio says
+what for -- "Vehicle matching the hit and run", "the car that damaged the parked vehicle" -- not "the suspect from
+before". Voice packs v10.
+
+*"If I reopen the app and the server's already going, it should really just update it automatically."* A new version
+ready while the menu is up is applied at once; in a run, the bar. Checked every 5 minutes while open, not only on opening.
+
+*"The old interceptor ... I think that's a different siren ... it kind of sounds awful."* The Cruiser was not in
+SIREN_RATE, so it had the old synthesised siren; now the recording at 1.03.
+
+tests/allmaps.js now puts back today's tries before loading the daily: the fourth check of a day met NO TRIES LEFT.

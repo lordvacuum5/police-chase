@@ -1071,8 +1071,8 @@ export class Hud {
     const known = this.game.known, checking = known && known.stop && known.stop.unit;
     if (checking && !dispatcher.units.includes(checking)) onSuspect.add(checking);
     // And the one sent to a car holding the traffic up (game/blocking.js): on the map, plain, like a patrol.
-    const sent = this.game.blocking && this.game.blocking.unit;
-    const extra = sent && !dispatcher.units.includes(sent) ? [sent] : [];
+    // And every other car on a job of its own (Game.sideUnits): at a crash, lights and siren on its way.
+    const extra = (this.game.sideUnits ? this.game.sideUnits() : []).filter((u) => !dispatcher.units.includes(u) && !onSuspect.has(u));
     for (const u of [...dispatcher.units, ...onSuspect, ...extra]) {
       // A wrecked unit is out of the pursuit; leaving it on the map just
       // makes you plan around a car that is never coming.

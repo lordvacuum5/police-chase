@@ -1,22 +1,23 @@
 // Crashes with the public, when nobody is after you.
 //
-// "If I hit a civilian car and ... I pull over with a civilian car near them, very near them, and then a little thing will pop up saying
-// exchanged insurance information, and then the civilian car will continue on, and you can too. However, if you fail to stop ... or even
-// if they hit you, then ... the little car symbol should appear, and one police officer, not in a pursuit ... going slightly faster than
-// patrolling ... staying on the road ... and see if I'm still there, and if I am, then ... level 1. But if I'm not, then they kind of stop
-// next to the civilian car, who should be still stopped, and then eventually ... both go back to patrolling. But obviously then I have
-// that ... criminal ... profile unless I respray my car."
-// "If you hit a parked car, you basically need to stop and wait for the police officer to come, and then they'll pull up next to you,
-// and then a [bar], a bit like the busting symbol, will appear, but for 10 seconds ... you have to be stopped ... if you drive off midway
-// through, you properly drive off, then they will initiate [a level 1] pursuit. If you just move a tiny bit forward, it shouldn't."
+// A moving car: "if I hit a civilian car that's moving, they pull over [hazards on] ... if I pull over ... very near them ... exchanged
+// insurance information, and then the civilian car will continue on, and you can too ... if I don't exchange insurance information, then
+// ... that little car symbol should appear ... we have reports of a vehicle doing hit and run, and ... send a police car over to just sit
+// and ... have a chat with the civilian car, and then they both pull off after 10 seconds or something. Once the police car gets there."
+// A parked one: "the nearest police car, to then kind of put on its sirens. You can see on the map, flashing. And then it goes over, has a
+// look, and ... give you a ticket if you're still there. If you're not, then when they get there and they see you're not there, only when
+// that happens, then the little car symbol will appear, and [a police car that later] sees you and then actually confirms it's you ...
+// level 1." Being ticketed: 10 s stopped; "if you ... properly drive off, then they will initiate [a level 1] pursuit. If you just move a
+// tiny bit forward, it shouldn't."
 //
-// One at a time, single player, not wanted, your own car (not the daily, not as the police). A traffic car hit (either way round) is held
-// where it stopped (Traffic: `hold`). Stopped within EXCHANGE_NEAR of it for EXCHANGE_FOR: details exchanged, both go. Further than
-// LEFT_AT from it, or LEFT_AFTER without stopping: failed to stop -- your car on file at one star (game/known.js), Control puts it out, and
-// a patrol car is driven to the car you hit, on the roads, a little over patrol pace. You there and in its sight: one star. Not: it waits
-// by the car VISIT_WAIT with its lights going, then both go. A parked car's alarm (game/parked.js) with you beside it: a patrol car is
-// sent to you; pulled up, TICKET_FOR of you stopped fills the bar; driven off from it (TICKET_DRIVE m), one star. Gone before it comes:
-// failed to stop, as for a car.
+// Each crash is a scene of its own, as many as happen ("this should be able to happen infinite times"), while you are not wanted, in your
+// own car, single player, not the daily. A traffic car in one (a knock, a scrape, or one bounced clear) pulls onto the verge with its
+// hazards on (Traffic: `crash`). Stopped within EXCHANGE_NEAR of it for EXCHANGE_FOR: details exchanged, it drives on. Further than LEFT_AT,
+// or LEFT_AFTER without stopping by it: a hit and run -- your car on file (game/known.js, reason 'hitrun'), Control puts it out, a patrol
+// car goes to it, lights and siren on, and sits by it CHAT_FOR; then both go. A parked car's alarm with your car against it: a patrol car
+// goes to it, lights and siren on. You within TICKET_NEAR of it or of the scene when it is there: it pulls up beside you and TICKET_FOR of
+// you stopped is a ticket; TICKET_DRIVE m from where you stopped, faster than TICKET_FAST, is driving off: one star. Gone: on file (reason
+// 'parked'), and it waits by the car CHAT_FOR.
 
 import { ROLE } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
@@ -33,39 +34,45 @@ const SCRAPE_FOR = 0.4;
 /** Details: stopped within this of the car you hit, m, for this long, s. */
 const EXCHANGE_NEAR = 15;
 const EXCHANGE_FOR = 2.5;
-/** Failing to stop: this far from it, m, or this long without stopping by it, s. */
+/** A hit and run: this far from it, m, or this long without stopping by it, s. */
 const LEFT_AT = 80;
 const LEFT_AFTER = 30;
-/** The unit: pulled up this far from what it came to, m (gap between cars); at most this pace on the way, m/s. */
+/** The unit: pulled up this far from what it came to, m (gap between cars); at most this pace on the way, m/s; sat by the car this long, s. */
 const PULL_UP = 7;
-const PACE = 27;
-/** Gone when it got there: it waits this long, s, by the car you hit, lights going; then both go. */
-const VISIT_WAIT = 12;
-/** The ticket: this long stopped, s; driven this far from where you stopped, m, or this fast, m/s, is driving off. */
+const PACE = 30;
+const CHAT_FOR = 10;
+/** The ticket: you within this of the scene or the unit when it gets there, m; this long stopped, s; driven this far, m, faster than this, m/s. */
+const TICKET_NEAR = 60;
 const TICKET_FOR = 10;
-const TICKET_DRIVE = 18;
-const TICKET_FAST = 7;
-/** Somebody this near is sent, m; further, a new car from out of sight. Anything not done in this long, s, is let go. */
-const PICK_NEAR = 400;
-const GIVE_UP = 150;
+const TICKET_DRIVE = 25;
+const TICKET_FAST = 9;
+/** Somebody this near is sent, m; further, a new car from out of sight. Anything not done in this long, s, is let go. At most this many at once. */
+const PICK_NEAR = 500;
+const GIVE_UP = 180;
+const MAX_SCENES = 4;
 const BLIP_EVERY = 1.6, BLIP_FOR = 0.7;
 
 export class Crashes {
   constructor(game) {
     this.game = game;
-    this.scene = null;
+    this.scenes = [];
     this._seenHit = 0;
+    this._touching = new Set();
     this.el = document.getElementById('ticket');
     this.fill = document.getElementById('ticketfill');
     this.secs = document.getElementById('ticketsecs');
     this._hooked = false;
   }
 
-  reset() {
-    this._end();
+  /** The units out at crashes: on the map and heard (Game.sideUnits). */
+  units() {
+    return this.scenes.map((s) => s.unit).filter((u) => u && u.vehicle && !u.vehicle.removed);
   }
 
-  /** A parked car's alarm: whose doing it was is asked here (game/parked.js calls in). */
+  reset() {
+    for (const s of this.scenes.slice()) this._end(s);
+  }
+
   _hookParked() {
     const pc = this.game.parkedCars;
     if (this._hooked || !pc || !pc._alarm) return;
@@ -76,67 +83,63 @@ export class Crashes {
 
   _allowed() {
     const g = this.game, p = g.player;
-    return p && !g.outcome && !g.daily && !g.runner && !g.openWorld && !p.isPolice && !p.isAircraft && g.dispatcher
-      && g.heat.value <= 0 && !(g.known && g.known.stop) && !(g.blocking && g.blocking.unit);
+    return p && !g.outcome && !g.daily && !g.runner && !g.openWorld && !p.isPolice && !p.isAircraft && g.dispatcher && g.heat.value <= 0;
   }
 
   update(dt) {
     this._hookParked();
     const g = this.game, p = g.player;
-    if (!this._allowed()) { if (this.scene) this._end(); return; }
-    if (!this.scene) { this._carHit(dt); return; }
-    const s = this.scene;
-    s.t += dt;
-    if (s.t > GIVE_UP) { this._end(); return; }
-    if (s.unit && (!s.unit.vehicle || s.unit.vehicle.removed || s.unit.vehicle.disabled)) { this._end(); return; }
-    if (s.unit) {
-      const v = s.unit.vehicle;
-      if (v.blipFor > 0) v.blipFor = Math.max(0, v.blipFor - dt);
+    if (!this._allowed()) { if (this.scenes.length) this.reset(); return; }
+    if (this.scenes.length < MAX_SCENES) this._carHit(dt);
+    let ticketing = false;
+    for (const s of this.scenes.slice()) {
+      if (!this.scenes.includes(s)) continue;   // a pursuit ended them all
+      s.t += dt;
+      if (s.t > GIVE_UP) { this._end(s); continue; }
+      const u = s.unit;
+      if (u && (!u.vehicle || u.vehicle.removed || u.vehicle.disabled)) { this._end(s); continue; }
+      if (u && u.vehicle.blipFor > 0) u.vehicle.blipFor = Math.max(0, u.vehicle.blipFor - dt);
+      if (s.kind === 'car') this._car(dt, s, p);
+      else this._parked(dt, s, p);
+      if (s.phase === 'ticket' && this.scenes.includes(s)) ticketing = true;
     }
-    if (s.kind === 'car') this._car(dt, s, p);
-    else if (s.kind === 'parked') this._parked(dt, s, p);
-    else this._visit(dt, s, p);
+    if (!ticketing && this.el) this.el.classList.remove('on');
   }
 
   // ---------------------------------------------------------------- a car
 
-  /** A new hard knock with a traffic car in it: either way round. */
+  /** You and a traffic car, just now: a knock, one bounced clear, or a scrape. */
   _carHit(dt) {
     const g = this.game, p = g.player, h = p.lastHit;
+    const taken = (v) => this.scenes.some((s) => s.v === v);
     // A scrape: touching, softly, never one knock hard enough to count (Ashfield, alongside one: a second of contact, at most
     // 2 m/s change in a frame). Touching at SCRAPE_SPEED apart, or for SCRAPE_FOR, is a crash too.
     let scraped = null;
-    const was = this._touching || new Set(), now = new Set();
+    const now = new Set();
     g.world.contactPairsWith(p.collider, (o) => {
       const v = o.__vehicle;
-      if (scraped || !v || !v.isTraffic || v.isSuspect || v.removed) return;
+      if (scraped || !v || !v.isTraffic || v.isSuspect || v.removed || taken(v)) return;
       let touching = false;
       g.world.contactPair(p.collider, o, (m) => { if (m.numContacts() > 0) touching = true; });
       if (!touching) return;
-      const rel = Math.hypot(p.linvel.x - v.linvel.x, p.linvel.z - v.linvel.z);
       now.add(v);
       v._scrapeFor = (v._scrapeFor || 0) + dt;
+      const rel = Math.hypot(p.linvel.x - v.linvel.x, p.linvel.z - v.linvel.z);
       if (rel >= SCRAPE_SPEED || v._scrapeFor >= SCRAPE_FOR) scraped = v;
     });
-    // Apart again: its count starts over.
-    for (const v of was) if (!now.has(v)) v._scrapeFor = 0;
+    for (const v of this._touching) if (!now.has(v)) v._scrapeFor = 0;
     this._touching = now;
     if (scraped) { scraped._scrapeFor = 0; this._startCar(scraped); return; }
     if (!h || h.at === this._seenHit) return;
     this._seenHit = h.at;
     if (h.dv < HIT_FROM || h.edge) return;
-    let hit = null;
-    g.world.contactPairsWith(p.collider, (o) => { const v = o.__vehicle; if (!hit && v && v.isTraffic && !v.isSuspect && !v.removed) hit = v; });
-    // Or already apart: a glancing knock at speed bounces them clear before this looks. A traffic car knocked at the same moment,
-    // its bodywork within GLANCE_GAP of yours.
-    if (!hit) {
-      let best = Infinity;
-      for (const c of g.traffic.cars) {
-        const v = c.v;
-        if (v.dormant || v.removed || v.isSuspect || !v.lastHit || Math.abs(v.lastHit.at - h.at) > 300) continue;
-        const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
-        if (gap < GLANCE_GAP && gap < best) { best = gap; hit = v; }
-      }
+    // Already apart: a glancing knock at speed bounces them clear before this looks. A traffic car knocked at the same moment.
+    let hit = null, best = Infinity;
+    for (const c of g.traffic.cars) {
+      const v = c.v;
+      if (v.dormant || v.removed || v.isSuspect || taken(v) || !v.lastHit || Math.abs(v.lastHit.at - h.at) > 300) continue;
+      const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+      if (gap < GLANCE_GAP && gap < best) { best = gap; hit = v; }
     }
     if (hit) this._startCar(hit);
   }
@@ -145,29 +148,65 @@ export class Crashes {
     const g = this.game;
     const c = g.traffic.cars.find((x) => x.v === hit);
     if (!c) return;
-    c.hold = true;
-    this.scene = { kind: 'car', c, v: hit, t: 0, together: 0 };
+    c.crash = true;                         // Traffic: onto the verge, hazards on, stopped
+    hit.hazards = true;
+    this.scenes.push({ kind: 'car', c, v: hit, t: 0, together: 0, phase: 'stopped', blip: 0, wait: 0 });
     g.hud.toast('YOU HIT A CAR · STOP NEXT TO IT');
   }
 
   _car(dt, s, p) {
     const g = this.game, v = s.v;
-    if (v.removed) { this._end(); return; }
+    if (v.removed) { this._end(s); return; }
     const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
-    s.together = gap < EXCHANGE_NEAR && p.speed < 1 ? s.together + dt : Math.max(0, s.together - dt * 0.5);
-    if (s.together >= EXCHANGE_FOR) {
-      g.hud.flash('INSURANCE DETAILS EXCHANGED', 'Drive carefully', 3);
-      this._end();
+    if (s.phase === 'stopped') {
+      s.together = gap < EXCHANGE_NEAR && p.speed < 1 ? s.together + dt : Math.max(0, s.together - dt * 0.5);
+      if (s.together >= EXCHANGE_FOR) {
+        g.hud.flash('INSURANCE DETAILS EXCHANGED', 'Drive carefully', 3);
+        this._end(s);
+        return;
+      }
+      if (gap > LEFT_AT || s.t > LEFT_AFTER) {
+        // A hit and run: on file at once, and a car to the one you hit.
+        this._file('hitrun');
+        g.say('crashHitRun', [
+          (x) => `Control, all units, reports of a hit and run ${x.road}. Any unit to attend.`,
+          (x) => `Control, any units, a hit and run ${x.road}. The other driver has made off.`,
+        ], { road: g.roadName(v.position) }, false, { every: 15 });
+        const u = this._send(v.position);
+        if (!u) { this._end(s); return; }
+        s.unit = u;
+        s.phase = 'coming';
+        this._attending(u);
+      }
       return;
     }
-    if (gap > LEFT_AT || s.t > LEFT_AFTER) this._failed({ x: v.position.x, z: v.position.z }, s.c);
+    const u = s.unit, uv = u.vehicle;
+    if (s.phase === 'coming') {
+      if (!this._drive(u, v.position, dt, PULL_UP + 2)) return;
+      uv.onCall = false;
+      s.phase = 'chat';
+      g.say('crashScene', [
+        (x) => `${x.cs}, at the scene. Other driver's gone. Taking details.`,
+        (x) => `${x.cs}, on scene. Speaking to the driver now.`,
+      ], { cs: u.callsign }, false, { every: 15 });
+    }
+    this._hold(uv);
+    this._blip(s, uv, dt);
+    s.wait += dt;
+    if (s.wait >= CHAT_FOR) {
+      g.say('crashDone', [
+        (x) => `${x.cs}, details taken. Back on patrol.`,
+        (x) => `${x.cs}, all done here. Resuming patrol.`,
+      ], { cs: u.callsign }, false, { every: 15 });
+      this._end(s);
+    }
   }
 
   // ------------------------------------------------------------ a parked one
 
   _parkedAlarm(car) {
     const g = this.game, p = g.player;
-    if (!this._allowed() || this.scene || !car.body) return;
+    if (!this._allowed() || this.scenes.length >= MAX_SCENES || !car.body || this.scenes.some((s) => s.car === car)) return;
     // Whose doing: a parked car is shoved, not hit hard, so there may be no knock to go by. Yours if your car is up against it
     // (within PARKED_TOUCH of its middle) and nothing else is nearer.
     const t = car.body.translation();
@@ -176,13 +215,14 @@ export class Crashes {
     for (const o of g.vehicles) {
       if (o !== p && !o.removed && !o.isAircraft && Math.hypot(t.x - o.position.x, t.z - o.position.z) < mine) return;
     }
-    const u = this._send();
+    const at = { x: t.x, y: t.y, z: t.z };
+    const u = this._send(at);
     if (!u) return;
-    this.scene = { kind: 'parked', at: { x: t.x, z: t.z }, t: 0, unit: u, phase: 'coming', got: 0, blip: 0 };
+    this.scenes.push({ kind: 'parked', car, at, t: 0, unit: u, phase: 'coming', got: 0, blip: 0, wait: 0 });
     g.say('crashParked', [
       (x) => `Control, any units, a car alarm going off ${x.road}. Damage to a parked vehicle.`,
-      (x) => `Control, report of a parked car hit ${x.road}. Driver still at the scene.`,
-    ], { road: g.roadName(p.position) }, false, { every: 20 });
+      (x) => `Control, report of a parked car hit ${x.road}. Any unit to attend.`,
+    ], { road: g.roadName(at) }, false, { every: 15 });
     this._attending(u);
     g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
   }
@@ -190,32 +230,53 @@ export class Crashes {
   _parked(dt, s, p) {
     const g = this.game, u = s.unit, v = u.vehicle;
     if (s.phase === 'coming') {
-      // Gone before they got there: failing to stop, and the car goes to the scene instead.
-      if (dist2(p.position.x, p.position.z, s.at.x, s.at.z) > LEFT_AT) {
-        const unit = s.unit;
-        s.unit = null;
-        this._failed(s.at, null, unit);
-        return;
-      }
-      const there = this._drive(u, p.position, dt, PULL_UP + 1);
-      // Pulled up beside you: no need to see round the garden wall to write a ticket (Wexbury, a drive: it sat 12 m off for 2 min).
-      if (there && p.speed < 1.5) {
-        s.phase = 'ticket';
-        s.anchor = { x: p.position.x, z: p.position.z };
-        s.got = 0;
-        g.say('crashTicket', [
-          (x) => `${x.cs}, with the driver now. Issuing a ticket.`,
-          (x) => `${x.cs}, on scene with the driver. Writing them a ticket.`,
-        ], { cs: u.callsign }, false, { every: 20 });
+      // Lights and siren to the scene, wherever you have got to.
+      if (!this._drive(u, s.at, dt, PULL_UP + 2)) return;
+      v.onCall = false;
+      const near = Math.min(dist2(p.position.x, p.position.z, s.at.x, s.at.z), dist2(p.position.x, p.position.z, v.position.x, v.position.z));
+      if (near < TICKET_NEAR) {
+        s.phase = 'toyou';
+        g.say('crashFound', [
+          (x) => `${x.cs}, on scene. Driver's still here. Speaking to them.`,
+          (x) => `${x.cs}, at the scene, driver present. Issuing a ticket.`,
+        ], { cs: u.callsign }, false, { every: 15 });
+      } else {
+        // Gone, and only now: on file.
+        this._file('parked');
+        s.phase = 'wait';
+        g.say('crashGone', [
+          (x) => `${x.cs}, on scene. Driver's left. I've got a description of the vehicle.`,
+          (x) => `${x.cs}, at the scene. No sign of the driver. Vehicle details circulated.`,
+        ], { cs: u.callsign }, false, { every: 15 });
       }
       return;
     }
-    // The ticket: the car stays put, lights going, and you have to be still.
+    if (s.phase === 'wait') {
+      this._hold(v);
+      this._blip(s, v, dt);
+      s.wait += dt;
+      if (s.wait >= CHAT_FOR) this._end(s);
+      return;
+    }
+    if (s.phase === 'toyou') {
+      // Up beside you, slowly; never into you (it stops short). Gone off before it reaches you: on file, as if gone.
+      if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > TICKET_NEAR * 2) {
+        this._file('parked');
+        this._end(s);
+        return;
+      }
+      if (this._drive(u, p.position, dt, PULL_UP, 10) && p.speed < 1.5) {
+        s.phase = 'ticket';
+        s.anchor = { x: p.position.x, z: p.position.z };
+        s.got = 0;
+      }
+      return;
+    }
+    // The ticket: the car stays put, lights going, and you have to be still for it to run.
     this._hold(v);
-    s.blip -= dt;
-    if (s.blip <= 0) { s.blip = BLIP_EVERY; v.blipFor = BLIP_FOR; }
+    this._blip(s, v, dt);
     const moved = dist2(p.position.x, p.position.z, s.anchor.x, s.anchor.z);
-    if (moved > TICKET_DRIVE || p.speed > TICKET_FAST) { this._pursue(u, 'failing to stop'); return; }
+    if (moved > TICKET_DRIVE && p.speed > TICKET_FAST) { this._pursue(u); return; }
     if (p.speed < 1.5) s.got += dt;
     this._bar(s.got / TICKET_FOR, Math.max(0, TICKET_FOR - s.got));
     if (s.got >= TICKET_FOR) {
@@ -223,71 +284,30 @@ export class Crashes {
       g.say('crashTicketed', [
         (x) => `${x.cs}, ticket issued. Back on patrol.`,
         (x) => `${x.cs}, driver's been ticketed. Resuming patrol.`,
-      ], { cs: u.callsign }, false, { every: 20 });
-      this._end();
-    }
-  }
-
-  // ------------------------------------------------------- failing to stop
-
-  /** Gone from a crash: your car on file, Control told, and a unit to the scene. `c`: the traffic car, held till it is over. */
-  _failed(at, c, unit = null) {
-    const g = this.game, p = g.player, k = g.known;
-    if (k) {
-      const tier = k.file && k.recognisable ? Math.max(1, k.file.tier) : 1;
-      k.file = { kind: p.specKey, paint: p.paint || 0, tier };
-    }
-    const u = unit || this._send();
-    if (!u) { this._end(); return; }
-    if (c) c.hold = true;
-    this.scene = { kind: 'visit', at, c, v: c ? c.v : null, unit: u, t: 0, phase: 'coming', wait: 0, blip: 0 };
-    g.say('crashFailed', [
-      (x) => `Control, any units, a vehicle failed to stop after a collision ${x.road}.`,
-      (x) => `Control, report of a failing to stop collision ${x.road}. Any unit to attend.`,
-    ], { road: g.roadName(at) }, false, { every: 20 });
-    if (!unit) this._attending(u);
-  }
-
-  _visit(dt, s, p) {
-    const g = this.game, u = s.unit, v = u.vehicle;
-    const to = s.v && !s.v.removed ? s.v.position : s.at;
-    if (s.phase === 'coming') {
-      if (!this._drive(u, to, dt, PULL_UP + 2)) return;
-      // There: are you?
-      if (dist2(p.position.x, p.position.z, to.x, to.z) < 45 && g.dispatcher._visibleTo(u, p)) {
-        this._pursue(u, 'failing to stop');
-        return;
-      }
-      s.phase = 'waiting';
-      g.say('crashScene', [
-        (x) => `${x.cs}, at the scene. Driver's gone. Taking details.`,
-        (x) => `${x.cs}, on scene. No sign of the other vehicle. Speaking to the driver.`,
-      ], { cs: u.callsign }, false, { every: 20 });
-    }
-    this._hold(v);
-    s.blip -= dt;
-    if (s.blip <= 0) { s.blip = BLIP_EVERY; v.blipFor = BLIP_FOR; }
-    s.wait += dt;
-    if (s.wait >= VISIT_WAIT) {
-      g.say('crashDone', [
-        (x) => `${x.cs}, details taken. Back on patrol.`,
-        (x) => `${x.cs}, all done here. Resuming patrol.`,
-      ], { cs: u.callsign }, false, { every: 20 });
-      this._end();
+      ], { cs: u.callsign }, false, { every: 15 });
+      this._end(s);
     }
   }
 
   // --------------------------------------------------------------- shared
 
-  /** One star, from the unit at hand, which goes back on the board to chase. */
-  _pursue(u, why) {
+  /** Your car on file (the car symbol, game/known.js), for `reason`: what a unit says when it knows you again. */
+  _file(reason) {
+    const g = this.game, p = g.player, k = g.known;
+    if (!k) return;
+    const was = k.file && k.recognisable ? k.file : null;
+    k.file = { kind: p.specKey, paint: p.paint || 0, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
+  }
+
+  /** Driven off from a ticket: one star, from the unit at hand, which goes back on the board to chase. */
+  _pursue(u) {
     const g = this.game, h = g.heat;
     g.say('crashPursue', [
-      (x) => `${x.cs}, that's the driver. They're not stopping. In pursuit.`,
-      (x) => `${x.cs}, driver's making off. Going after them.`,
+      (x) => `${x.cs}, they're driving off. In pursuit.`,
+      (x) => `${x.cs}, driver's making off before the ticket. Going after them.`,
     ], { cs: u.callsign }, true);
-    this._end();
-    if (h.value <= 0) h.bump(1, why);
+    this.reset();
+    if (h.value <= 0) h.bump(1, 'failing to stop');
     if (h.value < 1) h.value = 1;
     h.peak = Math.max(h.peak, h.value);
   }
@@ -297,37 +317,43 @@ export class Crashes {
       (x) => `${x.cs}, I'll attend.`,
       (x) => `${x.cs}, show me attending.`,
       (x) => `${x.cs}, on my way to that one.`,
-    ], { cs: u.callsign }, false, { every: 20 });
+    ], { cs: u.callsign }, false, { every: 10 });
   }
 
-  /** A patrol car for it: the nearest on the board, or a new one from out of sight; off the board till it is done. */
-  _send() {
-    const g = this.game, p = g.player, d = g.dispatcher;
+  _blip(s, v, dt) {
+    s.blip -= dt;
+    if (s.blip <= 0) { s.blip = BLIP_EVERY; v.blipFor = BLIP_FOR; }
+  }
+
+  /** A patrol car for it: the nearest to `to` on the board, not already at a crash, or a new one; off the board, lights and siren on. */
+  _send(to) {
+    const g = this.game, d = g.dispatcher;
+    const busy = new Set(this.units());
     let best = null, bd = Infinity;
     for (const u of d.units) {
-      if (u.human || !u.vehicle || u.vehicle.disabled || u.vehicle.removed || u.vehicle.unmarked) continue;
-      const dd = u.distanceTo(p.position);
+      if (u.human || busy.has(u) || !u.vehicle || u.vehicle.disabled || u.vehicle.removed || u.vehicle.unmarked) continue;
+      const dd = dist2(u.vehicle.position.x, u.vehicle.position.z, to.x, to.z);
       if (dd < bd) { bd = dd; best = u; }
     }
-    let u = best && bd < PICK_NEAR ? best : g.spawnPoliceNear(p.position, 1);
+    let u = best && bd < PICK_NEAR ? best : g.spawnPoliceNear(to, 1);
     if (!u) u = best;
     if (!u) return null;
     const i = d.units.indexOf(u);
     if (i >= 0) d.units.splice(i, 1);
     u.setRole(ROLE.RESPOND);
     u.driver.setPath([]);
+    u.vehicle.onCall = true;
     return u;
   }
 
-  /** Driven to `to` on the roads, a little over patrol pace, and pulled up `stop` m short of it. True once pulled up. */
-  _drive(u, to, dt, stop) {
+  /** Driven to `to` on the roads, at up to `cap` m/s, and pulled up `stop` m short of it. True once pulled up. */
+  _drive(u, to, dt, stop, cap = PACE) {
     const g = this.game, v = u.vehicle, d = u.driver;
     const gap = dist2(v.position.x, v.position.z, to.x, to.z) - v.spec.dims.l * 0.5 - 2.3;
     if (gap < stop) { this._hold(v); return true; }
     d.avoid(g.vehicles, dt, null);
     if (d.needsRepath) { d.needsRepath = false; d.setPath([]); }
     if (gap < 40) {
-      // The last of it straight at it, slowing to a crawl as it comes up beside.
       v.setControls(d.driveTo({ x: to.x, z: to.z }, Math.max(3, Math.min(12, gap * 0.35)), dt));
       return false;
     }
@@ -338,11 +364,10 @@ export class Crashes {
       const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, 3.0, Infinity, v.speed, 9);
       if (pts && pts.length > 1) d.setPath(pts);
     }
-    v.setControls(d.hasPath ? d.followPath(dt, PACE) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
+    v.setControls(d.hasPath ? d.followPath(dt, cap) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
     return false;
   }
 
-  /** Stopped where it is, and kept out of reverse (the brake held at a standstill is reverse). */
   _hold(v) {
     const moving = v.forwardSpeed > 0.5;
     v.setControls({ throttle: 0, brake: moving ? 1 : 0, steer: 0, handbrake: moving ? 0 : 1 });
@@ -352,22 +377,24 @@ export class Crashes {
 
   _bar(f, left) {
     if (!this.el) return;
-    if (this.el.hidden) this.el.hidden = false;
     this.el.classList.add('on');
     this.fill.style.width = `${Math.round(Math.min(1, f) * 100)}%`;
     this.secs.textContent = left.toFixed(1);
   }
 
-  /** All of it over: the traffic car and the unit let go, the bar hidden. */
-  _end() {
-    const s = this.scene;
-    this.scene = null;
-    if (this.el) this.el.classList.remove('on');
-    if (!s) return;
-    if (s.c) s.c.hold = false;
+  /** A scene over: its traffic car back into traffic, its unit back on the board. */
+  _end(s) {
+    const i = this.scenes.indexOf(s);
+    if (i >= 0) this.scenes.splice(i, 1);
+    if (s.c) {
+      s.c.crash = false;
+      s.c.v.hazards = false;
+      if (this.game.traffic._route && !s.c.v.removed) this.game.traffic._route(s.c);
+    }
     const u = s.unit;
     if (u && u.vehicle && !u.vehicle.removed) {
       u.vehicle.blipFor = 0;
+      u.vehicle.onCall = false;
       u.setRole(ROLE.PATROL);
       u.driver.setPath([]);
       if (!this.game.dispatcher.units.includes(u)) this.game.dispatcher.adopt(u);

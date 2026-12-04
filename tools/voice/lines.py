@@ -16,7 +16,7 @@ ROOT = os.path.join(HERE, '..', '..')
 NAMES = json.load(open(os.path.join(HERE, 'names.json'), encoding='utf-8'))
 DIRS = ['northbound', 'southbound', 'eastbound', 'westbound']
 CARS = ['a blue-grey coupe', 'an orange sports car', 'a grey four-by-four', 'the suspect vehicle']
-REASONS = ['obstructing a police officer', 'obstructing traffic', 'failing to stop', 'speeding', 'matching an earlier suspect', 'a request from the control room',
+REASONS = ['obstructing a police officer', 'obstructing traffic', 'a hit and run', 'damaging a parked car', 'failing to stop', 'speeding', 'matching an earlier suspect', 'a request from the control room',
            'running a red light', 'driving dangerously', 'ramming a patrol car', 'the daily challenge']
 WHATS = ['failed to stop after a collision with a police vehicle', 'failed to stop after a collision', 'through a red light',
          'making off at speed', 'obstructing a police vehicle']

@@ -2397,6 +2397,18 @@ class Game {
     return text;
   }
 
+  /**
+   * Police cars off the force's board on a job of their own: the one checking a known car (game/known.js), the one sent to a
+   * car holding the traffic up (game/blocking.js), those at crashes (game/crashes.js). On the map and heard like the rest.
+   */
+  sideUnits() {
+    const out = [];
+    if (this.known && this.known.stop && this.known.stop.unit) out.push(this.known.stop.unit);
+    if (this.blocking && this.blocking.unit) out.push(this.blocking.unit);
+    if (this.crashes) out.push(...this.crashes.units());
+    return out;
+  }
+
   roadName(pos) {
     const snap = this.graph.nearestEdgeTo(pos);
     return snap && snap.edge.name ? 'on ' + snap.edge.name : 'in the city';

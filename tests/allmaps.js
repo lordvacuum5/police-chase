@@ -3,6 +3,12 @@
 // Ten seconds at no stars, ten at two, ten at five: anything thrown, anything below the ground, and what is about.
 export async function goTo(what) {
   const D = await import('/src/game/daily.js');
+  // The rig's own goes are not the player's: today's tries (game/daily.js, three a day) put back, or the fourth check of the day
+  // meets NO TRIES LEFT.
+  if (what === 'daily') {
+    try { const t = JSON.parse(localStorage.getItem('pc.dailytries') || '{}'); delete t[D.dayKey()]; localStorage.setItem('pc.dailytries', JSON.stringify(t)); } catch (e) { /* blocked */ }
+    document.cookie = 'pc_tries=; max-age=0; path=/';
+  }
   if (what === 'daily') { D.setDaily(D.dayKey()); sessionStorage.setItem('pc.map', D.dailyPlan(D.dayKey()).mapId); } else { sessionStorage.removeItem('pc.daily'); sessionStorage.setItem('pc.map', what); }
   location.reload();
 }
