@@ -225,8 +225,9 @@ export class Hud {
     const tier = shown.tier;
     let stars = '';
     for (let i = 0; i < 5; i++) stars += i < tier ? '<b>★</b>' : '☆';
-    // Level six (game/lockdown.js): a sixth, red.
-    if (shown.lockdown) stars += '<b class="six">★</b>';
+    // Level six (game/lockdown.js): a sixth, red. Its empty outline always there: "when the wanted level stars aren't
+    // filled, I can't even see it ... stars in 5 still."
+    stars += shown.lockdown ? '<b class="six">★</b>' : '☆';
     if (this.starsEl.innerHTML !== stars) this.starsEl.innerHTML = stars;
 
     // Going up is an event, and it used to happen in silence: a star quietly
