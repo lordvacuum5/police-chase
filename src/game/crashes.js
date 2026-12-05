@@ -176,7 +176,7 @@ export class Crashes {
     if (!c) return;
     c.crash = true;                         // Traffic: onto the verge, hazards on, stopped
     hit.hazards = true;
-    this.scenes.push({ kind: 'car', c, v: hit, t: 0, together: 0, phase: 'stopped', blip: 0, wait: 0 });
+    this.scenes.push({ kind: 'car', c, v: hit, t: 0, together: 0, phase: 'stopped', blip: 0, wait: 0, seen: this._asSeen() });
     g.hud.toast('YOU HIT A CAR · STOP RIGHT BY IT WHEN IT HAS PULLED OVER');
   }
 
@@ -226,7 +226,7 @@ export class Crashes {
       s.phase = 'chat';
       // The details taken, and only now: the car symbol. "They recognize my car instantly ... maybe it needs to be a tiny bit more
       // delayed."
-      this._file('hitrun');
+      this._file('hitrun', s.seen);
       g.say('crashScene', [
         (x) => `${x.cs}, at the scene. Other driver's gone. Taking details.`,
         (x) => `${x.cs}, on scene. Speaking to the driver now.`,
@@ -259,7 +259,8 @@ export class Crashes {
     }
     const at = { x: t.x, y: t.y, z: t.z };
     // Reported, and a car sent, a few seconds on (REPORT_MIN..REPORT_MAX).
-    this.scenes.push({ kind: 'parked', car, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0, blip: 0, wait: 0 });
+    this.scenes.push({ kind: 'parked', car, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0, blip: 0, wait: 0,
+      seen: this._asSeen() });
     g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
   }
 
@@ -296,7 +297,7 @@ export class Crashes {
         ], { cs: u.callsign }, false, { every: 15 });
       } else {
         // Gone, and only now: on file.
-        this._file('parked');
+        this._file('parked', s.seen);
         s.phase = 'wait';
         g.say('crashGone', [
           (x) => `${x.cs}, on scene. Driver's left. I've got a description of the vehicle.`,
@@ -315,7 +316,7 @@ export class Crashes {
     if (s.phase === 'toyou') {
       // Up beside you, slowly; never into you (it stops short). Gone off before it reaches you: on file, as if gone.
       if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > TICKET_NEAR * 2) {
-        this._file('parked');
+        this._file('parked', s.seen);
         this._end(s);
         return;
       }
@@ -388,11 +389,22 @@ export class Crashes {
   }
 
   /** Your car on file (the car symbol, game/known.js), for `reason`: what a unit says when it knows you again. */
-  _file(reason) {
-    const g = this.game, p = g.player, k = g.known;
+  _file(reason, seen = this._asSeen()) {
+    const g = this.game, k = g.known;
     if (!k) return;
     const was = k.file && k.recognisable ? k.file : null;
-    k.file = { kind: p.specKey, paint: p.paint || 0, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
+    k.file = { kind: seen.kind, paint: seen.paint, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
+  }
+
+  /**
+   * Your car as it was when you hit them: what the other driver tells the police, however long they take to come. "I hit a
+   * civilian car ... I then spray painted my car red ... the police car arrived and they got the details, but they could still
+   * see what colour car I had. But if I changed it back to the original colour ... They didn't recognise it." The paint was
+   * read when the police got there.
+   */
+  _asSeen() {
+    const p = this.game.player;
+    return { kind: p.specKey, paint: p.paint || 0 };
   }
 
   /** Driven off from a ticket: one star, from the unit at hand, which goes back on the board to chase. */

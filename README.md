@@ -11493,3 +11493,16 @@ is now DRY · RAIN · SNOW. In snow:
   everybody has to have the same grip.
 
 Checked: Haldon by day, Ashfield at night, grip 0.65, no console errors; all four maps and the daily with snow chosen, 0 errors.
+
+### Three to four stars a quarter quicker, four to five not much longer; a hit and run remembers the colour you hit them in
+
+*"With [wanted level] 3, I think it takes a bit too long to get to [wanted level] 4 ... split [it] into 4 sections. I want you to
+remove one of that sections ... with [wanted level] 4, I want it to be not much longer than how long it takes to get from
+[wanted level] 3 to 4."* Seconds in sight to climb (Heat TIER_SECONDS): three to four 135 to 100, four to five 170 to 115 (still
+quicker driving fast or drifting). Measured on Haldon, held in sight standing still: four to five 115 s; three to four 121 s,
+the first 21 of them before any car had sight of you.
+
+*"I hit a civilian car ... I then spray painted my car red ... the police car arrived and they got the details, but they could
+still see what colour car I had. But if I changed it back to the original colour ... They didn't recognise it."* Your car went on
+file with its paint when the police got to the scene; now with the paint it had when you hit them (Crashes._asSeen, kept on the
+scene). Checked: on file after a respray, red not known, the original colour known.

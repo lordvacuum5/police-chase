@@ -63,8 +63,12 @@ const _boxD = { x: 0, y: 0, z: 0 };
  *
  * Index 0 is never used: a chase starts at one star, from an offence, not by
  * creeping up from nothing.
+ *
+ * Three to four a quarter quicker, and four to five not much longer than that: "with [wanted level] 3, I think it takes a bit
+ * too long to get to [wanted level] 4 ... split [it] into 4 sections. I want you to remove one of that sections ... with
+ * [wanted level] 4, I want it to be not much longer than how long it takes to get from [wanted level] 3 to 4." 135 and 170 s.
  */
-const TIER_SECONDS = [80, 80, 105, 135, 170];
+const TIER_SECONDS = [80, 80, 105, 100, 115];
 
 export class Heat {
   constructor(game) {
