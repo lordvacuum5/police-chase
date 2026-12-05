@@ -11506,3 +11506,22 @@ the first 21 of them before any car had sight of you.
 still see what colour car I had. But if I changed it back to the original colour ... They didn't recognise it."* Your car went on
 file with its paint when the police got to the scene; now with the paint it had when you hit them (Crashes._asSeen, kept on the
 scene). Checked: on file after a respray, red not known, the original colour known.
+
+### The idle camera drifts over the land; every car's lamps at night again (2026-12-05)
+
+**Idle camera (game/idlecam.js).** "It doesn't need to follow the roads. It can just kind of go whatever route it wants. It can
+kind of just roll across the landscape and be very slow at turning. It should be really smooth and silky the way it turns and
+moves." It flew routes along the roads, turning as sharply as the roads did. Now, after the rise from the car, it drifts: 11 m/s
+straight on where it points, its turn rate eased (3.5 s) toward a new wish every 5-11 s, never over 0.07 rad/s; 22 m over the
+highest ground or roof under it and up to 70 m ahead (rays four times a second), eased up and down over 2.5 s; looking 0.22 rad
+down, the look itself eased over 1.6 s. Near the map's edge it bends back in. Chase shots still cut in every 30 s when there is
+one; with none it drifts on with no cut. A first try started the drift behind the car: by the time the next shot is chosen the
+chase camera has already moved the camera back for that frame, so the drift now starts from where the last frame left it.
+Measured on Haldon, 46 s of drift: 504 m covered, the view turning at most 3.6 degrees a second, never under 22 m over the ground.
+
+**Night lamps (game/weather.js).** "The civilian cars, like when they actually come close to you, do they still have their
+lights on? Because they need lights on in the dark." They did not -- no car had any. The head and tail lamp glows were placed
+from the car's mesh's bounds, and since the cars became imported models (a group, no geometry of its own) that found nothing,
+so it drew none: on the city at night at five stars, 0 lamp points. Now the bounds come from the model's meshes, and the lamps
+go to the 120 cars nearest the camera, not the first 31 in the list (with forty police about, 8 of the 19 cars within 150 m were
+past that cut). After: 138 head lamps, all 17 cars within 150 m lit, every head lamp ahead of its car.

@@ -5,20 +5,40 @@
 // kind of just doing cinematic shots of kind of the map ... if you move again with the cinematic shots, it just ... snap[s] back."
 //
 // IDLE_AFTER seconds without a key, a click, a touch, the mouse or a pad, in a game that is running (not paused, not the daily): first
-// up and away from the car, then shots round the map, one after another -- runs along the roads, or a police chase after a
-// civilian followed from above -- with the HUD faded out. Anything at all and it is back behind the car at once.
+// up and away from the car, then a slow drift across the land, broken by a police chase after a civilian followed from above when
+// there is one -- with the HUD faded out. Anything at all and it is back behind the car at once.
 
 import * as THREE from 'three';
+import { WORLD_HALF } from '../world/common.js';
+import { raycast, groups, GROUP } from '../physics/world.js';
 
 /** Seconds of nothing before it starts. */
 const IDLE_AFTER = 60;
 /** How long the first shot (up from the car) and each after it last, s. */
 const RISE_FOR = 9;
-/** A run along the roads: a route at least this long, m; flown at this pace, m/s, for at most this long, s; looking this far ahead, m. */
-const ROAD_MIN = 200;
-const ROAD_PACE = 17;
-const ROAD_MAX = 18;
-const ROAD_LOOK = 40;
+/**
+ * The drift. "It doesn't need to follow the roads. It can just kind of go whatever route it wants. It can kind of just roll across
+ * the landscape and be very slow at turning. It should be really smooth and silky the way it turns and moves." It used to fly
+ * along a route of roads, which turned as sharply as the roads did. Now it goes where it is pointing at ROAM_PACE, m/s; how fast
+ * it turns eases (over ROAM_EASE s) toward a new wish every ROAM_WISH s, never more than ROAM_TURN rad/s (about 4 degrees a
+ * second); it keeps ROAM_UP m over the highest ground or roof a little ahead of it (rising and sinking over ROAM_RISE s), and
+ * looks down ROAM_PITCH rad, the way it looks eased over ROAM_LOOK s. Within ROAM_EDGE of the map's edge it turns back in.
+ * A drift lasts ROAM_FOR s before a chase shot may cut in; with no chase, it simply carries on.
+ */
+const ROAM_PACE = 11;
+const ROAM_TURN = 0.07;
+const ROAM_WISH = [5, 11];
+const ROAM_EASE = 3.5;
+const ROAM_UP = 22;
+const ROAM_RISE = 2.5;
+const ROAM_PITCH = 0.22;
+const ROAM_LOOK = 1.6;
+const ROAM_EDGE = 0.75;
+const ROAM_FOR = 30;
+/** Roofs and rock count as ground for the drift's height. */
+const ROOF_RAYS = groups(0xFFFF, GROUP.BUILDING);
+const DOWN = { x: 0, y: -1, z: 0 };
+const _from = { x: 0, y: 0, z: 0 };
 /** A chase shot lasts this long, s, from one of these places relative to the chased car (m behind, m to the side, m up). */
 const CHASE_FOR = 12;
 const CHASE_VIEWS = [{ back: 26, side: 0, up: 16 }, { back: 8, side: 28, up: 12 }, { back: 14, side: 0, up: 45 }];
@@ -94,11 +114,10 @@ export class IdleCam {
   /**
    * The next shot. A police chase after a civilian, if there is one, followed from above ("If police cars are in a chase with a
    * civilian vehicle ... follow them from above a bit. Do some cinematic shots of the police cars ... as they chase"); otherwise a
-   * run along the roads ("I really liked it when it was like following sort of the road"). Not round buildings any more: "I don't
-   * think you should really circle around buildings."
+   * drift across the land (ROAM_PACE). It was a run along the roads until "It doesn't need to follow the roads."
    */
   _next() {
-    const g = this.game, p = g.player, gr = g.graph;
+    const g = this.game;
     this.t = 0;
     this.n++;
     const chase = this._chase();
@@ -107,23 +126,23 @@ export class IdleCam {
       this.shot = { kind: 'chase', dur: CHASE_FOR, v: chase.v, s: chase, view, pos: null, look: null };
       return;
     }
-    // A route of a few hundred metres from somewhere off a way, flown along at a road-following pace.
-    for (let tries = 0; tries < 8 && gr && gr.nodes.length; tries++) {
-      const a = this._place(p.position, 120, 900), b = this._place(a, 280, 700);
-      const path = a && b && a !== b ? gr.route(a.id, b.id) : null;
-      if (!path || path.length < 2) continue;
-      const pts = gr.pathToPoints(path, 0, true, 16);
-      if (pts.length < 3) continue;
-      const cum = [0];
-      for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
-      const len = cum[cum.length - 1];
-      if (len < ROAD_MIN) continue;
-      this.shot = { kind: 'road', dur: Math.min(ROAD_MAX, len / ROAD_PACE), pts, cum, len, h: 11 + Math.random() * 9 };
-      return;
-    }
-    // Nowhere to fly: up over the car.
-    this.shot = { kind: 'rise', dur: RISE_FOR, from: g.camera.position.clone(),
-      to: new THREE.Vector3(p.position.x, p.position.y + 60, p.position.z + 40), look: p.position.clone() };
+    // Drift on from wherever the camera is now: no cut when it is already drifting.
+    if (this.shot && this.shot.kind === 'roam') { this.shot.dur = ROAM_FOR; return; }
+    this.shot = this._roam();
+  }
+
+  /**
+   * A drift starting where the last shot left the camera, heading the way it faced. Kept from the last frame (this.was), not
+   * read off the camera: by now the chase camera has put it back behind the car for this frame.
+   */
+  _roam() {
+    const w = this.was;
+    _b.copy(w.dir);
+    const yaw = Math.hypot(_b.x, _b.z) > 0.05 ? Math.atan2(_b.x, _b.z) : Math.random() * Math.PI * 2;
+    return {
+      kind: 'roam', dur: ROAM_FOR, x: w.pos.x, z: w.pos.z, y: w.pos.y, yaw,
+      rate: 0, want: 0, wishIn: 0, clear: null, clearIn: 0, dir: _b.clone(),
+    };
   }
 
   /** A civilian being chased by the police now (game/suspects.js), nearest you first. */
@@ -139,21 +158,18 @@ export class IdleCam {
     return best;
   }
 
-  /** A node between `near` and `far` metres from `at`, or any. */
-  _place(at, near, far) {
-    const nodes = this.game.graph.nodes;
-    for (let i = 0; i < 30; i++) {
-      const n = nodes[Math.floor(Math.random() * nodes.length)];
-      if (!n || !n.edges || !n.edges.length || n.quarry) continue;
-      const d = Math.hypot(n.x - at.x, n.z - at.z);
-      if (d > near && d < far) return n;
-    }
-    return nodes[Math.floor(Math.random() * nodes.length)];
-  }
-
   _ground(x, z) {
     const g = this.game;
     return g.groundAt ? g.groundAt(x, z) : (g.sim && g.sim.heightAt ? g.sim.heightAt(x, z) || 0 : 0);
+  }
+
+  /** The top of whatever stands at (x, z): the ground, or a roof, a wall, rock. */
+  _top(x, z) {
+    const ground = this._ground(x, z), world = this.game.world;
+    if (!world) return ground;
+    _from.x = x; _from.y = ground + 400; _from.z = z;
+    const hit = raycast(world, _from, DOWN, 420, ROOF_RAYS);
+    return hit ? Math.max(ground, hit.point.y) : ground;
   }
 
   _pose(s, t, cam) {
@@ -184,22 +200,49 @@ export class IdleCam {
       cam.position.copy(s.pos);
       cam.lookAt(s.look);
     } else {
-      // Along the route at ROAD_PACE, a little above it, looking down it a way ahead.
-      const d = Math.min(s.len, t * s.dur * ROAD_PACE);
-      const at = this._at(s, d, _a), ahead = this._at(s, Math.min(s.len, d + ROAD_LOOK), _b);
-      cam.position.set(at.x, this._ground(at.x, at.z) + s.h, at.z);
-      ahead.y = this._ground(ahead.x, ahead.z) + 2;
-      cam.lookAt(ahead);
+      this._drift(s, this.dt || 0.016, cam);
     }
     cam.updateMatrixWorld();
+    if (!this.was) this.was = { pos: new THREE.Vector3(), dir: new THREE.Vector3() };
+    this.was.pos.copy(cam.position);
+    cam.getWorldDirection(this.was.dir);
   }
 
-  /** The point `d` metres along a route shot's line. */
-  _at(s, d, out) {
-    const { pts, cum } = s;
-    let k = 1;
-    while (k < cum.length - 1 && cum[k] < d) k++;
-    const seg = cum[k] - cum[k - 1], f = seg ? Math.min(1, Math.max(0, (d - cum[k - 1]) / seg)) : 0;
-    return out.set(pts[k - 1].x + (pts[k].x - pts[k - 1].x) * f, 0, pts[k - 1].z + (pts[k].z - pts[k - 1].z) * f);
+  /** One frame of the drift: turn a little, glide on, keep clear of what is under and ahead, look the way it goes. */
+  _drift(s, dt, cam) {
+    // The turn rate eases toward a wish that changes now and then, so the heading bends in long curves with no corners.
+    if ((s.wishIn -= dt) <= 0) {
+      s.wishIn = ROAM_WISH[0] + Math.random() * (ROAM_WISH[1] - ROAM_WISH[0]);
+      s.want = (Math.random() * 2 - 1) * ROAM_TURN;
+    }
+    const r = Math.hypot(s.x, s.z), edge = WORLD_HALF * ROAM_EDGE;
+    if (r > edge) {
+      // Out near the edge: bend back toward the middle, whichever way is shorter.
+      const back = Math.atan2(-s.x, -s.z);
+      const off = Math.atan2(Math.sin(back - s.yaw), Math.cos(back - s.yaw));
+      if (Math.abs(off) > 0.3) s.want = Math.sign(off) * ROAM_TURN;
+    }
+    s.rate += (s.want - s.rate) * (1 - Math.exp(-dt / ROAM_EASE));
+    s.yaw += s.rate * dt;
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    s.x += fx * ROAM_PACE * dt;
+    s.z += fz * ROAM_PACE * dt;
+    // Height: over the highest of what is under it and a little ahead (a few rays, four times a second).
+    if ((s.clearIn -= dt) <= 0 || s.clear === null) {
+      s.clearIn = 0.25;
+      let top = this._top(s.x, s.z);
+      for (const ahead of [20, 45, 70]) {
+        for (const side of [-15, 0, 15]) top = Math.max(top, this._top(s.x + fx * ahead + fz * side, s.z + fz * ahead - fx * side));
+      }
+      s.clear = top;
+    }
+    s.y += (s.clear + ROAM_UP - s.y) * (1 - Math.exp(-dt / ROAM_RISE));
+    s.y = Math.max(s.y, this._ground(s.x, s.z) + 6);
+    cam.position.set(s.x, s.y, s.z);
+    // Look the way it is going, a little down, the look itself eased so the hand-over from the last shot glides too.
+    _a.set(fx * Math.cos(ROAM_PITCH), -Math.sin(ROAM_PITCH), fz * Math.cos(ROAM_PITCH));
+    s.dir.lerp(_a, 1 - Math.exp(-dt / ROAM_LOOK)).normalize();
+    _b.copy(cam.position).add(s.dir);
+    cam.lookAt(_b);
   }
 }

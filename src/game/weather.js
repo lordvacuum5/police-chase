@@ -56,6 +56,8 @@ const SNOW_LEAVES = { amount: 0.55, from: 0.2, to: 0.8 };
 const SNOW_PLANTS = new Set(['trees', 'hedges', 'woods', 'forest']);
 
 const RAIN_DROPS = 2600;
+/** Cars given head and tail lamps at night, nearest the camera first. */
+const CAR_LAMPS = 120;
 /** Street lamps' wide faint bloom at night, m across. */
 const BLOOM_SIZE = 12;
 const RAIN_BOX = { x: 70, y: 36, z: 70 };
@@ -216,7 +218,7 @@ export class Weather {
       this.game.scene.add(pts);
       return pts;
     };
-    this.carGlows = { head: mk(0xfff0cf, 1.6, 64), tail: mk(0xff2a1a, 0.9, 64) };
+    this.carGlows = { head: mk(0xfff0cf, 1.6, CAR_LAMPS * 2), tail: mk(0xff2a1a, 0.9, CAR_LAMPS * 2) };
   }
 
   _buildRain() {
@@ -371,11 +373,19 @@ export class Weather {
       const tail = this.carGlows.tail.geometry.attributes.position;
       let nh = 0, nt = 0;
       const v = new THREE.Vector3();
-      for (const car of g.vehicles) {
-        if (car.disabled || nh >= 62) continue;
+      // Nearest the camera first. It went down g.vehicles in order and stopped at 31 cars, and with forty police about the
+      // cars passing you were the ones left dark: "the civilian cars, like when they actually come close to you, do they still
+      // have their lights on? Because they need lights on in the dark". On the city at five stars, 8 of the 19 cars within
+      // 150 m had none.
+      const cam = g.camera.position, near = this._near || (this._near = []);
+      near.length = 0;
+      for (const car of g.vehicles) if (!car.disabled) near.push(car);
+      near.sort((a, b) => a.position.distanceToSquared(cam) - b.position.distanceToSquared(cam));
+      if (near.length > CAR_LAMPS) near.length = CAR_LAMPS;
+      for (const car of near) {
         const lamps = lampsOf(car);
         for (const [x, y, z, rear] of lamps) {
-          v.set(x, y, z).applyQuaternion(car.quaternion).add(car.position);
+          v.set(x, y, z).applyMatrix4(car.view.matrixWorld);
           if (rear) tail.setXYZ(nt++, v.x, v.y, v.z);
           else head.setXYZ(nh++, v.x, v.y, v.z);
         }
@@ -418,11 +428,27 @@ export class Weather {
  * and none of them record where they put their lamps.
  */
 function lampsOf(car) {
-  const geo = car.view && car.view.geometry;
-  if (!geo) return [];
-  if (geo.userData.lampGlow) return geo.userData.lampGlow;
-  if (!geo.boundingBox) geo.computeBoundingBox();
-  const b = geo.boundingBox;
+  const view = car.view;
+  if (!view) return [];
+  if (view.userData.lampGlow) return view.userData.lampGlow;
+  // The bounds in the view's own space. The view was one mesh once; every car is an imported model in a group now, which has
+  // no geometry of its own, and this returned no lamps at all -- no car had head or tail lamps at night.
+  let b;
+  if (view.geometry) {
+    if (!view.geometry.boundingBox) view.geometry.computeBoundingBox();
+    b = view.geometry.boundingBox;
+  } else {
+    view.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(view.matrixWorld).invert(), m = new THREE.Matrix4(), part = new THREE.Box3();
+    b = new THREE.Box3();
+    view.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      part.copy(o.geometry.boundingBox).applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+      b.union(part);
+    });
+    if (b.isEmpty()) return [];
+  }
   const h = b.max.y - b.min.y;
   const yHead = b.min.y + h * (car.spec.body === 'van' || car.spec.body === 'suv' || car.spec.body === 'offroad' ? 0.30 : 0.32);
   const xs = (b.max.x - b.min.x) * 0.5 * 0.66;
@@ -431,7 +457,7 @@ function lampsOf(car) {
     [xs, yHead, zf, false], [-xs, yHead, zf, false],
     [xs * 1.1, yHead + h * 0.06, zr, true], [-xs * 1.1, yHead + h * 0.06, zr, true],
   ];
-  geo.userData.lampGlow = list;
+  view.userData.lampGlow = list;
   return list;
 }
 
