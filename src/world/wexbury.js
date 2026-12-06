@@ -276,6 +276,13 @@ export function buildWexbury(sim, scene, seed = 51807) {
     meshes,
     bounds: H,
     hills,
+    // Named parts of the map, for the radio (game/areas.js).
+    areas: [
+      { name: 'the town centre', x: 0, z: 0, r: 300 },
+      ...(ctx.lake ? [{ name: 'the lake', x: ctx.lake.x, z: ctx.lake.z, r: ctx.lake.R + 60 }] : []),
+      ...hills.map((h) => ({ name: h.name, x: h.x, z: h.z, r: h.r })),
+    ],
+    outskirts: { r: TOWN_EDGE, name: 'open country' },
     bypass: ctx.bypass,
     parked: ctx.parked || [],
     driveStrips: ctx.driveStrips || [],

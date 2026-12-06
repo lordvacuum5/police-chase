@@ -11560,3 +11560,23 @@ to recorded clips.
 
 "Snow doesn't work on multiplayer. It shows rain." It was sent as rain, on purpose then, as the server only knew rain. The server
 keeps snow now (Room.Snow, `snow=1`), and the joiners get it; rain is still sent too, for a server from before.
+
+### The radio, more like GTA: unit counts, the car's description, named areas (2026-12-06)
+
+Asked for, from a list of GTA 6 / NFS Heat ideas: "1, 2, 3. Yeah, do that."
+
+1. **How many are on it.** Six seconds after the chase starts and after every star, Control: "nine units responding", "twelve
+   units now in the pursuit" (the force's cars not out of action; the number as a word, two to twenty, then "more than twenty").
+2. **The description.** Four seconds after the first unit calls primary, Control puts the car out: "suspect vehicle is a blue-grey
+   coupe". The description goes by the paint now (it was fixed per car, so a resprayed car was still "a blue-grey coupe"):
+   "a red coupe". Seen again in another colour than the one put out: "suspect has changed colour. Look out for a blue coupe."
+3. **Named areas** (game/areas.js; each map's `areas`). Ashfield: downtown, the docks, Ashfield Heights, Prospect Hill, East
+   Ridge, Southfield Rise, past the ring "the outskirts". Wexbury: the town centre, the lake, its four hills, past the town
+   "open country". Haldon: the quarry, the three villages, the four hills. In one for 2.5 s with eyes on, air support (or else
+   the primary): "they're entering the docks", "into Haldon St Mary now, southbound". Not oftener than every 25 s, and tried
+   again for a few seconds when the net is busy -- a first try marked it said when a busy net had stopped it.
+
+These went out as routine lines at first, which only go into real quiet on the net (the description was never said in a
+150 s run); they are ordinary lines now. Measured: tests/radiotalk.js (now with `repaintAt`) "nine units responding" at 12 s,
+"twelve units" 11 s after the fourth star; the description, the respray and the area calls checked by driving the commentary
+directly. The voice pack recorded again (VERSION 15), with the counts, the colours and each map's area names.

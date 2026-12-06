@@ -20,6 +20,9 @@
 // sighting, keep looking" three times in a row.
 
 
+import { SPRAY_COLOURS } from './garage.js';
+import { areaAt } from './areas.js';
+
 /**
  * How a unit describes the car it is chasing.
  *
@@ -43,6 +46,19 @@ const DESCRIBE = {
   supercar: 'an orange sports car',
   offroad: 'a grey four-by-four',
 };
+/** And resprayed (game/garage.js SPRAY_COLOURS): its colour and what it is. "After a repaint Control could say ..." */
+const NOUN = { runner: 'coupe', supercar: 'sports car', offroad: 'four-by-four' };
+
+/**
+ * How many cars are on it, from Control, a few seconds after the chase starts and after each star: "Control says how many cars are
+ * coming". The number as a word, for the recorded voice (tools/voice/lines.py COUNTS).
+ */
+const COUNT_AFTER = 6;
+const COUNT_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+/** In a named area this long, s, before it counts as entered (game/areas.js); not called oftener than AREA_EVERY. */
+const AREA_SETTLE = 2.5;
+const AREA_EVERY = 25;
 
 /** Minimum seconds between any two lines of commentary. */
 const GAP = 9;
@@ -93,6 +109,12 @@ export class Commentary {
     this.heliOutFor = 0;
     this.rams = 0;
     this.ramAdviseIn = null;
+    this.countIn = null;
+    this.describedAs = null;
+    this.descIn = null;
+    this.area = undefined;
+    this.areaCand = null;
+    this.areaFor = 0;
     this.lastImpactAt = 0;
     // Whether anyone has called primary yet this chase. The first call is the
     // one that describes the car; a unit taking over later just says so.
@@ -170,7 +192,9 @@ export class Commentary {
   }
 
   _describe() {
-    return DESCRIBE[this.game.quarry.specKey] || 'the suspect vehicle';
+    const q = this.game.quarry, paint = SPRAY_COLOURS[q.paint || 0];
+    if (paint && paint.hex !== null && NOUN[q.specKey]) return `a ${paint.name.toLowerCase()} ${NOUN[q.specKey]}`;
+    return DESCRIBE[q.specKey] || 'the suspect vehicle';
   }
 
   // ------------------------------------------------------------------ update
@@ -198,6 +222,9 @@ export class Commentary {
 
     const k = d.knowledge;
     this._ramAdvise(dt);
+    this._unitCount(dt, d);
+    this._description(dt, k);
+    this._area(dt, p, k);
     this._escalation(heat);
     this._roles(d, p, k);
     this._unitsDown(d);
@@ -258,6 +285,7 @@ export class Commentary {
         ],
       };
       if (lines[tier]) this._say(`tier${tier}`, lines[tier], {}, { hot: true, force: true, cooldown: 60 });
+      this.countIn = COUNT_AFTER;
     }
     this.lastTier = tier;
   }
@@ -305,6 +333,7 @@ export class Commentary {
           (v) => `${v.cs}, I've got the lead.`,
         ], vars, { cooldown: 30 });
       if (said) {
+        if (opening && this.descIn === null && this.describedAs === null) this.descIn = 4;
         this.cool.primary = 30;
         this.calledPrimary = first;
         this.announced = true;
@@ -558,6 +587,74 @@ export class Commentary {
       { hot: true, force: true, cooldown: 10 });
     }
     this.seenBefore = true;
+  }
+
+  /** How many police are on it now, from Control, COUNT_AFTER s after the chase starts and after each star. */
+  _unitCount(dt, d) {
+    if (this.countIn === null) return;
+    this.countIn -= dt;
+    if (this.countIn > 0) return;
+    const n = d.units.filter((u) => u.vehicle && !u.vehicle.disabled && !u.human).length;
+    if (n < 2) { this.countIn = null; return; }
+    const count = n > 20 ? 'more than twenty' : COUNT_WORDS[n];
+    const said = this._say('unit-count', [
+      (x) => `Control, ${x.count} units responding.`,
+      (x) => `Control, ${x.count} units now in the pursuit.`,
+      (x) => `Control, all units, ${x.count} cars committed.`,
+    ], { count }, { force: true, low: false, cooldown: 20 });
+    if (said || this.countIn < -8) this.countIn = null;
+  }
+
+  /**
+   * The car's description from Control, a little after the first unit calls it; and when it is seen again in another colour:
+   * "suspect may have changed vehicle colour" (GTA 6's police go by your car's description).
+   */
+  _description(dt, k) {
+    const car = this._describe();
+    if (this.descIn !== null) {
+      this.descIn -= dt;
+      if (this.descIn > 0) return;
+      const said = this._say('describe', [
+        (x) => `Control, all units, suspect vehicle is ${x.car}.`,
+        (x) => `Control, all units, look out for ${x.car}.`,
+      ], { car }, { force: true, low: false, cooldown: 20 });
+      if (said) this.describedAs = car;
+      if (said || this.descIn < -8) this.descIn = null;
+      return;
+    }
+    if (!k.seen || this.describedAs === null || car === this.describedAs) return;
+    if (this._say('respray', [
+      (x) => `Control, all units be advised, suspect vehicle has been resprayed. Now ${x.car}.`,
+      (x) => `Control, all units, suspect has changed colour. Look out for ${x.car}.`,
+    ], { car }, { hot: true, force: true, cooldown: 10 })) this.describedAs = car;
+  }
+
+  /** Into a named part of the map (game/areas.js), while they have eyes on: said by air support, or the primary. */
+  _area(dt, p, k) {
+    const g = this.game, a = areaAt(g.world && g.world.__map, p.position.x, p.position.z);
+    // Where the chase starts is not "entering" anywhere.
+    if (this.area === undefined) { this.area = a; this.areaCand = a; return; }
+    if (a !== this.areaCand) { this.areaCand = a; this.areaFor = 0; return; }
+    this.areaFor += dt;
+    if (a === this.area || this.areaFor < AREA_SETTLE) return;
+    // Nothing to say, or not now: taken as known. A busy net is tried again for a few seconds, not lost (it was).
+    if (!a || !k.seen || (this.cool.area || 0) > 0 || this.areaFor > AREA_SETTLE + 8) { this.area = a; return; }
+    const h = g.helicopter, v = { area: a, dir: this._heading(p.linvel, p.forward) };
+    let said;
+    if (h && h.active && h.beamLocked) {
+      said = this._say('area-air', [
+        (x) => `India 99, suspect entering ${x.area}.`,
+        (x) => `India 99, they're heading into ${x.area}, ${x.dir}.`,
+      ], v, { hot: true, cooldown: 10 });
+    } else if (this.primary) {
+      v.cs = this.primary.callsign;
+      said = this._say('area-unit', [
+        (x) => `${x.cs}, they're entering ${x.area}.`,
+        (x) => `${x.cs}, into ${x.area} now, ${x.dir}.`,
+        (x) => `${x.cs}, suspect heading into ${x.area}.`,
+      ], v, { hot: true, cooldown: 10 });
+    }
+    if (said) { this.cool.area = AREA_EVERY; this.area = a; } else if (!h || !h.active || !h.beamLocked) { if (!this.primary) this.area = a; }
   }
 
   /** Control to everyone, a little after a unit says it has been rammed. */

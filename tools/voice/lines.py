@@ -15,7 +15,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..', '..')
 NAMES = json.load(open(os.path.join(HERE, 'names.json'), encoding='utf-8'))
 DIRS = ['northbound', 'southbound', 'eastbound', 'westbound']
-CARS = ['a blue-grey coupe', 'an orange sports car', 'a grey four-by-four', 'the suspect vehicle']
+CARS = ['a blue-grey coupe', 'an orange sports car', 'a grey four-by-four', 'the suspect vehicle'] + [
+    'a %s %s' % (c, n) for c in ['purple', 'red', 'green', 'blue', 'pink', 'yellow', 'black', 'white']
+    for n in ['coupe', 'sports car', 'four-by-four']]
+# How many units (game/commentary.js COUNT_WORDS), and the named parts of each map (game/areas.js; the maps' `areas`).
+COUNTS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
+          'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'more than twenty']
+AREAS = {
+    'city': ['the docks', 'Ashfield Heights', 'Prospect Hill', 'East Ridge', 'Southfield Rise', 'downtown', 'the outskirts'],
+    'wexbury': ['the town centre', 'the lake', 'Wexbury Beacon', 'Clee Down', 'Hob Hill', 'Castle Knap', 'open country'],
+    'haldon': ['the quarry', 'Haldon St Mary', 'Little Combe', 'Ashwell', 'Haldon Beacon', 'Coombe Hill', 'Windy Knoll', 'Long Down'],
+}
 REASONS = ['obstructing a police officer', 'obstructing traffic', 'a hit and run', 'damaging a parked car', 'failing to stop', 'speeding', 'matching an earlier suspect', 'a request from the control room',
            'running a red light', 'driving dangerously', 'ramming a patrol car', 'the daily challenge']
 WHATS = ['failed to stop after a collision with a police vehicle', 'failed to stop after a collision', 'through a red light',
@@ -67,7 +77,7 @@ def templates():
 
 SLOT = [(r"^[xv]\.car$", 'car'), (r"^[xv]\.(cs|p)$", 'cs'), (r"^on\([xv]\.road\)$", 'onroad?'), (r"^[xv]\.road$", 'onroad'),
         (r"^[xv]\.dir$", 'dir'), (r"^[xv]\.speed$", 'speed'), (r"^[xv]\.(junction|node|site)$", 'place'),
-        (r"^[xv]\.reason$", 'reason'), (r"^[xv]\.what$", 'what')]
+        (r"^[xv]\.reason$", 'reason'), (r"^[xv]\.what$", 'what'), (r"^[xv]\.count$", 'count'), (r"^[xv]\.area$", 'area')]
 
 
 def slots(t):
@@ -181,6 +191,16 @@ def clips():
             put('common', 'control', x, c)
     for x in REASONS:
         put('common', 'control', x, 'f')
+    for c in both:
+        for x in CARS:
+            put('common', 'control', x, c)
+        for x in COUNTS:
+            put('common', 'control', x, c)
+    for m, names in AREAS.items():
+        for a in names:
+            for c in both:
+                for who in ('unit', 'air'):
+                    put(m, who, a, c)
     for m, roads in NAMES.items():
         for r in roads:
             # "on Eighth Street" to end on or go on from, "Eighth Street" to go on from, and "and Mercer Street" to end a junction.
@@ -208,7 +228,8 @@ def samples(seed=1):
             road = lambda: r.choice(roads)
             fill = {'car': lambda: r.choice(CARS), 'cs': lambda: 'U%d' % r.randint(1, 30), 'onroad?': lambda: r.choice(['', ' on ' + road()]),
                     'onroad': lambda: r.choice(['in the city', 'on ' + road()]), 'dir': lambda: r.choice(DIRS), 'speed': lambda: r.choice(SPEEDS[:16]),
-                    'place': lambda: road() if 'site' in t or 'roadblock' in f else road() + ' / ' + road(), 'reason': lambda: r.choice(REASONS), 'what': lambda: r.choice(WHATS)}
+                    'place': lambda: road() if 'site' in t or 'roadblock' in f else road() + ' / ' + road(), 'reason': lambda: r.choice(REASONS), 'what': lambda: r.choice(WHATS),
+                    'count': lambda: r.choice(COUNTS), 'area': lambda: r.choice(AREAS[m])}
             out.append([m, ''.join(p if isinstance(p, str) else fill[p[1]]() for p in ps)])
     return out
 

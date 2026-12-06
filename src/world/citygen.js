@@ -355,6 +355,13 @@ export function buildCity(sim, scene, seed = 20260822) {
     // Where the build's time goes (tests/loadtime.js).
     marks: Object.fromEntries(Object.entries(TM).map(([k, v]) => [k, Math.round(v - T0)])), deckT: ctx.deckT,
     bounds: WORLD_HALF,
+    // Named parts of the map, for the radio (game/areas.js): "suspect entering the docks".
+    areas: [
+      { name: 'the docks', x: (DOCKS.x0 + DOCKS.x1) / 2, z: (DOCKS.z0 + DOCKS.z1) / 2, r: 250 },
+      ...HILLS.map((h) => ({ name: h.name, x: h.x, z: h.z, r: h.r })),
+      { name: 'downtown', x: DT.x, z: DT.z, r: DT_R },
+    ],
+    outskirts: { r: RING, name: 'the outskirts' },
     parked: ctx.parked || [],
     driveStrips: ctx.driveStrips || [],
     /** In the river, below its surface: busted (main.js). */

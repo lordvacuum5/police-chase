@@ -257,6 +257,12 @@ export function buildCountry(sim, scene, seed = 4417) {
     villages,
     farms,
     hills,
+    // Named parts of the map, for the radio (game/areas.js).
+    areas: [
+      ...(ctx.quarry ? [{ name: 'the quarry', x: ctx.quarry.x, z: ctx.quarry.z, r: ctx.quarry.r + 40 }] : []),
+      ...villages.map((v) => ({ name: v.name, x: v.x, z: v.z, r: v.r + 40 })),
+      ...hills.map((h) => ({ name: h.name, x: h.x, z: h.z, r: h.r })),
+    ],
     // Cars on the drives (game/parked.js), and the drives (game/verges.js).
     parked: ctx.parked || [],
     driveStrips: ctx.driveStrips || [],

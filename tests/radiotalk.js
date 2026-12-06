@@ -4,9 +4,9 @@
 // Four stars on the city, the helicopter overhead with the car in the light from the start (as in the daily), the player a ghost
 // carried round a long route of roads at `kph` (it cannot be pinned, so the chase keeps going), and `rams` police cars rammed: one
 // put alongside and the knock a ram leaves on the player, every `ramEvery` s from 20 s in. Every line that goes out, by kind,
-// with when; and how long the car was in the light.
+// with when; and how long the car was in the light. `repaintAt` s: the car resprayed red then.
 export async function radioTalk(opts = {}) {
-  const { stars = 4, secs = 150, kph = 80, rams = 0, ramEvery = 45 } = opts;
+  const { stars = 4, secs = 150, kph = 80, rams = 0, ramEvery = 45, repaintAt = -1 } = opts;
   const g = window.__game, p = g.player, gr = g.graph, out = window.__rt = { done: false };
   g.paused = true;
   g.fpsTimer = -1e9;
@@ -74,6 +74,8 @@ export async function radioTalk(opts = {}) {
       g.stepHeadless(1 / 30, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
       if (g.helicopter && g.helicopter.active && g.helicopter.beamLocked) lit += 1 / 30;
     }
+    // A respray (Game.paintCar), red, as the garage would: "suspect may have changed vehicle colour".
+    if (s === repaintAt) g.paintCar(p, 2);
     if (s % 5 === 0) await new Promise((r) => setTimeout(r));
   }
   g.say = say0;
