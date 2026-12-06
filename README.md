@@ -11525,3 +11525,12 @@ from the car's mesh's bounds, and since the cars became imported models (a group
 so it drew none: on the city at night at five stars, 0 lamp points. Now the bounds come from the model's meshes, and the lamps
 go to the 120 cars nearest the camera, not the first 31 in the list (with forty police about, 8 of the 19 cars within 150 m were
 past that cut). After: 138 head lamps, all 17 cars within 150 m lit, every head lamp ahead of its car.
+
+### Typing `six` works in multiplayer (2026-12-06)
+
+"When you type in 6 on the keyboard to get to [wanted] level 6, it should work in multiplayer." It said NO LOCKDOWN IN
+MULTIPLAYER. Now `six` is asked of the host like the other levels (a police player's request goes as the `heat` event, want 6),
+and the host starts the lockdown even with other people in the game -- typed only; on its own (three minutes at five stars) it
+still never starts with others in the game (Lockdown._allowed). The world update carries it (`L`), so a police player's screen
+gets the sixth star, the red edge and the LOCKDOWN banner too. Tried with two tabs over `?net=local`: `six` typed in the police
+tab, the host went to the lockdown (25 units, six stars) and the police tab showed six stars and the red edge.

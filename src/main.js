@@ -2693,9 +2693,9 @@ class Game {
     if (i.typed('six')) want = 6;
     if (want === null) return;
     if (want === 6) {
-      if (this.heat.lockdown) return;
-      if (session.active) { this.hud.toast('NO LOCKDOWN IN MULTIPLAYER'); return; }
-      this._setWanted(6, true);
+      if (this.heat.lockdown || session.lockdown) return;
+      // In multiplayer, asked of the machine that runs the chase, like the other levels; it comes back with the world update.
+      this._askWanted(6, true);
       return;
     }
     // Up, never down: no 0, and no level below the one you are at. "My friend turned it down ... to 0,
@@ -2854,7 +2854,7 @@ class Game {
   _askWanted(want, air) {
     if (session.active && !session.isHost) {
       session.sendEvent('heat', { want, air });
-      this.hud.toast(want > 0 ? `REQUESTED: ${'★'.repeat(want)}` : 'REQUESTED: CLEAR');
+      this.hud.toast(want >= 6 ? 'REQUESTED: LOCKDOWN' : want > 0 ? `REQUESTED: ${'★'.repeat(want)}` : 'REQUESTED: CLEAR');
       return;
     }
     this._setWanted(want, air);
@@ -2893,7 +2893,7 @@ class Game {
     this.heat.peak = Math.max(this.heat.peak, want);
     if (six) {
       // Straight into the lockdown (Lockdown.start), where it may happen: not in the daily, a runner or open world.
-      if (!this.lockdown._allowed()) { this.hud.toast('NO LOCKDOWN HERE · ★★★★★ · NO SCORE'); return; }
+      if (!this.lockdown._allowed(true)) { this.hud.toast('NO LOCKDOWN HERE · ★★★★★ · NO SCORE'); return; }
       this.lockdown.start();
       return;
     }
@@ -3983,7 +3983,8 @@ class Game {
       // that owns the number does it.
       // Up only, from anyone in the game (see _wantedShortcut).
       if (msg.e === 'heat' && session.isHost) {
-        if ((msg.want | 0) > Math.floor(this.heat.value)) this._setWanted(msg.want | 0, !!msg.air);
+        const want = Math.min(6, msg.want | 0);
+        if (want === 6 ? !this.heat.lockdown : want > Math.floor(this.heat.value)) this._setWanted(want, !!msg.air);
         continue;
       }
       // Air support calling a car in. Only the escapee's machine runs the
@@ -4077,7 +4078,8 @@ class Game {
       }
     }
     session.sendWorld(cars, this.heat.value, this.dispatcher.inContact, this.heat.bustTimer,
-      this.dispatcher.sightRange, this.suspects.bust().timer, this.world.__map && this.world.__map.railway ? this.world.__map.railway.clock : undefined);
+      this.dispatcher.sightRange, this.suspects.bust().timer, this.world.__map && this.world.__map.railway ? this.world.__map.railway.clock : undefined,
+      !!this.heat.lockdown);
   }
 
   _update(dt) {
@@ -4173,6 +4175,12 @@ class Game {
       // which is why a police car could sit in the bay forever and never mend.
       this.garage.update(dt);
       this.heat.value = session.heat;
+      // The lockdown is the host's too: its sixth star, red edge and banner here as well.
+      if (!!session.lockdown !== !!this.heat.lockdown) {
+        this.heat.lockdown = !!session.lockdown;
+        document.body.classList.toggle('lockdown', this.heat.lockdown);
+        if (this.heat.lockdown && this.hud.flash) this.hud.flash('LOCKDOWN', 'There is no way out', 4);
+      }
       // The arrest is measured on the escapee's machine -- it is their car and
       // their clock -- so a police player watching it happen had no meter, not
       // even the one their own car was filling. It comes over with the rest of

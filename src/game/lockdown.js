@@ -61,9 +61,13 @@ export class Lockdown {
     return this.rolling.map((r) => r.u).filter((u) => u && u.vehicle && !u.vehicle.removed);
   }
 
-  _allowed() {
+  /**
+   * Whether it may start. Not on its own with other people in the game, but typed (`six`, Game._wantedShortcut) it may: "when you
+   * type in 6 on the keyboard to get to [wanted] level 6, it should work in multiplayer."
+   */
+  _allowed(typed = false) {
     const g = this.game, p = g.player;
-    const others = g.humanPositions && g.humanPositions().length > 0;
+    const others = !typed && g.humanPositions && g.humanPositions().length > 0;
     return p && !g.outcome && !g.daily && !g.runner && !g.openWorld && !p.isPolice && !p.isAircraft && !others && g.dispatcher;
   }
 

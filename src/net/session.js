@@ -345,6 +345,7 @@ class Session {
     this.tracks = new Map();
     this.transport = null;
     this.heat = 0;
+    this.lockdown = false;      // the host's level six (game/lockdown.js)
     this.seen = false;          // does the pursuit have eyes on the escapee
     this.bust = 0;              // seconds the escapee has been pinned, 0-5
     this.escapeeId = null;
@@ -567,6 +568,7 @@ class Session {
       case 'w': {          // the host's world: its car, and every AI car
         const at = this._when(msg);
         this.heat = msg.h || 0;
+        this.lockdown = !!msg.L;
         this.seen = !!msg.s;
         this.bust = msg.b || 0;
         // How far the force can see the escapee, and the arrest of any fleeing
@@ -665,10 +667,10 @@ class Session {
     return true;
   }
 
-  sendWorld(cars, heat, seen, bust, range = 0, suspectBust = 0, trainClock = undefined) {
+  sendWorld(cars, heat, seen, bust, range = 0, suspectBust = 0, trainClock = undefined, lockdown = false) {
     if (!this.active || !this.transport) return;
     this.transport.send({
-      t: 'w', from: this.id, c: cars, h: heat, s: seen ? 1 : 0,
+      t: 'w', from: this.id, c: cars, h: heat, s: seen ? 1 : 0, L: lockdown ? 1 : 0,
       // When it was so, by the sender's clock: see SenderClock.
       ts: Math.round(performance.now()),
       // How far through the arrest the escapee is, so every screen can show
