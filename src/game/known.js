@@ -162,6 +162,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the one that hit a parked car. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think that's the car that hit the parked car. Checking it out.`,
+    ] : why === 'redlight' || why === 'dangerous' ? [
+      (x) => `Control, ${x.cs}. Vehicle matching the caller's description. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Think I've got the car that was reported. Pulling it over.`,
     ] : [
       (x) => `Control, ${x.cs}. Vehicle that matches one from earlier. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the car from before. Pulling it over.`,
@@ -236,7 +239,10 @@ export class KnownCar {
     if (this.stop) this._release();
     this.look = 0;
     const why = this.file.reason;
-    if (h.value <= 0) h.bump(1, why === 'hitrun' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : 'matching an earlier suspect');
+    if (h.value <= 0) {
+      h.bump(1, why === 'hitrun' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'redlight' ? 'running a red light'
+        : why === 'dangerous' ? 'driving dangerously' : 'matching an earlier suspect');
+    }
     if (h.value < tier) h.value = tier;
     h.peak = Math.max(h.peak, h.value);
     g.say(`knownSeen-${why || 'chase'}`, why === 'hitrun' ? [
@@ -245,6 +251,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the car that damaged the parked vehicle.`,
       (x) => `Control, ${x.cs}. Positive match on the car that hit the parked car.`,
+    ] : why === 'redlight' || why === 'dangerous' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the car the caller reported. All units.`,
+      (x) => `Control, ${x.cs}. Positive match on the reported vehicle. Requesting backup.`,
     ] : [
       (x) => `Control, ${x.cs}. Confirmed, it's the vehicle from earlier. All units.`,
       (x) => `Control, ${x.cs}. That's our suspect from before. Same car.`,

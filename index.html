@@ -347,6 +347,21 @@
     opacity: 0; transition: opacity .5s ease;
   }
   #banner.show { opacity: 1; }
+  /* The news after a big chase (Hud.news): a breaking-news bar across the bottom, over everything, the BUSTED screen too. */
+  #news {
+    position: absolute; left: 50%; bottom: 16%; transform: translate(-50%, 12px); z-index: 60;
+    display: flex; align-items: stretch; width: max-content; max-width: min(860px, 92vw); pointer-events: none;
+    opacity: 0; transition: opacity .5s ease, transform .5s ease;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .55);
+  }
+  #news.show { opacity: 1; transform: translate(-50%, 0); }
+  #news .tag {
+    background: #d4161c; color: #fff; font-weight: 800; letter-spacing: 3px; font-size: 14px;
+    padding: 10px 14px; display: flex; align-items: center;
+  }
+  #news .body { background: rgba(8, 10, 14, .92); padding: 8px 16px; }
+  #nhead { color: #fff; font-size: 18px; font-weight: 700; }
+  #ndetail { color: #c9ced6; font-size: 13px; margin-top: 3px; }
   #btitle {
     font-size: 46px; letter-spacing: 8px; margin: 0; color: var(--ink);
     text-shadow: 0 2px 18px rgba(4, 6, 9, .95), 0 0 3px rgba(4, 6, 9, .9);
@@ -984,7 +999,7 @@ body.lockdown::after {
           <td class="k"><kbd>R</kbd></td><td>Respawn / flip</td></tr>
       <tr><td class="k"><kbd>Shift</kbd></td><td>Clutch kick</td>
           <td class="k"><kbd>P</kbd></td><td>Pause &amp; settings</td></tr>
-      <tr><td class="k"><kbd>Q</kbd></td><td>Sirens on / off (police)</td>
+      <tr><td class="k"><kbd>Q</kbd></td><td>Sirens on / off (police) · hazards, and stopped at one or two stars: give up</td>
           <td class="k"><kbd>V</kbd></td><td>Replay</td></tr>
       <tr><td class="k">Right mouse</td><td>Look around</td>
           <td class="k"><kbd>N</kbd></td><td>Sound on / off</td></tr>
@@ -1025,6 +1040,7 @@ body.lockdown::after {
     <h1 id="btitle"></h1>
     <div id="bsub"></div>
   </div>
+  <div id="news"><div class="tag">BREAKING</div><div class="body"><div id="nhead"></div><div id="ndetail"></div></div></div>
 
   <div id="overlay">
     <h1 id="otitle">BUSTED</h1>

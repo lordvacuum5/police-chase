@@ -328,6 +328,13 @@ export class Hud {
     if (show !== this._bustShown) {
       this._bustShown = show;
       this.bustEl.classList.toggle('on', show);
+      // Hazards on at one or two stars: the bar is giving up, not an arrest (Game.givingUp).
+      const giving = !!(this.game.givingUp && this.game.givingUp());
+      if (giving !== this._giving) {
+        this._giving = giving;
+        const label = document.getElementById('bustlabel');
+        if (label) label.textContent = giving ? 'GIVING UP' : 'BUSTED';
+      }
     }
     if (show) {
       this.bustFill.style.width = (heat.bustProgress * 100).toFixed(1) + '%';
@@ -889,6 +896,21 @@ export class Hud {
     // same place, and got two circles: "there are like two mini circles ... why are there two?"
     if (!player.isPolice && heat.tier > 0 && !kn.seen && !dispatcher.inContact && kn.confidence > 0) {
       const p = toMap(kn.position.x, kn.position.z);
+      // The search zone: how far from there they are looking by now (Dispatcher.searchReach), flashing red and blue, as GTA draws
+      // it. "Search zone on the minimap: while they've lost you, a circle shows where they're looking." Out of it is where to be.
+      const zone = dispatcher.searchReach * k;
+      const blue = Math.floor(performance.now() / 500) % 2 === 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, zone, 0, Math.PI * 2);
+      ctx.fillStyle = blue ? 'rgba(60,120,255,0.13)' : 'rgba(255,59,48,0.13)';
+      ctx.fill();
+      ctx.strokeStyle = blue ? 'rgba(90,150,255,0.6)' : 'rgba(255,80,70,0.6)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
       const rad = lerp(70, 12, kn.confidence) * k;
       ctx.strokeStyle = `rgba(255,176,32,${0.25 + kn.confidence * 0.4})`;
       ctx.lineWidth = 3;
@@ -1234,6 +1256,16 @@ export class Hud {
       this.banner.classList.remove('show');
       this._bannerTimer = null;
     }, seconds * 1000);
+  }
+  /** The news after a big chase (Game._news): a headline and a line under it, for `seconds`. */
+  news(head, detail, seconds = 9) {
+    const el = document.getElementById('news');
+    if (!el) return;
+    document.getElementById('nhead').textContent = head;
+    document.getElementById('ndetail').textContent = detail;
+    el.classList.add('show');
+    if (this._newsTimer) clearTimeout(this._newsTimer);
+    this._newsTimer = setTimeout(() => { el.classList.remove('show'); this._newsTimer = null; }, seconds * 1000);
   }
   toggleHelp() { this.helpEl.classList.toggle('show'); }
 }

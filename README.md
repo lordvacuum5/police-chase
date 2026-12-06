@@ -11580,3 +11580,30 @@ These went out as routine lines at first, which only go into real quiet on the n
 150 s run); they are ordinary lines now. Measured: tests/radiotalk.js (now with `repaintAt`) "nine units responding" at 12 s,
 "twelve units" 11 s after the fourth star; the description, the respray and the area calls checked by driving the commentary
 directly. The voice pack recorded again (VERSION 15), with the counts, the colours and each map's area names.
+
+### Witnesses, the search zone, giving up at one or two stars, the news headline (2026-12-06)
+
+Picked from a list of GTA-style ideas: "Okay, 1, 2, 5, but only 1 to level 1 and 1 to level 2. But then you get busted in like
+properly. And 6."
+
+1. **Witnesses** (game/crashes.js `witnessed`; Game `_civilianSaw`). A red light or dangerous driving with no police about used to
+   go unseen. Now a traffic car within 70 m (red light) or 35 m (dangerous driving) with a line of sight phones it in: a toast,
+   then after the usual report delay Control: "a caller reports a vehicle going through a red light on Weir Street. Any unit to
+   attend." A unit drives to the spot. Still there: ticketed. Gone: the car goes on file as the caller saw it, and a unit that
+   later spots it says "Vehicle matching the caller's description" and chases it for running a red light / driving
+   dangerously. One every 40 s at most. Measured, city, the car held still: called in at 17 s, unit there at 32 s, ticket at
+   42 s, no stars. Left to drive off (366 m away when the unit got there): "Driver's left. I've got a description", on file.
+2. **The search zone** on the minimap (hud.js): while they have lost you, a dashed circle round the last-known spot,
+   `Dispatcher.searchReach` across, flashing red and blue every half second. Out of it is where to be. Checked on the drawn map
+   (reach 90 m there).
+3. **Giving up** (Q, or the siren button, which reads HAZARDS while you are wanted). Hazards on at one or two stars: the bust
+   bar reads GIVING UP, and when it fills you are fined a fifth of your points instead of arrested, the car is taken off file,
+   and the chase ends. At three stars and over, or in a lockdown, the daily or as the police, hazards do nothing and you are
+   busted as normal. Measured: one star, police at the car in 22 s, 200 of 1000 points fined, heat 0; three stars with hazards,
+   busted in 5.1 s.
+4. **The news** (`Game._news`). After a chase that reached three stars or lasted 90 s, a BREAKING bar for 9 s: "Driver arrested
+   after 10-second police chase through Ashfield", "... escapes police ...", "... gives up ...", "during a lockdown" when it
+   was; and top speed, police cars wrecked and stars.
+
+New radio lines recorded (voice VERSION 16); all 1059 sample lines plan to recorded clips (tests/radiovoice.js). allmaps: city,
+Wexbury, Haldon and the daily, 0 errors.

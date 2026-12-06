@@ -69,6 +69,12 @@ const BLIP_EVERY = 1.6, BLIP_FOR = 0.7;
 /** A car on its way that has got no nearer by STUCK_GAIN m in STUCK_FOR s is swapped for a fresh one. */
 const STUCK_GAIN = 10;
 const STUCK_FOR = 20;
+/**
+ * Witnesses: a red light run or dangerous driving with no police to see it, seen by a driver near you, is phoned in like a crash
+ * (REPORT_MIN..REPORT_MAX s on) and a car sent to have a look -- "a crime only counts if someone sees it or a phone call reports it,
+ * with a short wait before the police arrive" (GTA 6: "requires that someone witness the crime"). Not oftener than WITNESS_EVERY s.
+ */
+const WITNESS_EVERY = 40;
 /** A car on a crash job that sees your car on file within this gap, m, for this long, s, knows it. */
 const LOOK_NEAR = 25;
 const LOOK_FOR = 2.5;
@@ -121,7 +127,7 @@ export class Crashes {
       if (u && (!u.vehicle || u.vehicle.removed || u.vehicle.disabled)) { this._end(s); continue; }
       if (u && u.vehicle.blipFor > 0) u.vehicle.blipFor = Math.max(0, u.vehicle.blipFor - dt);
       if (s.kind === 'car') this._car(dt, s, p);
-      else this._parked(dt, s, p);
+      else this._parked(dt, s, p);   // a parked car, or a witness's report: the same from here
       this._watch(s);
       if (this._knows(dt, s, p)) return;
       if (this.scenes.includes(s) && (s.phase === 'ticket' || (s.kind === 'car' && s.phase === 'stopped' && s.bar))) {
@@ -264,12 +270,38 @@ export class Crashes {
     g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
   }
 
+  /**
+   * Somebody saw `what` ('redlight' or 'dangerous') at `at` and is phoning it in. Whether anybody did is the caller's (Game's
+   * witnesses). Your car as it is now goes with the report.
+   */
+  witnessed(what, at) {
+    const g = this.game;
+    if (!this._allowed() || this.scenes.length >= MAX_SCENES) return false;
+    if (g.clock - (this._witnessAt ?? -1e9) < WITNESS_EVERY) return false;
+    this._witnessAt = g.clock;
+    this.scenes.push({ kind: 'witness', what, at: { x: at.x, y: at.y, z: at.z }, t: 0, unit: null, phase: 'reporting', delay: reportDelay(),
+      got: 0, blip: 0, wait: 0, seen: this._asSeen() });
+    g.hud.toast(what === 'redlight' ? 'A WITNESS SAW YOU RUN THE RED · CALLING THE POLICE' : 'A WITNESS IS CALLING THE POLICE');
+    return true;
+  }
+
   _report(s) {
     const g = this.game, at = s.at;
     const u = this._send(at);
     if (!u) { this._end(s); return; }
     s.unit = u;
     s.phase = 'coming';
+    if (s.kind === 'witness') {
+      g.say(`witness-${s.what}`, s.what === 'redlight' ? [
+        (x) => `Control, any units, a caller reports a vehicle going through a red light ${x.road}. Any unit to attend.`,
+        (x) => `Control, member of the public reports a car running a red light ${x.road}. Unit to attend.`,
+      ] : [
+        (x) => `Control, any units, a caller reports a vehicle driving dangerously ${x.road}. Any unit to attend.`,
+        (x) => `Control, member of the public reports dangerous driving ${x.road}. Unit to attend.`,
+      ], { road: g.roadName(at) }, false, { every: 15 });
+      this._attending(u);
+      return;
+    }
     g.say('crashParked', [
       (x) => `Control, any units, a car alarm going off ${x.road}. Damage to a parked vehicle.`,
       (x) => `Control, report of a parked car hit ${x.road}. Any unit to attend.`,
@@ -297,7 +329,7 @@ export class Crashes {
         ], { cs: u.callsign }, false, { every: 15 });
       } else {
         // Gone, and only now: on file.
-        this._file('parked', s.seen);
+        this._file(s.kind === 'witness' ? s.what : 'parked', s.seen);
         s.phase = 'wait';
         g.say('crashGone', [
           (x) => `${x.cs}, on scene. Driver's left. I've got a description of the vehicle.`,
@@ -316,7 +348,7 @@ export class Crashes {
     if (s.phase === 'toyou') {
       // Up beside you, slowly; never into you (it stops short). Gone off before it reaches you: on file, as if gone.
       if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > TICKET_NEAR * 2) {
-        this._file('parked', s.seen);
+        this._file(s.kind === 'witness' ? s.what : 'parked', s.seen);
         this._end(s);
         return;
       }

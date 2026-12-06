@@ -417,7 +417,7 @@ export class TouchControls {
   _tap(id, el) {
     if (id === 'rotate' || id === 'hint') { el.hidden = true; return; }
     if (id === 'again') { this.input.press('KeyR'); return; }
-    if (id === 'siren') { this.input.press('KeyQ'); return; }
+    if (id === 'siren') { this.input.press('KeyQ'); return; }   // sirens in a police car, your hazards in any other
     if (id === 'full') { this._toggleFullscreen(); return; }
     const b = BUTTONS.find((x) => x.id === id);
     if (!b) return;
@@ -474,8 +474,13 @@ export class TouchControls {
     const p = this.game.player;
     // Only in a police car you are driving; lit while the siren is on.
     const cop = !!p && p.isPolice && !p.isAircraft;
-    if (cop !== this._cop) { this._cop = cop; this.sirenBtn.hidden = !cop; }
-    const siren = cop && !!p.sirenOn;
+    // Not in a police car, the same button is your hazards, while you are wanted at a level you can give up at, or they are on.
+    const h = this.game.heat;
+    const haz = !!p && !cop && !p.isAircraft && (!!p.hazards || (h && h.value > 0 && h.tier <= 2));
+    const shown = cop || haz;
+    if (shown !== this._shown) { this._shown = shown; this.sirenBtn.hidden = !shown; }
+    if (cop !== this._cop) { this._cop = cop; this.sirenBtn.textContent = cop ? 'SIRENS' : 'HAZARDS'; }
+    const siren = cop ? !!p.sirenOn : !!(p && p.hazards);
     if (siren !== this._siren) { this._siren = siren; this.sirenBtn.classList.toggle('on', siren); }
     const stuck = !!p && (p.flippedFor > 0.3);
     if (stuck !== this._stuck) {

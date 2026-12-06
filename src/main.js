@@ -212,6 +212,14 @@ const AIR_PARK_AFTER = 0.6;   // s
 
 /** Seconds between any two routine radio lines -- commentary, units en route. */
 const ROUTINE_GAP = 12;
+/** Giving up (Game.givingUp): up to this many stars, and the share of the score it costs. */
+const GIVE_UP_MAX = 2;
+const GIVE_UP_FINE = 0.2;
+/** A chase this long, s, is news, at any level (three stars or more always is): Game._news. */
+const NEWS_AFTER = 90;
+/** A traffic driver this near who can see it witnesses a red light, m; dangerous driving, nearer (Game._civilianSaw). */
+const WITNESS_RANGE = 70;
+const WITNESS_DANGER = 35;
 
 /**
  * Seconds of warning a spawning police car owes the player, turned into metres
@@ -2616,10 +2624,72 @@ class Game {
       `Damage <b>${(this.player.damage * 100).toFixed(0)}%</b>`,
     ].join(' &nbsp;·&nbsp; '));
     if (!drowned) this.commentary.onBusted();
+    this._news('busted');
     this.replay.play(true);
     if (!drowned) this.radio('Control, received. All units, stand down.', true, { final: true });
     else if (this.heat.value > 0) this.radio('Control, vehicle has gone to ground. All units, stand down.', true, { final: true });
     if (session.active && session.isHost) session.sendEvent('busted', drowned ? { drowned: 1 } : undefined);
+  }
+
+  /**
+   * Giving up: "Pull over and give up ... but only [wanted] level 1 and level 2. But then you get busted properly." At one or two
+   * stars with your hazards on (Q), the arrest's five seconds end in a fine instead: GIVE_UP_FINE of the run's score, the wanted
+   * level cleared, the car off file, and the run carries on. From three stars hazards change nothing: it is an arrest.
+   */
+  /** The chase so far, for the news (Game._news): its top speed, m/s, and the police cars put out of it. */
+  _chaseStats() {
+    const h = this.heat, p = this.player;
+    if (!(h.value > 0) || !p || p.isPolice) return;
+    if (!this.chase || this.chase.started !== h.chaseStarted) this.chase = { started: h.chaseStarted, top: 0, wrecked: new Set() };
+    this.chase.top = Math.max(this.chase.top, Math.abs(p.forwardSpeed));
+    for (const u of this.dispatcher.units) if (u.vehicle && u.vehicle.disabled) this.chase.wrecked.add(u);
+  }
+
+  /**
+   * The news after a big chase: "News report after a big chase: a short headline about the chase, with your top speed and how
+   * many cars you wrecked." Three stars or more, or NEWS_AFTER s long; escaped, busted or given up. Your own chase, not the daily.
+   */
+  _news(how) {
+    const h = this.heat, c = this.chase, p = this.player;
+    if (!c || c.started !== h.chaseStarted || this.daily || this.runner || !p || p.isPolice) return;
+    const secs = (performance.now() - h.chaseStarted) / 1000;
+    if (h.peak < 3 && secs < NEWS_AFTER) return;
+    const mins = Math.round(secs / 60);
+    const long = secs >= 90 ? `${mins}-minute` : `${Math.max(10, Math.round(secs / 10) * 10)}-second`;
+    const id = this.mapDef && this.mapDef.id;
+    const where = id === 'wexbury' ? 'across Wexbury' : id === 'haldon' ? 'around Haldon Vale' : 'through Ashfield';
+    const lock = h.lockdown ? ' during a lockdown' : '';
+    const head = how === 'busted' ? `Driver arrested after ${long} police chase ${where}${lock}`
+      : how === 'gaveup' ? `Driver gives up after ${long} police chase ${where}`
+        : `Driver escapes police after ${long} chase ${where}${lock}`;
+    const n = c.wrecked.size;
+    const parts = [`Top speed ${Math.round(c.top * 2.2369363)} mph`,
+      n ? `${n} police car${n === 1 ? '' : 's'} wrecked` : 'no police cars wrecked',
+      `${h.lockdown ? 6 : Math.floor(h.peak)} stars`];
+    this.hud.news(head, parts.join(' · '));
+    this.chase = null;
+  }
+
+  givingUp() {
+    const p = this.player, h = this.heat;
+    return !!p && !!p.hazards && !p.isPolice && !this.daily && !this.runner && h.value > 0 && h.tier <= GIVE_UP_MAX && !h.lockdown;
+  }
+
+  onGaveUp() {
+    if (this.outcome) return;
+    const fine = Math.round(this.score.points * GIVE_UP_FINE);
+    this.score.points -= fine;
+    this.hud.flash('GAVE UP', [`Fined <b>${fine.toLocaleString()}</b> points`, 'Wanted level cleared', 'Hazards off to drive on'].join(' &nbsp;·&nbsp; '), 4);
+    const near = this.dispatcher.units.filter((u) => !u.vehicle.disabled && !u.human)
+      .sort((a, b) => a.distanceTo(this.player.position) - b.distanceTo(this.player.position))[0];
+    this.say('gaveUp', [
+      (x) => `${x.cs}, driver's given up. Ticket issued. Resuming patrol.`,
+      (x) => `${x.cs}, vehicle stopped, driver co-operating. Dealt with. Back on patrol.`,
+    ], { cs: near ? near.callsign : 'U1' }, true, { final: true });
+    if (this.known) this.known.file = null;
+    this._news('gaveup');
+    this.dispatcher.standDown();
+    this.heat.reset();
   }
 
   /**
@@ -2650,6 +2720,7 @@ class Game {
       'Control, nothing further. Back to patrol.',
     ], {}, true);
     this.score.onEscaped(this.heat.peak);
+    this._news('escaped');
     if (session.active && session.isHost) session.sendEvent('escaped');
     this.dispatcher.standDown();
     this.heat.reset();
@@ -3111,6 +3182,14 @@ class Game {
     // sits by WASD, and no typed shortcut (five, st, log) has one in it.
     // The phone's SIRENS button presses it (core/touch.js).
     const me = this.player;
+    // Q, not in a police car: your hazards. At one or two stars, hazards on and stopped for the police is giving up (Game.givingUp).
+    if (me && !me.isPolice && !me.isAircraft && i.tapped('KeyQ') && !this.outcome) {
+      me.hazards = !me.hazards;
+      const t = this.heat.tier;
+      this.hud.toast(!me.hazards ? 'HAZARDS OFF'
+        : t >= GIVE_UP_MAX + 1 ? 'HAZARDS ON · TOO LATE TO GIVE UP AT THIS LEVEL'
+          : t > 0 ? 'HAZARDS ON · STOP AND WAIT FOR THE POLICE TO GIVE UP' : 'HAZARDS ON');
+    }
     if (me && me.isPolice && !me.isAircraft) {
       // Switched on for you when somebody becomes wanted, as the lights always
       // were in a multiplayer chase; from then on Q has the last word.
@@ -4163,6 +4242,7 @@ class Game {
         this.lockdown.update(dt);
       }
       this.commentary.update(dt);
+      this._chaseStats();
       // After the heat, so an arrest is seen the frame it happens and the stars are put back to five.
       if (this.daily) this.daily.update(dt);
     } else {
@@ -4317,12 +4397,30 @@ class Game {
     if (!witness && this.airSees) witness = this.aircraft;
 
     if (this.heat.value <= 0) {
-      if (!witness) return;
+      // No police to see it: a driver who did may phone it in (game/crashes.js witnessed).
+      if (!witness) { if (this._civilianSaw(p)) this.crashes.witnessed('redlight', p.position); return; }
       this.commentary.onRanRed(ahead.name, witness, true);
       this.heat.bump(1, 'running a red light');
     } else {
       this.commentary.onRanRed(ahead.name, witness, false);
     }
+  }
+
+  /**
+   * A traffic driver who could see `p` within `range` m: a witness. "A crime only counts if someone sees it or a phone call reports
+   * it" -- with no police about, a red light or dangerous driving went unseen, whoever was there.
+   */
+  _civilianSaw(p, range = WITNESS_RANGE) {
+    if (!this.traffic || !this.crashes) return false;
+    _v2.copy(p.position); _v2.y += 0.8;
+    for (const c of this.traffic.cars) {
+      const v = c.v;
+      if (!v || v.dormant || v.removed || v.isSuspect || v === p) continue;
+      if (dist2(v.position.x, v.position.z, p.position.x, p.position.z) > range) continue;
+      _v.copy(v.position); _v.y += 1.1;
+      if (hasLineOfSight(this.world, _v, _v2, 1.5)) return true;
+    }
+    return false;
   }
 
   _checkProvocation(dt) {
@@ -4354,6 +4452,12 @@ class Game {
       if (d < 120 && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting)) {
         this.heat.bump(1, 'driving dangerously');
       }
+    }
+    // And with no police to see it, a driver near you may phone it in (game/crashes.js witnessed): looked for once a second.
+    if (this.heat.value <= 0 && p === this.player && !p.isPolice && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting)
+        && this.clock - (this._witnessLook ?? -1e9) > 1) {
+      this._witnessLook = this.clock;
+      if (this._civilianSaw(p, WITNESS_DANGER)) this.crashes.witnessed('dangerous', p.position);
     }
 
     // Contact with a police car is always worth a look -- once. The impact
