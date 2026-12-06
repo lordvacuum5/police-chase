@@ -14,7 +14,13 @@ import { AI_ID, session } from '../net/session.js';
 import { SPRAY_COLOURS } from './garage.js';
 
 const MAP_PX = 1200;          // offscreen map resolution
-const MAP_SPAN = 470;         // metres visible on the minimap
+const MAP_SPAN = 470;
+/** The busted bar, once you are no longer pinned, s; the ticket bar after it was last drawn, ms. */
+const BUST_FREE_SHOW = 0.8;
+const BAR_HOLD_MS = 250;
+/** A toast: up this long, s, and a little longer for a long one, up to TOAST_MAX. */
+const TOAST_FOR = 3.2;
+const TOAST_MAX = 5.5;         // metres visible on the minimap
 /**
  * Metres visible once it is expanded. Enlarging the picture without widening
  * the crop was the original behaviour and it is not what anybody wants from
@@ -324,18 +330,25 @@ export class Hud {
     // ---- busted meter ----
     // Shown as soon as the clock starts, and kept up while it drains, so
     // breaking free reads as the bar falling rather than simply vanishing.
-    const show = heat.bustTimer > 0.01;
+    // Not for long once you are free, though: the clock drains at its own pace (Heat), and the bar sat there falling for seconds
+    // after the police had gone -- "they stay there too long". Gone BUST_FREE_SHOW s after the last moment you were pinned; back,
+    // where the clock has got to, if you are pinned again.
+    this._bustFree = heat.bustPinned ? 0 : (this._bustFree || 0) + dt;
+    const show = heat.bustTimer > 0.01 && this._bustFree < BUST_FREE_SHOW;
     if (show !== this._bustShown) {
       this._bustShown = show;
       this.bustEl.classList.toggle('on', show);
-      // Hazards on at one or two stars: the bar is giving up, not an arrest (Game.givingUp).
-      const giving = !!(this.game.givingUp && this.game.givingUp());
-      if (giving !== this._giving) {
-        this._giving = giving;
-        const label = document.getElementById('bustlabel');
-        if (label) label.textContent = giving ? 'GIVING UP' : 'BUSTED';
-      }
     }
+    // Hazards on at one or two stars: the bar is giving up, not an arrest (Game.givingUp).
+    const giving = show && !!(this.game.givingUp && this.game.givingUp());
+    if (giving !== this._giving) {
+      this._giving = giving;
+      const label = document.getElementById('bustlabel');
+      if (label) label.textContent = giving ? 'GIVING UP' : 'BUSTED';
+    }
+    // The bar under the stars for a ticket, insurance details or taking a car (Crashes._bar): gone a moment after it was last drawn.
+    const cr = this.game.crashes;
+    if (cr && cr.el && cr.el.classList.contains('on') && performance.now() - (cr.barAt || 0) > BAR_HOLD_MS) cr.el.classList.remove('on');
     if (show) {
       this.bustFill.style.width = (heat.bustProgress * 100).toFixed(1) + '%';
       this.bustSecs.textContent = heat.bustRemaining.toFixed(1);
@@ -581,12 +594,27 @@ export class Hud {
    * A word on screen for a moment: what a control did, when it has no other
    * visible answer. Deliberately small -- the banner is for the chase.
    */
-  toast(text) {
+  /**
+   * A word about what just happened. `kind`: 'info' (blue), 'warn' (red: the police know something), 'good' (green).
+   * "I don't really like the little black writing ... It's a little bit more modern ... And also caches up for a little bit longer."
+   * Written in sentence case whatever it was given in (the calls are in capitals), each part after a dot capitalised.
+   */
+  toast(text, kind = 'info') {
     if (!this.toastEl) return;
-    this.toastEl.textContent = text;
+    const t = sentence(String(text));
+    if (!this.toastText) {
+      this.toastEl.innerHTML = '<i></i><span></span>';
+      this.toastText = this.toastEl.querySelector('span');
+    }
+    this.toastText.textContent = t;
+    this.toastEl.dataset.kind = kind;
+    // Again from the start, so a second one in a row is seen to be a new one.
+    this.toastEl.classList.remove('on');
+    void this.toastEl.offsetWidth;
     this.toastEl.classList.add('on');
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), 1600);
+    const secs = Math.min(TOAST_MAX, TOAST_FOR + Math.max(0, t.length - 30) * 0.03);
+    this._toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), secs * 1000);
   }
 
   /**
@@ -1280,4 +1308,14 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
+}
+
+/** "CAR TAKEN · THE POLICE SAW YOU" as "Car taken · The police saw you"; anything with lower case in it as it is. */
+function sentence(t) {
+  if (/[a-z]/.test(t)) return t;
+  return t.split(' · ').map((p) => {
+    const l = p.toLowerCase();
+    const i = l.search(/[a-z]/);
+    return i < 0 ? l : l.slice(0, i) + l[i].toUpperCase() + l.slice(i + 1);
+  }).join(' · ');
 }

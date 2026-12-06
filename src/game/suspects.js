@@ -319,6 +319,21 @@ export class Suspects {
     s.units.push(u);
   }
 
+  /** `u` off whichever suspect it is on and back to the dispatcher: rammed by you, it is after you now (Game._checkProvocation). */
+  free(u) {
+    for (const s of this.list) {
+      const k = s.units.indexOf(u);
+      if (k < 0) continue;
+      s.units.splice(k, 1);
+      if (!u.vehicle || u.vehicle.removed) return;
+      u.vehicle.onCall = false;
+      u.suspectTier = undefined;
+      u.setRole(ROLE.PATROL);
+      this.game.dispatcher.adopt(u);
+      return;
+    }
+  }
+
   /** Every unit on `s` back to the dispatcher, on its beat. */
   _release(s) {
     for (const u of s.units) {

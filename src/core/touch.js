@@ -489,6 +489,8 @@ export class TouchControls {
     const st = this.game.steal, taking = !!(st && st.busy), stealable = taking || !!(st && st.can);
     if (stealable !== this._stealable) { this._stealable = stealable; this.stealBtn.hidden = !stealable; }
     if (taking !== this._taking) { this._taking = taking; this.stealBtn.classList.toggle('on', taking); }
+    const label = st && st._can && st._can.v ? 'GET IN' : 'TAKE CAR';
+    if (label !== this._stealLabel) { this._stealLabel = label; this.stealBtn.textContent = label; }
     const stuck = !!p && (p.flippedFor > 0.3);
     if (stuck !== this._stuck) {
       this._stuck = stuck;

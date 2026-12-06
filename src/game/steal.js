@@ -4,17 +4,23 @@
 // longer swap over time ... and also make a timer. And obviously, if the police see you switch, then like they should then know the
 // colour and the type of your car again."
 //
-// Stopped right next to a traffic car that has stopped too (at the lights, in a queue, pulled over), F -- or the TAKE CAR button on a
-// phone -- starts STEAL_FOR seconds of taking it, with a bar. Its driver sits there; drive off or let it go and the job is off. At the
-// end you are in it (game/vehicles.js stolenSpec: its body, the Badger's driving, the Runner's health) and your own car is left
-// where it stood, hazards off, until you are far from it.
+// Stopped right next to a traffic car that has stopped too (at the lights, in a queue, pulled over, one you have just hit), F -- or
+// the TAKE CAR button on a phone -- starts STEAL_FOR seconds of taking it, with a bar. Its driver sits there; drive off or let it go
+// and the job is off. At the end you are in it (game/vehicles.js stolenSpec: its body, the Badger's driving, the Runner's health) and
+// your car is left where it stood. A while later its owner reports it stolen (REPORT_*): on the radio, and on file (game/known.js),
+// so a patrol that sees it comes for a look. "It should be more like with reports of a stolen vehicle" -- not the police turning up
+// to take insurance details for a crash you are no longer there for: taking a car ends those (game/crashes.js).
+//
+// F by your own car, or one you left, gets you back in, in OWN_FOR seconds; it comes first. "You shouldn't have to press R to get back
+// in your own vehicle. It just should be F. And if you're near your vehicle, it takes priority."
 //
 // What the police make of it is game/known.js: in a chase, a car they did not see you get into is one they do not know, and a unit
-// has to have a proper look to know it is you (Dispatcher, RECOGNISE_*). Seen at it -- any time in those seconds -- and they know the
-// new car at once; at no stars, it is a car theft in front of the police, and a chase.
+// has to have a look to know it is you -- the quicker the stranger you drive (Dispatcher, RECOGNISE_*). Seen at it -- any time in
+// those seconds -- and they know the new car at once; at no stars, it is a car theft in front of the police, and a chase.
 // Not as the police, in the daily or the runner, in the air, or on a multiplayer guest (the traffic is the host's).
 
 import { stolenSpec } from './vehicles.js';
+import { lookOf } from './known.js';
 import { dist2 } from '../util/math.js';
 import { session } from '../net/session.js';
 
@@ -22,13 +28,17 @@ import { session } from '../net/session.js';
 export const STEAL_NEAR = 6.5;
 /** Both stopped: no faster than this, m/s. */
 export const STEAL_SLOW = 1.5;
-/** How long it takes, s. */
+/** How long it takes, s; getting back into a car of your own. */
 export const STEAL_FOR = 6;
+export const OWN_FOR = 1.5;
 /** You may roll this far, m, in that time; further and you have driven off. */
 const STEAL_DRIFT = 2.5;
-/** Your old car stays while you are this near it, m, or somebody can see it; at most this many are left about. */
+/** A car you took and left stays while you are this near it, m, or somebody can see it; at most this many. Your own always stays. */
 const LEFT_FAR = 300;
 const LEFT_MAX = 2;
+/** The owner rings it in this long after, s. */
+const REPORT_MIN = 15;
+const REPORT_MAX = 30;
 /** "F · TAKE THIS CAR", when one is there to take: not oftener than this, s, and only the first few times ever -- in a queue at the
  * lights there is always one. */
 const HINT_EVERY = 45;
@@ -38,118 +48,177 @@ const HINT_KEY = 'pc.stealhints';
 export class Steal {
   constructor(game) {
     this.game = game;
-    this.job = null;           // { c, t, at, seen }
-    this.left = [];            // your old cars, where you left them
+    this.job = null;           // { c (traffic) or v (one of yours), t, for, at, seen }
+    this.left = [];            // cars you got out of, where you left them
+    this.own = null;           // the car you started in, once you have left it
+    this.reports = [];         // { look, at, t }: stolen, not rung in yet
     this._hintAt = -1e9;
     this._can = null;
   }
 
-  /** The start of a run: no job, no old cars. Game.restart puts you back in your own car. */
+  /** The start of a run: no job, no cars left about. Game.restart puts you back in your own car. */
   reset() {
     if (this.job) this._cancel(null);
     const g = this.game;
     for (const v of this.left) if (v !== g.player) g.removeVehicle(v);
     this.left = [];
+    this.own = null;
+    this.reports = [];
   }
 
   get busy() { return !!this.job; }
 
-  /** May you take a car at all, here and now? */
+  /** Is a car there to take or get back into? For the phone's button. */
+  get can() { return !!this._can; }
+
+  /** May you change car at all, here and now? */
   _allowed() {
     const g = this.game, p = g.player, s = session;
     return !!(p && !p.isPolice && !p.isAircraft && !g.outcome && !g.daily && !g.runner && !g.openWorld && g.traffic
       && !(s && s.active && !s.isHost));
   }
 
-  /** The traffic car you could take now, or null. */
-  target() {
-    if (!this._allowed()) return null;
+  /** One of the cars you left, beside you: yours first. */
+  _mine() {
     const p = this.game.player;
-    if (p.speed > STEAL_SLOW) return null;
-    let best = null, bd = STEAL_NEAR;
-    for (const c of this.game.traffic.cars) {
-      const v = c.v;
-      if (!v || v.dormant || v.removed || v.disabled || v.isSuspect || v.fleeing || c.crash || v === p) continue;
-      if (Math.abs(v.speed || 0) > STEAL_SLOW) continue;
-      const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
-      if (d < bd) { bd = d; best = c; }
+    let best = null, bd = STEAL_NEAR + 1;
+    for (const v of this.left) {
+      if (v === p || v.removed || v.disabled) continue;
+      const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v === this.own ? 1 : 0);
+      if (d < bd) { bd = d; best = v; }
     }
     return best;
   }
 
-  /** F: start taking the car beside you, or stop. */
+  /** What F would do now: { v } a car of yours, { c } a traffic car, or null. */
+  target() {
+    if (!this._allowed()) return null;
+    const p = this.game.player;
+    if (p.speed > STEAL_SLOW) return null;
+    const mine = this._mine();
+    if (mine) return { v: mine };
+    let best = null, bd = STEAL_NEAR;
+    for (const c of this.game.traffic.cars) {
+      const v = c.v;
+      if (!v || v.dormant || v.removed || v.disabled || v.isSuspect || v.fleeing || v === p) continue;
+      if (Math.abs(v.speed || 0) > STEAL_SLOW) continue;
+      const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best && { c: best };
+  }
+
+  /** F: start taking the car beside you (or getting back into yours), or stop. */
   press() {
     const g = this.game;
     if (this.job) { this._cancel('STOPPED'); return; }
     if (!this._allowed()) return;
-    const c = this.target();
-    if (!c) { g.hud.toast('STOP RIGHT NEXT TO A STOPPED CAR TO TAKE IT'); return; }
+    const t = this.target();
+    if (!t) { g.hud.toast('Stop right next to a stopped car to take it'); return; }
     const p = g.player;
-    c.taking = true;
-    this.job = { c, t: 0, at: { x: p.position.x, z: p.position.z }, seen: false };
-    g.hud.toast('TAKING THE CAR · STAY PUT');
+    if (t.c) t.c.taking = true;
+    this.job = { c: t.c || null, v: t.v || null, t: 0, for: t.v ? OWN_FOR : STEAL_FOR, at: { x: p.position.x, z: p.position.z }, seen: false };
   }
 
   update(dt) {
     const g = this.game, p = g.player;
     this._tidy();
-    // Something to take: said once in a while, and the phone's button shows (core/touch.js reads `can`).
+    this._report(dt);
+    // Something to take: said the first few times, and the phone's button shows (core/touch.js reads `can`).
     this._can = this.job ? null : this.target();
-    if (this._can && g.clock - this._hintAt > HINT_EVERY && hints() < HINT_TIMES) {
+    if (this._can && this._can.c && g.clock - this._hintAt > HINT_EVERY && hints() < HINT_TIMES) {
       this._hintAt = g.clock;
       hinted();
-      g.hud.toast(g.touch && g.touch.enabled ? 'TAP TAKE CAR TO TAKE THIS ONE' : 'F · TAKE THIS CAR');
+      g.hud.toast(g.touch && g.touch.enabled ? 'Tap TAKE CAR to take this one' : 'F · take this car');
     }
     const j = this.job;
     if (!j) return;
-    const v = j.c.v;
-    if (!this._allowed() || !g.traffic.cars.includes(j.c) || !v || v.removed) { this._cancel('THE CAR HAS GONE'); return; }
-    if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('YOU MOVED OFF'); return; }
-    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > STEAL_NEAR + 2) { this._cancel('THE CAR HAS GONE'); return; }
+    const v = j.c ? j.c.v : j.v;
+    if (!this._allowed() || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
+    if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('you moved off'); return; }
+    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > STEAL_NEAR + 2) { this._cancel('the car has gone'); return; }
     // Watched at any time while you are at it.
     if (g.dispatcher && g.dispatcher.knowledge.seen) j.seen = true;
     j.t += dt;
-    if (g.crashes) g.crashes._bar(j.t / STEAL_FOR, Math.max(0, STEAL_FOR - j.t), 'TAKING THE CAR');
-    if (j.t >= STEAL_FOR) this._swap();
+    if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.c ? 'TAKING THE CAR' : 'GETTING BACK IN');
+    if (j.t >= j.for) { if (j.c) this._swap(); else this._back(); }
   }
-
-  /** Is a car there to take? For the phone's button. */
-  get can() { return !!this._can; }
 
   _cancel(why) {
     const j = this.job;
     this.job = null;
     if (j && j.c) j.c.taking = false;
-    if (why) this.game.hud.toast(`NOT TAKEN · ${why}`);
+    if (why) this.game.hud.toast(`Not taken · ${why}`);
+  }
+
+  /** You get out: `old` stays where it is, on the handbrake. */
+  _leave(old) {
+    old.hazards = false;
+    old.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+    if (!this.own && !(old.spec && old.spec.stolen)) this.own = old;
+    if (!this.left.includes(old)) this.left.push(old);
   }
 
   _swap() {
     const g = this.game, j = this.job, c = j.c, t = c.v, old = g.player;
     this.job = null;
+    // A crash you were in is over: you have gone. Its car may be this one.
+    if (g.crashes && g.crashes.scenes.length) g.crashes.reset();
     const kind = t.specKey, colour = c.paint;
     const at = { x: t.position.x, y: t.position.y, z: t.position.z };
     const heading = Math.atan2(t.forward.x, t.forward.z);
+    c.taking = false;
     g.traffic._remove(c);
     const v = g.createVehicle(kind, kind, at, heading, { paint: colour, spec: stolenSpec(kind) });
     v.ownColour = colour;
     v.paint = 0;
     v.lampPhase = old.lampPhase;
-    old.hazards = false;
-    old.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
-    this.left.push(old);
+    this._leave(old);
     g.player = v;
     if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(v);
+    // Seen taking it, the police know already; otherwise its owner rings it in.
+    if (!j.seen) this.reports.push({ look: lookOf(v), at, t: REPORT_MIN + Math.random() * (REPORT_MAX - REPORT_MIN) });
     g.onCarTaken(old, v, j.seen);
   }
 
-  /** Your old cars: held on the handbrake where you left them, and gone once you are far off and nobody can see them. */
+  /** Back into a car you left. */
+  _back() {
+    const g = this.game, j = this.job, v = j.v, old = g.player;
+    this.job = null;
+    this.left.splice(this.left.indexOf(v), 1);
+    this._leave(old);
+    g.player = v;
+    if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(v);
+    if (j.seen && g.known) g.known.seenAs();
+    g.hud.toast(v === this.own ? 'Back in your own car' : 'Back in the car');
+  }
+
+  /** The owners ringing in. */
+  _report(dt) {
+    const g = this.game;
+    for (const r of this.reports.slice()) {
+      r.t -= dt;
+      if (r.t > 0) continue;
+      this.reports.splice(this.reports.indexOf(r), 1);
+      if (g.outcome) continue;
+      g.say('stolenReport', [
+        (x) => `Control, any units, a vehicle has been reported stolen ${x.road}. Look out for it.`,
+        (x) => `Control, all units, report of a stolen car ${x.road}. Details circulated.`,
+      ], { road: g.roadName(r.at) }, false, { force: true, low: false });
+      if (g.known) g.known.onFile(r.look, 'stolen');
+    }
+  }
+
+  /** The cars you left: held on the handbrake where they are; one you took gone once you are far off and nobody can see it. */
   _tidy() {
     const g = this.game, p = g.player;
     for (const v of this.left.slice()) {
       if (v === p) { this.left.splice(this.left.indexOf(v), 1); continue; }
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+      if (v === this.own) continue;
+      const others = this.left.filter((x) => x !== this.own);
       const far = dist2(v.position.x, v.position.z, p.position.x, p.position.z) > LEFT_FAR;
-      const many = this.left.length > LEFT_MAX && v === this.left[0];
+      const many = others.length > LEFT_MAX && v === others[0];
       if ((far || many) && !(g.seenByAnyone && g.seenByAnyone(v.position))) {
         this.left.splice(this.left.indexOf(v), 1);
         g.removeVehicle(v);

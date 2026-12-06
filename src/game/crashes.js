@@ -136,7 +136,8 @@ export class Crashes {
         if (s.kind === 'car') this._bar(s.together / EXCHANGE_FOR, Math.max(0, EXCHANGE_FOR - s.together), 'EXCHANGING DETAILS');
       }
     }
-    if (!ticketing && this.el && !(this.game.steal && this.game.steal.busy)) this.el.classList.remove('on');
+    // Not hidden here: the HUD hides it a moment after the last _bar (Hud.update), whoever drew it. It was hidden only here, and
+    // this stops running the moment you are wanted, so a bar up then stayed up: "they stay there too long".
   }
 
   // ---------------------------------------------------------------- a car
@@ -184,7 +185,7 @@ export class Crashes {
     c.crash = true;                         // Traffic: onto the verge, hazards on, stopped
     hit.hazards = true;
     this.scenes.push({ kind: 'car', c, v: hit, t: 0, together: 0, phase: 'stopped', blip: 0, wait: 0, seen: this._asSeen() });
-    g.hud.toast('YOU HIT A CAR · STOP RIGHT BY IT WHEN IT HAS PULLED OVER');
+    // No toast: "if you hit a civilian vehicle, it doesn't need to say that ... It's only stuff that you really need to know".
   }
 
   _car(dt, s, p) {
@@ -268,7 +269,6 @@ export class Crashes {
     // Reported, and a car sent, a few seconds on (REPORT_MIN..REPORT_MAX).
     this.scenes.push({ kind: 'parked', car, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0, blip: 0, wait: 0,
       seen: this._asSeen() });
-    g.hud.toast('YOU HIT A PARKED CAR · WAIT FOR THE POLICE');
   }
 
   /**
@@ -282,7 +282,7 @@ export class Crashes {
     this._witnessAt = g.clock;
     this.scenes.push({ kind: 'witness', what, at: { x: at.x, y: at.y, z: at.z }, t: 0, unit: null, phase: 'reporting', delay: reportDelay(),
       got: 0, blip: 0, wait: 0, seen: this._asSeen() });
-    g.hud.toast(what === 'redlight' ? 'A WITNESS SAW YOU RUN THE RED · CALLING THE POLICE' : 'A WITNESS IS CALLING THE POLICE');
+    g.hud.toast(what === 'redlight' ? 'A witness saw you run the red · calling the police' : 'A witness is calling the police', 'warn');
     return true;
   }
 
@@ -525,6 +525,7 @@ export class Crashes {
     if (!this.label) this.label = document.getElementById('ticketlabel');
     if (this.label && this.label.textContent !== label) this.label.textContent = label;
     this.el.classList.add('on');
+    this.barAt = performance.now();
     this.fill.style.width = `${Math.round(Math.min(1, f) * 100)}%`;
     this.secs.textContent = left.toFixed(1);
   }

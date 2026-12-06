@@ -11638,3 +11638,44 @@ just been stolen in front of a patrol unit", both red. Restart: back in the Runn
 
 Not done: in multiplayer the other machines draw a host's taken car in its model's default colour (only a respray index goes over
 the wire).
+
+### Taken cars, second go: on top of the hills, rams count, F back into yours, a stolen-car report, how you drive gives you away; toasts and bars (2026-12-06)
+
+What the player found driving one: "I just went inside the map ... It just seems to go through the map quite a lot, through the
+ground." "If I've stolen a car, if I just hit a police car, it doesn't care ... it was chasing another vehicle ... I was ramming
+it." "You shouldn't have to press R to get back in your own vehicle. It just should be F. And if you're near your vehicle, it
+takes priority." "I hit a civilian car and then stole their vehicle, and then the police car came and said taking their
+information. Makes no sense. It should be more like with reports of a stolen vehicle."
+
+- **Through the ground.** stolenSpec kept the traffic flag, and a traffic car's body does not meet the hills (physics/vehicle.js:
+  traffic stays on its roads). Jumping onto five hillsides on Haldon at 22 m/s from 6 m up: before, 120 frames under the ground,
+  down to 6.3 m, three of five landings ending under it; now 17 frames, at most 5 cm, none (the Badger: 8 frames, 6 cm).
+- **Rams.** Hitting a police car in a car they do not know is you, at once; one busy with a fleeing civilian drops it and joins
+  the force on you (suspects.free). Measured: rammed, both icons red at once.
+- **F back in.** Your own car stays put however far you go; F beside it (or a car you took and left) gets you back in, in 1.5
+  s, and comes before any traffic car. The phone's button reads GET IN.
+- **The stolen-car report.** Taking a car the police did not see you take: 15-30 s later, "a vehicle has been reported stolen
+  on Bellamy Road", and it goes on file (reason 'stolen'): a patrol that sees it comes for a look ("Vehicle matching the stolen
+  car"). Taking a car ends any crash you were in, so no insurance details for a driver who has gone, and the car you hit can be
+  taken. In a chase the report is on file for after, not a giveaway.
+- **How you drive.** "If you act very much like a normal civilian vehicle and be very slow ... they're less likely to recognise
+  you ... I think they should still be able to recognise you, otherwise it feels a little bit too easy ... shoot past them
+  relatively fast and kind of driving a bit off the road and a bit weird ... they engage pursuit of you most of the time."
+  A unit with you in sight within 70 m (fully within 20) builds a look at 0.08 a second driving like traffic, up to 2 a second
+  flat out (30 to 60 mph), on grass (0.6 of that), sliding (0.8), or just after hitting something (all of it); 3 of look and it is
+  you. Measured: stopped 15 m from a unit for 10 s, 0.8 of 3, still unknown; 12 s stopped right by one, still unknown; then
+  carried past at 100 km/h, known 1.1 s later.
+- **Toasts.** "I don't really like the little black writing ... a little bit more modern ... caches up for a little bit longer."
+  Frosted glass, a coloured bar (blue; red when the police know something; green), sentence case, a plain sans font; 3.2 s, up to
+  5.5 for a long one (was 1.6). Gone: "you hit a car, stop right by it" and "you hit a parked car": "It's only stuff that you really
+  need to know".
+- **Bars that stayed up.** The ticket / insurance / taking-a-car bar was only ever hidden by the crash code, which stops the
+  moment you are wanted, so one up then stayed up. The HUD now hides it 250 ms after it was last drawn, whoever drew it. The
+  busted bar goes 0.8 s after you are no longer pinned; the arrest clock underneath is as it was (drains at 2.2x), so five stars
+  is no easier.
+
+Left as it was: a respray. "Kind of what I said with the appearance of the car kind of goes for the same thing with the
+respraying ... But I think if you respray paint the car, no ... I don't know." Respraying is at no stars only, so it never meets
+the in-chase look; a resprayed car is simply not the one on file.
+
+Voice VERSION 18; 1095 of 1095 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.

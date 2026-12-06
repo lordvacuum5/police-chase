@@ -56,13 +56,24 @@ const BEHIND_ANY = 600;
  */
 export const TRACK_SECONDS = 3;
 /**
- * In a car they have not seen you in (game/known.js disguised, after game/steal.js): a unit has to have you in sight within
- * RECOGNISE_NEAR m for RECOGNISE_FOR s in all to know it is you, or see you going faster than RECOGNISE_FAST m/s (60 mph), which
- * is driving like the getaway car. The look drains at half the rate it fills. "Swap cars to lose them."
+ * In a car they have not seen you in (game/known.js disguised, after game/steal.js), how you drive gives you away. "If you act very
+ * much like a normal civilian vehicle and be very slow and kind of do everything properly, then they're less likely to recognise you
+ * ... I think they should still be able to recognise you, otherwise it feels a little bit too easy ... if you're trying to shoot past
+ * them relatively fast and kind of driving a bit off the road and a bit weird ... they engage pursuit of you most of the time."
+ * A unit with you in sight within RECOGNISE_RANGE m (fully within RECOGNISE_CLOSE) builds a look at RECOGNISE_CALM a second driving
+ * like traffic, up to RECOGNISE_WILD a second at the worst: past RECOGNISE_SLOW to RECOGNISE_FAST m/s (30 to 60 mph), on the grass,
+ * sliding, or just hit something. RECOGNISE_FOR of look and it is you. It drains at RECOGNISE_DRAIN a second out of their sight.
+ * Calm, right beside one: 37 s. Flat out past one: 1.5 s. Hitting a police car: at once (Game._checkProvocation).
  */
-export const RECOGNISE_NEAR = 30;
+export const RECOGNISE_RANGE = 70;
+export const RECOGNISE_CLOSE = 20;
 export const RECOGNISE_FOR = 3;
+export const RECOGNISE_CALM = 0.08;
+export const RECOGNISE_WILD = 2;
+export const RECOGNISE_SLOW = 30 * 0.44704;
 export const RECOGNISE_FAST = 60 * 0.44704;
+const RECOGNISE_DRAIN = 0.5;
+const RECOGNISE_HIT = 2;
 
 /**
  * How long they keep driving at your last known position before admitting they
@@ -459,7 +470,8 @@ export class Dispatcher {
     // Not the car they saw you in (game/steal.js): see below.
     const known = this.game.known;
     const disguised = !!(known && known.disguised && target === this.game.player);
-    let nearBy = null, fastBy = null;
+    let lookBy = null, lookRate = 0;
+    const wild = disguised ? this._suspicion(target) : 0;
 
     // Cars chasing a civilian are off this board but not blind: "if the police cars
     // are in pursuit of a traffic vehicle, they cannot get in a pursuit with you."
@@ -482,10 +494,13 @@ export class Dispatcher {
       _tgt.copy(target.position); _tgt.y += 0.8;
       if (!hasLineOfSight(this.game.world, _eye, _tgt, 1.5)) continue;
 
-      // Seen, but in a car they do not know: only near, or going like the getaway car, is it you.
+      // Seen, but in a car they do not know: a look, quicker the nearer and the stranger the driving (RECOGNISE_*).
       if (disguised) {
-        if (target.speed > RECOGNISE_FAST) fastBy = u;
-        else if (d < RECOGNISE_NEAR) nearBy = u;
+        if (d < RECOGNISE_RANGE) {
+          const near = d < RECOGNISE_CLOSE ? 1 : 1 - (d - RECOGNISE_CLOSE) / (RECOGNISE_RANGE - RECOGNISE_CLOSE);
+          const rate = near * (RECOGNISE_CALM + wild * (RECOGNISE_WILD - RECOGNISE_CALM));
+          if (rate > lookRate) { lookRate = rate; lookBy = u; }
+        }
         continue;
       }
 
@@ -493,14 +508,8 @@ export class Dispatcher {
       best = d;
     }
     if (disguised) {
-      this.recogniseLook = nearBy ? (this.recogniseLook || 0) + dt : Math.max(0, (this.recogniseLook || 0) - dt * 0.5);
-      const by = fastBy || (this.recogniseLook >= RECOGNISE_FOR ? nearBy : null);
-      if (by) {
-        this.recogniseLook = 0;
-        known.seenAs();
-        if (this.game.onSwapRecognised) this.game.onSwapRecognised(by);
-        spotter = by;
-      }
+      this.recogniseLook = lookBy ? (this.recogniseLook || 0) + lookRate * dt : Math.max(0, (this.recogniseLook || 0) - dt * RECOGNISE_DRAIN);
+      if (lookBy && this.recogniseLook >= RECOGNISE_FOR) { this.recognise(lookBy); spotter = lookBy; }
     } else this.recogniseLook = 0;
 
     // Air support sees over the rooftops. It is a spotter like any other, but
@@ -1699,6 +1708,25 @@ export class Dispatcher {
   }
 
   /** Called by the game when the player rams a unit. */
+  /** How much like the getaway car you are driving, 0 to 1 (RECOGNISE_*). */
+  _suspicion(v) {
+    const fwd = Math.abs(v.forwardSpeed || v.speed || 0);
+    let s = clamp01((fwd - RECOGNISE_SLOW) / (RECOGNISE_FAST - RECOGNISE_SLOW));
+    if (v._onLoose && v._onLoose() && fwd > 3) s = Math.max(s, 0.6);
+    if (v.isDrifting) s = Math.max(s, 0.8);
+    if (v.lastImpactAt && performance.now() - v.lastImpactAt < RECOGNISE_HIT * 1000 && (v.lastImpact || 0) > 2) s = 1;
+    return s;
+  }
+
+  /** In a car they did not know (game/known.js disguised): `u` knows it is you now. */
+  recognise(u) {
+    const known = this.game.known;
+    this.recogniseLook = 0;
+    if (!known || !known.disguised) return;
+    known.seenAs();
+    if (this.game.onSwapRecognised) this.game.onSwapRecognised(u);
+  }
+
   onRammed(unit) {
     this.pitCooldown = Math.min(this.pitCooldown, 1.0);
   }

@@ -712,7 +712,10 @@ export function stolenSpec(kind) {
     name: t.name, body: t.body, dims: t.dims, colliderY: t.colliderY, wheelbase: t.wheelbase, trackFront: t.trackFront,
     trackRear: t.trackRear, wheelRadius: t.wheelRadius, wheelWidth: t.wheelWidth, wheelMass: t.wheelMass,
     suspension: Object.assign({}, b.suspension, { mountY: t.suspension.mountY, rest: t.suspension.rest, travel: t.suspension.travel }),
-    durability: r.durability, wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, traffic: true, stolen: true,
+    durability: r.durability, wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, stolen: true,
+    // Not `traffic`: that lets the body through the hills (physics/vehicle.js), and a stolen car went into the ground: "it just seems to go
+    // through the map quite a lot, through the ground".
+    traffic: false,
   });
 }
 

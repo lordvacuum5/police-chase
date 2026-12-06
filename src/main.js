@@ -2694,9 +2694,9 @@ class Game {
           (x) => 'Control, all units be advised, suspect has changed vehicles. Stay with them.',
         ], {}, true, { force: true });
       }
-      this.hud.toast('CAR TAKEN · THE POLICE SAW YOU');
+      this.hud.toast('Car taken · the police saw you', 'warn');
     } else {
-      this.hud.toast(h.value > 0 || this.known.file ? 'CAR TAKEN · THE POLICE DO NOT KNOW THIS ONE' : 'CAR TAKEN');
+      this.hud.toast(h.value > 0 ? 'Car taken · the police do not know this one' : 'Car taken · the owner will report it', 'good');
     }
   }
 
@@ -2706,7 +2706,7 @@ class Game {
       (x) => `Control, ${x.cs}. That's our suspect. They've switched vehicles. All units.`,
       (x) => `Control, ${x.cs}. Eyes on the suspect, they're in a different car now.`,
     ], { cs: u.callsign || 'unit' }, true, { force: true });
-    this.hud.toast('SPOTTED · THEY KNOW THIS CAR NOW');
+    this.hud.toast('Spotted · they know this car now', 'warn');
   }
 
   onGaveUp() {
@@ -4524,6 +4524,10 @@ class Game {
       // Whatever it was doing: one chasing a civilian is on the suspect's list.
       for (const u of this.dispatcher.units.concat(this.suspects.units())) {
         if (u.distanceTo(p.position) < 6.5) {
+          // One after a fleeing civilian drops it and turns on you; in a car they did not know (game/steal.js), that is you.
+          // "If I've stolen a car, if I just hit a police car, it doesn't care ... it was chasing another vehicle ... I was ramming it."
+          if (p === this.player && this.suspects.free) this.suspects.free(u);
+          if (p === this.player) this.dispatcher.recognise(u);
           if (this.heat.value <= 0) this.heat.bump(1, 'ramming a patrol car');
           this.dispatcher.onRammed(u);
           break;

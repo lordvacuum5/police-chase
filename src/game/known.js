@@ -89,6 +89,7 @@ export class KnownCar {
     // In a chase, the car the force has seen you in (lookOf): "if the police see you switch, then like they should then know the
     // colour and the type of your car again". Not seen in the car you are in now, and they do not know it (Dispatcher: disguised).
     this.chaseLook = null;
+    this._filed = null;
     this.stop = null;          // { unit, look, t, blipIn }
     this.look = 0;
     this.again = 0;
@@ -123,6 +124,12 @@ export class KnownCar {
     return !!(h && h.value > 0 && c && p && !p.isPolice && (c.kind !== p.specKey || c.colour !== colourOf(p)));
   }
 
+  /** A car put on file by a report (game/steal.js, stolen): what it is, and the level on file kept. */
+  onFile(look, reason) {
+    const was = this.file;
+    this.file = { kind: look.kind, colour: look.colour, tier: Math.max(1, was ? was.tier : 1), reason };
+  }
+
   /** The force has seen you, in the car you are in: that is the car now. */
   seenAs() {
     this.chaseLook = lookOf(this.game.player);
@@ -148,11 +155,14 @@ export class KnownCar {
     else if (d.knowledge.seen && !this.disguised) this.seenAs();
     // On file, or the level on file raised, as the chase climbs: the car they have seen, which after an unseen swap (game/steal.js)
     // is not the one you are in.
-    const look = this.chaseLook;
+    // Only when what they have seen changes: a stolen car reported in the meantime (onFile) stays on file until they see you again.
+    const look = this.chaseLook, key = look && `${look.kind}|${look.colour}`;
     if (h.tier >= KNOWN_FROM && look) {
       const f = this.file;
-      if (!f || f.kind !== look.kind || f.colour !== look.colour) this.file = { kind: look.kind, colour: look.colour, tier: h.tier, reason: 'chase' };
-      else { f.tier = Math.max(f.tier, h.tier); f.reason = 'chase'; }
+      if (!f || (key !== this._filed && (f.kind !== look.kind || f.colour !== look.colour))) {
+        this.file = { kind: look.kind, colour: look.colour, tier: h.tier, reason: 'chase' };
+      } else if (f.kind === look.kind && f.colour === look.colour) { f.tier = Math.max(f.tier, h.tier); f.reason = 'chase'; }
+      this._filed = key;
     }
     this.again = Math.max(0, this.again - dt);
     if (!this.recognisable) { if (this.stop) this._release(); return; }
@@ -213,6 +223,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the one that hit a parked car. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think that's the car that hit the parked car. Checking it out.`,
+    ] : why === 'stolen' ? [
+      (x) => `Control, ${x.cs}. Vehicle matching the stolen car. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Think I've got the stolen vehicle. Pulling it over.`,
     ] : why === 'redlight' || why === 'dangerous' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the caller's description. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the car that was reported. Pulling it over.`,
@@ -292,7 +305,7 @@ export class KnownCar {
     const why = this.file.reason;
     if (h.value <= 0) {
       h.bump(1, why === 'hitrun' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'redlight' ? 'running a red light'
-        : why === 'dangerous' ? 'driving dangerously' : 'matching an earlier suspect');
+        : why === 'dangerous' ? 'driving dangerously' : why === 'stolen' ? 'stealing a car' : 'matching an earlier suspect');
     }
     if (h.value < tier) h.value = tier;
     h.peak = Math.max(h.peak, h.value);
@@ -302,6 +315,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the car that damaged the parked vehicle.`,
       (x) => `Control, ${x.cs}. Positive match on the car that hit the parked car.`,
+    ] : why === 'stolen' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the stolen vehicle. All units.`,
+      (x) => `Control, ${x.cs}. Positive match on the stolen car. Requesting backup.`,
     ] : why === 'redlight' || why === 'dangerous' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the car the caller reported. All units.`,
       (x) => `Control, ${x.cs}. Positive match on the reported vehicle. Requesting backup.`,
