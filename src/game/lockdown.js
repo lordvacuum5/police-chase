@@ -227,7 +227,7 @@ export class Lockdown {
     k.confidence = 1;
     g.say('lockCamera', [
       (v) => `Control, cameras have them ${v.road}. All units.`,
-      (v) => `Control, camera hit ${v.road}. Close it down.`,
+      (v) => `Control, camera has them ${v.road}. Close it down.`,
       (v) => `Control, they're on camera ${v.road}. Move in.`,
     ], { road: g.roadName(p.position) }, true, { every: 10 });
   }

@@ -1117,7 +1117,7 @@ export class Dispatcher {
           'All units, box them in.',
           'Control, all units, box formation.',
           'All units, form the box.',
-          'Control, close them down. Box.',
+          'Control, close them down. Box them in.',
         ], {}, true, { every: 40 });
       }
     }
@@ -1289,7 +1289,7 @@ export class Dispatcher {
         // with a preposition of its own.
         this.game.say('rhino', [
           (v) => `${v.cs}, van's coming at them ${v.road}. Brace.`,
-          (v) => `All units, van the wrong way ${v.road}. Stand clear.`,
+          (v) => `All units, van coming the wrong way ${v.road}. Stand clear.`,
           (v) => `${v.cs}, coming the other way ${v.road}. Stand clear.`,
           (v) => `Control, ${v.cs} going head-on. All units, hold back.`,
         ], { cs: u.callsign, road: this.game.roadName(u.position) }, true, { every: 25 });

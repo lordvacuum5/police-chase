@@ -70,6 +70,62 @@ const _boxD = { x: 0, y: 0, z: 0 };
  */
 const TIER_SECONDS = [80, 80, 105, 100, 115];
 
+/**
+ * Control's call when a chase starts, by why. It was one sentence with the reason dropped in -- "Control, all units, vehicle
+ * driving dangerously. Respond.", "a vehicle a hit and run", "report of a vehicle a request from the control room" -- and "some
+ * of the things they say aren't ... really bad English ... they don't sound like a real person would say that." Each its own now.
+ */
+const CHASE_CALLS = {
+  'failing to stop': [
+    'Control, all units, vehicle failing to stop. Respond.',
+    'Control, any units, a vehicle has failed to stop for police.',
+  ],
+  'driving dangerously': [
+    'Control, all units, a vehicle being driven dangerously. Respond.',
+    'Control, any units, reports of a vehicle driving dangerously.',
+  ],
+  'speeding': [
+    'Control, all units, a vehicle speeding through the area. Respond.',
+    'Control, any units, report of a vehicle at excessive speed.',
+  ],
+  'running a red light': [
+    'Control, all units, a vehicle has run a red light and failed to stop. Respond.',
+    'Control, any units, report of a vehicle going through a red light.',
+  ],
+  'ramming a patrol car': [
+    'Control, all units, a vehicle has rammed a patrol car. Respond.',
+    'Control, all units be advised, a patrol car has been rammed. Respond.',
+  ],
+  'obstructing a police officer': [
+    'Control, all units, a vehicle has obstructed an officer and made off. Respond.',
+    'Control, any units, vehicle making off after obstructing an officer.',
+  ],
+  'obstructing traffic': [
+    'Control, all units, a vehicle blocking traffic has made off. Respond.',
+    'Control, any units, vehicle was holding up traffic and is now making off.',
+  ],
+  'a hit and run': [
+    'Control, all units, a vehicle involved in a hit and run. Respond.',
+    'Control, any units, hit and run, the vehicle has made off.',
+  ],
+  'damaging a parked car': [
+    'Control, all units, a vehicle has hit a parked car and driven off. Respond.',
+    'Control, any units, report of a vehicle damaging a parked car and making off.',
+  ],
+  'matching an earlier suspect': [
+    'Control, all units, vehicle matching an earlier suspect is making off. Respond.',
+    'Control, any units, that is the suspect vehicle from earlier. Respond.',
+  ],
+  'a request from the control room': [
+    'Control, all units, we have a vehicle of interest. Respond.',
+    'Control, all units, pursuit requested on a vehicle. Respond.',
+  ],
+  'the daily challenge': [
+    'Control, all units, vehicle making off at speed. Respond.',
+    'Control, all units, we have a vehicle failing to stop. Respond.',
+  ],
+};
+
 export class Heat {
   constructor(game) {
     this.game = game;
@@ -107,11 +163,7 @@ export class Heat {
       // Game.quarry.
       const hunted = this.game.quarry || this.game.player;
       if (this.game.dispatcher) this.game.dispatcher.beginChase(hunted && hunted.position);
-      this.game.say('chase-start', [
-        (v) => `Control, all units, vehicle ${v.reason}. Respond.`,
-        (v) => `Control, any units, a vehicle ${v.reason}.`,
-        (v) => `Control, all units, report of a vehicle ${v.reason}.`,
-      ], { reason }, true);
+      this.game.say('chase-start', CHASE_CALLS[reason] || CHASE_CALLS['failing to stop'], {}, true);
     } else {
       this.value = clamp(this.value + amount, 0, MAX);
     }

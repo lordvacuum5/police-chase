@@ -43,6 +43,8 @@ public sealed class Rooms
         /// </summary>
         public bool Night { get; set; }
         public bool Rain { get; set; }
+        /// <summary>Snow (it was sent as rain, and everyone else had rain: "Snow doesn't work on multiplayer. It shows rain.")</summary>
+        public bool Snow { get; set; }
         public string? EscapeeId { get; set; }
         public DateTimeOffset EmptySince { get; set; }
         public ConcurrentDictionary<string, Player> Players { get; } = new();
@@ -57,7 +59,7 @@ public sealed class Rooms
     /// one person in it.
     /// </summary>
     public (Room? room, Player? player, string? error) Enter(
-        string roomName, string id, string name, string map, bool night, bool rain, bool create)
+        string roomName, string id, string name, string map, bool night, bool rain, bool create, bool snow = false)
     {
         Sweep();
         if (create)
@@ -68,6 +70,7 @@ public sealed class Rooms
                 Map = string.IsNullOrWhiteSpace(map) ? "ashfield" : map,
                 Night = night,
                 Rain = rain,
+                Snow = snow,
             };
             if (!_rooms.TryAdd(roomName, fresh))
             {

@@ -46,6 +46,21 @@ const DESCRIBE = {
 
 /** Minimum seconds between any two lines of commentary. */
 const GAP = 9;
+/**
+ * Air support's running commentary while it has the car in the light, s apart: "the helicopter ... I think it should give updates
+ * of where my position is occasionally." It said where you were every 30 s at best, as a routine line (only into real quiet on the
+ * net), and the lock call was lost when the net was busy at the moment of the lock: in three minutes at four stars with 51 s of
+ * the car in the light, it said nothing.
+ */
+const HELI_EVERY = 20;
+/** Out of the light this long, s, after having it: air support says where it lost the car. */
+const HELI_LOST_AFTER = 3;
+/**
+ * After a unit says it has been rammed, s: Control warns everyone. "Control says all units be advised, subject is driving
+ * dangerously and ramming patrol units." Not oftener than RAM_ADVISE_EVERY.
+ */
+const RAM_ADVISE_AFTER = 3;
+const RAM_ADVISE_EVERY = 90;
 
 /** " on Eighth Street", or nothing. */
 const on = (road) => (road ? ' ' + road : '');
@@ -75,6 +90,9 @@ export class Commentary {
     this.disabled = new Set();
     this.heliLocked = false;
     this.heliTimer = 0;
+    this.heliOutFor = 0;
+    this.rams = 0;
+    this.ramAdviseIn = null;
     this.lastImpactAt = 0;
     // Whether anyone has called primary yet this chase. The first call is the
     // one that describes the car; a unit taking over later just says so.
@@ -179,6 +197,7 @@ export class Commentary {
     }
 
     const k = d.knowledge;
+    this._ramAdvise(dt);
     this._escalation(heat);
     this._roles(d, p, k);
     this._unitsDown(d);
@@ -195,6 +214,7 @@ export class Commentary {
       this._crashes(p);
       this._helicopter(dt, p);
     } else {
+      this._heliLost(dt, p);
       this.seenFor = 0;
       this.lostFor += dt;
       this._lost(dt, k);
@@ -325,7 +345,7 @@ export class Commentary {
       lines = [
         (x) => `${x.cs}, they're slowing${on(x.road)}.`,
         (x) => `${x.cs}, almost stopped, stand by.`,
-        (x) => `${x.cs}, crawling now. Could bail.`,
+        (x) => `${x.cs}, they're crawling now. Driver might bail.`,
       ];
     } else if (snap && snap.edge.kind === 'motorway') {
       kind = 'run-motorway';
@@ -344,14 +364,14 @@ export class Commentary {
     } else if (kph > 150) {
       kind = 'run-fast';
       lines = [
-        (x) => `${x.cs}, speeds ${x.speed}. Losing ground.`,
+        (x) => `${x.cs}, doing ${x.speed}. Losing ground.`,
         (x) => `${x.cs}, ${x.speed} plus, ${x.dir}.`,
         (x) => `${x.cs}, ${x.speed}, very dangerous driving.`,
       ];
     } else {
       kind = 'run';
       lines = [
-        (x) => `${x.cs}, ${x.dir}${on(x.road)}, ${x.speed}.`,
+        (x) => `${x.cs}, ${x.dir}${on(x.road)}, doing ${x.speed}.`,
         (x) => `${x.cs}, still with them, ${x.dir}.`,
         (x) => `${x.cs}, speed ${x.speed}, ${x.dir}.`,
         (x) => `${x.cs}, no change${on(x.road)}.`,
@@ -430,18 +450,22 @@ export class Commentary {
     const d = this.game.dispatcher;
     const rammed = d.units.find((u) => u.distanceTo(p.position) < 6.5);
     if (rammed) {
+      let said;
       if (rammed.vehicle.damage > 0.5) {
-        this._say('rammed-bad', [
-          (x) => `${x.cs}, rammed, car's badly damaged.`,
+        said = this._say('rammed-bad', [
+          (x) => `${x.cs}, they've rammed us, car's badly damaged.`,
           (x) => `${x.cs}, big hit, car's in a bad way.`,
         ], { cs: rammed.callsign }, { hot: true, cooldown: 20 });
       } else {
-        this._say('rammed', [
+        said = this._say('rammed', [
           (x) => `${x.cs}, they've rammed us!`,
           (x) => `${x.cs}, contact, they've hit me!`,
           (x) => `${x.cs}, deliberate ram, still with them.`,
         ], { cs: rammed.callsign }, { hot: true, cooldown: 20 });
       }
+      // Control's warning only after a unit has said it on the net: counted from every knock, it went out before anyone had said
+      // they were rammed (radiotalk.js: at 20 s, the first "they've hit me" at 32 s).
+      if (said && this.ramAdviseIn === null && !(this.cool['ram-advise'] > 0)) this.ramAdviseIn = RAM_ADVISE_AFTER;
       return;
     }
     if (!this.primary) return;
@@ -467,7 +491,7 @@ export class Commentary {
       this._say(`down-${u.callsign}`, [
         (x) => `${x.cs}, we're out, car's disabled.`,
         (x) => `${x.cs}, car's done, we're out.`,
-        (x) => `${x.cs}, immobile, someone take over.`,
+        (x) => `${x.cs}, we're immobile, someone take over.`,
       ], { cs: u.callsign }, { hot: true, cooldown: 60 });
       if (this.primary === u) this.primary = null;
       if (this.secondary === u) this.secondary = null;
@@ -536,31 +560,68 @@ export class Commentary {
     this.seenBefore = true;
   }
 
-  /** Air support commentary, once the aircraft has them in the light. */
+  /** Control to everyone, a little after a unit says it has been rammed. */
+  _ramAdvise(dt) {
+    if (this.ramAdviseIn === null) return;
+    this.ramAdviseIn -= dt;
+    if (this.ramAdviseIn > 0) return;
+    const said = this._say('ram-advise', this.rams > 0 ? [
+      'Control, all units be advised, suspect has rammed several patrol units. Approach with caution.',
+      'Control, all units be advised, subject is still ramming patrol units. Use caution.',
+    ] : [
+      'Control, all units be advised, subject is driving dangerously and ramming patrol units.',
+      'Control, all units be advised, suspect is ramming patrol units. Use caution.',
+      'Control, all units, suspect has rammed a patrol unit. Approach with caution.',
+    ], {}, { hot: true, force: true, cooldown: RAM_ADVISE_EVERY });
+    // Not lost to a busy moment: tried again until it goes, for a few seconds.
+    if (said) this.rams++;
+    if (said || this.ramAdviseIn < -8) this.ramAdviseIn = null;
+  }
+
+  /** Air support commentary, once the aircraft has them in the light: the lock, then where they are every HELI_EVERY s. */
   _helicopter(dt, p) {
     const h = this.game.helicopter;
     if (!h || !h.active) { this.heliLocked = false; return; }
     const v = { dir: this._heading(p.linvel, p.forward), road: this._road(p.position), speed: this._speed(p) };
+    if (h.beamLocked) this.heliOutFor = 0;
     if (h.beamLocked && !this.heliLocked) {
-      this.heliLocked = true;
-      this._say('heli-lock', [
-        (x) => `India 99, we have them, ${x.dir}. I'll commentate.`,
-        (x) => `India 99, eyes on from above.`,
+      // Only counted as called once it has gone out: it was set first, and a lock on a busy net was never said.
+      if (this._say('heli-lock', [
+        (x) => `India 99, we have them, ${x.dir}${on(x.road)}. I'll commentate.`,
+        (x) => `India 99, eyes on from above, ${x.dir}${on(x.road)}.`,
         (x) => `India 99, vehicle in the light, ${x.dir}.`,
-      ], v, { hot: true, cooldown: 30 });
-      this.heliTimer = 0;
+      ], v, { hot: true, force: true, cooldown: 30 }) || (this.cool['heli-lock'] || 0) > 0) {
+        this.heliLocked = true;
+        this.heliTimer = 0;
+      }
       return;
     }
-    if (!h.beamLocked) { this.heliLocked = false; return; }
+    if (!h.beamLocked) { this._heliLost(dt, p); return; }
     this.heliTimer += dt;
-    if (this.heliTimer > 30) {
-      this.heliTimer = 0;
-      this._say('heli-run', [
-        (x) => `India 99, still with them, ${x.dir}, ${x.speed}.`,
+    if (this.heliTimer > HELI_EVERY) {
+      if (this._say('heli-run', [
+        (x) => `India 99, still with them, ${x.dir}, doing ${x.speed}.`,
         (x) => `India 99, ${x.dir}${on(x.road)}, ground units behind.`,
-        (x) => `India 99, ${x.speed}, ${x.dir}. Staying with it.`,
-      ], v, { cooldown: 25 });
+        (x) => `India 99, doing ${x.speed}, ${x.dir}. Staying with it.`,
+        (x) => `India 99, suspect now ${x.dir}${on(x.road)}.`,
+        (x) => `India 99, subject ${x.dir}${on(x.road)}, doing ${x.speed}.`,
+        (x) => `India 99, update, they're ${x.dir}${on(x.road)}.`,
+      ], v, { hot: true, cooldown: HELI_EVERY - 2 })) this.heliTimer = 0;
     }
+  }
+
+  /** Air support had the car in the light and has not now: where it was last. */
+  _heliLost(dt, p) {
+    const h = this.game.helicopter;
+    if (!this.heliLocked || !h || !h.active || h.beamLocked) return;
+    this.heliOutFor += dt;
+    if (this.heliOutFor < HELI_LOST_AFTER) return;
+    this.heliLocked = false;
+    this._say('heli-lost', [
+      (x) => `India 99, lost them, last seen ${x.dir}${on(x.road)}.`,
+      (x) => `India 99, they're out of the light, last seen ${x.dir}${on(x.road)}.`,
+      (x) => `India 99, lost visual, they were ${x.dir}${on(x.road)}.`,
+    ], { dir: this._heading(p.linvel, p.forward), road: this._road(p.position) }, { hot: true, cooldown: 30 });
   }
 
   /** Pinning the car and moving in, and the car pushing free again. */

@@ -268,7 +268,7 @@ export class Suspects {
       (x) => `${x.cs}, in pursuit of a vehicle, ${x.what}.`,
       (x) => `${x.cs}, in pursuit of another vehicle, ${x.what}.`,
       (x) => `${x.cs}, vehicle ${x.what}, attempting to stop it.`,
-      (x) => `${x.cs}, I've got one ${x.what}, following.`,
+      (x) => `${x.cs}, I've got one, ${x.what}. Following.`,
     ], { cs, what }, true, { every: 6 });
     // In the open world it is the whole game, so it says so: "then it will
     // like pop up as a pursuit."

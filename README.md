@@ -11534,3 +11534,29 @@ and the host starts the lockdown even with other people in the game -- typed onl
 still never starts with others in the game (Lockdown._allowed). The world update carries it (`L`), so a police player's screen
 gets the sixth star, the red edge and the LOCKDOWN banner too. Tried with two tabs over `?net=local`: `six` typed in the police
 tab, the host went to the lockdown (25 units, six stars) and the police tab showed six stars and the red edge.
+
+### The radio: Control warns about rams, air support says where you are, lines a person would say; snow in multiplayer (2026-12-06)
+
+"I kind of want the commentary to be like ... control says all units be advised, subject is driving dangerously and ramming
+patrol units." A few seconds after a unit says it has been rammed (and only once it has said so: counted from every knock, a
+first try had Control warning at 20 s with the first ram called at 32 s), Control: "All units be advised, subject is driving
+dangerously and ramming patrol units." Not oftener than every 90 s; the next one is "still ramming" / "several patrol units".
+
+"The helicopter ... I think it should give updates of where my position is occasionally." It said where you were at most every
+30 s, as a routine line that only goes into real quiet on the net, and its lock call was marked as said even when a busy net
+had stopped it. tests/radiotalk.js (city, four stars, helicopter overhead, a ghost driven round 150 s of roads): before, a run
+with the car 51 s in the light had no air support line at all; after, with it 121-131 s in the light, a position call every
+20-36 s (5-6 a run): "India 99, suspect now westbound on Tenth Street." And when it loses the light for 3 s: "lost them, last
+seen ...".
+
+"Some of the things they say aren't ... really bad English ... all units, vehicle, dangerously ... they don't sound like a real
+person would say that." The worst was the call that starts a chase: one sentence with the reason dropped in -- "Control, all
+units, vehicle driving dangerously. Respond.", "Control, any units, a vehicle a hit and run.", "report of a vehicle a request
+from the control room". Each reason has its own two sentences now (heat.js CHASE_CALLS; tools/voice/lines.py reads any
+`const ...CALLS =`). And sixteen others reworded: "speeds 90" is "doing 90", "rammed, car's badly damaged" is "they've rammed
+us, ...", "van the wrong way" is "van coming the wrong way", "earlier's suspect", "the parked car damage", "camera hit",
+"gone under", "I've got one failed to stop ...", and so on. The voice pack recorded again (VERSION 14); every new line plans
+to recorded clips.
+
+"Snow doesn't work on multiplayer. It shows rain." It was sent as rain, on purpose then, as the server only knew rain. The server
+keeps snow now (Room.Snow, `snow=1`), and the joiners get it; rain is still sent too, for a server from before.

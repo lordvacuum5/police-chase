@@ -2618,7 +2618,7 @@ class Game {
     if (!drowned) this.commentary.onBusted();
     this.replay.play(true);
     if (!drowned) this.radio('Control, received. All units, stand down.', true, { final: true });
-    else if (this.heat.value > 0) this.radio('Control, vehicle has gone under. All units, stand down.', true, { final: true });
+    else if (this.heat.value > 0) this.radio('Control, vehicle has gone to ground. All units, stand down.', true, { final: true });
     if (session.active && session.isHost) session.sendEvent('busted', drowned ? { drowned: 1 } : undefined);
   }
 

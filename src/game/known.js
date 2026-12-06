@@ -161,11 +161,11 @@ export class KnownCar {
       (x) => `Control, ${x.cs}. Think I've got the hit and run car. Pulling it over.`,
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the one that hit a parked car. Going to have a look.`,
-      (x) => `Control, ${x.cs}. Think that's the car from the parked car damage. Checking it out.`,
+      (x) => `Control, ${x.cs}. Think that's the car that hit the parked car. Checking it out.`,
     ] : [
       (x) => `Control, ${x.cs}. Vehicle that matches one from earlier. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the car from before. Pulling it over.`,
-      (x) => `Control, ${x.cs}. Same make and colour as earlier's suspect. Checking it out.`,
+      (x) => `Control, ${x.cs}. Same make and colour as the earlier suspect. Checking it out.`,
     ], { cs: u.callsign }, true, { every: 6 });
   }
 
@@ -244,7 +244,7 @@ export class KnownCar {
       (x) => `Control, ${x.cs}. Positive match on the hit and run car. Requesting backup.`,
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the car that damaged the parked vehicle.`,
-      (x) => `Control, ${x.cs}. Positive match on the car from the parked car damage.`,
+      (x) => `Control, ${x.cs}. Positive match on the car that hit the parked car.`,
     ] : [
       (x) => `Control, ${x.cs}. Confirmed, it's the vehicle from earlier. All units.`,
       (x) => `Control, ${x.cs}. That's our suspect from before. Same car.`,
