@@ -22,6 +22,20 @@
 import { ROLE } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
 
+/**
+ * A car's colour as the police would tell it apart: a respray (Game.paintCar), or the colour it came in -- a taken traffic car's own
+ * (game/steal.js), or the kind's, which every getaway car of one kind shares.
+ */
+export function colourOf(v) {
+  if (!v) return null;
+  return v.paint ? `s${v.paint}` : `o${v.ownColour ?? v.specKey}`;
+}
+
+/** What a car looks like to the police: its kind and its colour. */
+export function lookOf(v) {
+  return v ? { kind: v.specKey, colour: colourOf(v) } : null;
+}
+
 /** Stars a chase needs before the car is on file. */
 export const KNOWN_FROM = 2;
 /**
@@ -71,7 +85,10 @@ export class KnownCar {
   /** The start of a run: nothing on file. */
   reset() {
     if (this.stop) this._release();
-    this.file = null;          // { kind, paint, tier }
+    this.file = null;          // { kind, colour, tier, reason }
+    // In a chase, the car the force has seen you in (lookOf): "if the police see you switch, then like they should then know the
+    // colour and the type of your car again". Not seen in the car you are in now, and they do not know it (Dispatcher: disguised).
+    this.chaseLook = null;
     this.stop = null;          // { unit, look, t, blipIn }
     this.look = 0;
     this.again = 0;
@@ -80,7 +97,35 @@ export class KnownCar {
   /** Is the car you are in the one on file? */
   get recognisable() {
     const f = this.file, p = this.game.player;
-    return !!(f && p && p.specKey === f.kind && (p.paint || 0) === f.paint);
+    return !!(f && p && p.specKey === f.kind && colourOf(p) === f.colour);
+  }
+
+  /** What the police think you are in: in a chase what they have seen, else what is on file. */
+  get belief() {
+    const h = this.game.heat;
+    return (h && h.value > 0 && this.chaseLook) || this.file;
+  }
+
+  /** Do they know the kind of car you are in / its colour? The car and brush icons by the stars (Hud). */
+  get carKnown() {
+    const b = this.belief, p = this.game.player;
+    return !!(b && p && b.kind === p.specKey);
+  }
+
+  get colourKnown() {
+    const b = this.belief, p = this.game.player;
+    return !!(b && p && b.colour === colourOf(p));
+  }
+
+  /** In a chase, in a car they have not seen you in: a unit has to have a proper look before it is you (Dispatcher). */
+  get disguised() {
+    const h = this.game.heat, p = this.game.player, c = this.chaseLook;
+    return !!(h && h.value > 0 && c && p && !p.isPolice && (c.kind !== p.specKey || c.colour !== colourOf(p)));
+  }
+
+  /** The force has seen you, in the car you are in: that is the car now. */
+  seenAs() {
+    this.chaseLook = lookOf(this.game.player);
   }
 
   /**
@@ -98,10 +143,16 @@ export class KnownCar {
       if (this.stop) this._release();
       return;
     }
-    // On file, or the level on file raised, as the chase climbs.
-    if (h.tier >= KNOWN_FROM) {
-      if (!this.recognisable || !this.file) this.file = { kind: p.specKey, paint: p.paint || 0, tier: h.tier, reason: 'chase' };
-      else { this.file.tier = Math.max(this.file.tier, h.tier); this.file.reason = 'chase'; }
+    // What the force has seen you in, this chase; nothing between chases.
+    if (h.value <= 0) this.chaseLook = null;
+    else if (d.knowledge.seen && !this.disguised) this.seenAs();
+    // On file, or the level on file raised, as the chase climbs: the car they have seen, which after an unseen swap (game/steal.js)
+    // is not the one you are in.
+    const look = this.chaseLook;
+    if (h.tier >= KNOWN_FROM && look) {
+      const f = this.file;
+      if (!f || f.kind !== look.kind || f.colour !== look.colour) this.file = { kind: look.kind, colour: look.colour, tier: h.tier, reason: 'chase' };
+      else { f.tier = Math.max(f.tier, h.tier); f.reason = 'chase'; }
     }
     this.again = Math.max(0, this.again - dt);
     if (!this.recognisable) { if (this.stop) this._release(); return; }

@@ -705,9 +705,17 @@
 
   /* ---- the car the police know (game/known.js), by the stars ---- */
   /* "It should be a front. It shouldn't be side on. It should be just a little red symbol": a car seen head on. */
-  #knowncar { position: absolute; top: 9px; right: 10px; width: 24px; height: 20px; filter: drop-shadow(0 0 1.5px rgba(0,0,0,0.8)); }
+  /* "A white paintbrush and a white like little car symbol, but with red around them when they recognise the colour and the car
+     you're in" (game/known.js carKnown, colourKnown). Shown while wanted, or with a car on file. */
+  #knowncar { position: absolute; top: 7px; right: 8px; display: flex; gap: 4px; }
   #knowncar[hidden] { display: none; }
-  body.touch #knowncar { top: 5px; right: 6px; width: 19px; height: 16px; }
+  #knowncar i { width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(255,255,255,.16);
+    background: rgba(0,0,0,.35); display: grid; place-items: center; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); }
+  #knowncar i.on { border-color: #e3242b; background: rgba(227,36,43,.28); box-shadow: 0 0 7px rgba(227,36,43,.75); }
+  #knowncar svg { width: 14px; height: 13px; }
+  body.touch #knowncar { top: 4px; right: 5px; gap: 3px; }
+  body.touch #knowncar i { width: 19px; height: 19px; }
+  body.touch #knowncar svg { width: 11px; height: 10px; }
 
   /* =================================================== touchscreen controls
      Built by src/core/touch.js. Nothing below applies until body.touch is set,
@@ -797,6 +805,13 @@
     height: 30px; padding: 0 9px; font-size: 9px; border-radius: 8px;
   }
   #t-siren[hidden], #touch.air #t-siren, #touch.ended #t-siren { display: none; }
+  /* Over the siren button: there when a car is there to take (game/steal.js). */
+  #t-steal {
+    position: absolute; right: calc(12px + var(--safe-r)); bottom: calc(236px + var(--safe-b));
+    height: 30px; padding: 0 9px; font-size: 9px; border-radius: 8px;
+  }
+  #t-steal[hidden], #touch.air #t-steal, #touch.ended #t-steal { display: none; }
+  #t-steal.on { background: rgba(78, 163, 255, .38); border-color: var(--blue); }
   #t-siren.on { background: rgba(78, 163, 255, .38); border-color: var(--blue); }
   #t-brake { font-size: 13px; }
   #t-gas { font-size: 15px; }
@@ -891,6 +906,7 @@
   @media (max-height: 360px) {
     #t-pedals { grid-template-rows: 44px 96px; grid-template-columns: 84px 98px; gap: 8px; }
     #t-siren { bottom: calc(168px + var(--safe-b)); }
+    #t-steal { bottom: calc(204px + var(--safe-b)); }
     body.touch #minimap { width: 96px; height: 96px; }
   }
 
@@ -949,7 +965,7 @@ body.lockdown::after {
   <div id="dailycount" hidden></div>
   <div id="heat" class="panel">
     <div id="stars">☆☆☆☆☆</div>
-    <svg id="knowncar" hidden viewBox="0 0 24 20" aria-label="The police know this car"><g fill="#e3242b"><rect x="3" y="14" width="4" height="4.5" rx="1.2"/><rect x="17" y="14" width="4" height="4.5" rx="1.2"/><path d="M4.2 8.6 L6.6 3.2 Q7.1 2 8.4 2 L15.6 2 Q16.9 2 17.4 3.2 L19.8 8.6 Q22.5 9.2 22.5 11.6 L22.5 15.2 Q22.5 16 21.7 16 L2.3 16 Q1.5 16 1.5 15.2 L1.5 11.6 Q1.5 9.2 4.2 8.6 Z"/></g><path d="M6.9 8.2 L8.5 4.2 Q8.7 3.8 9.2 3.8 L14.8 3.8 Q15.3 3.8 15.5 4.2 L17.1 8.2 Z" fill="#3a0d0f"/><rect x="3.2" y="10.8" width="3.8" height="2.2" rx="1" fill="#fff"/><rect x="17" y="10.8" width="3.8" height="2.2" rx="1" fill="#fff"/><rect x="8.6" y="11.3" width="6.8" height="1.4" rx="0.5" fill="#3a0d0f"/></svg>
+    <div id="knowncar" hidden aria-label="What the police know about your car"><i id="knownkind" title="They know the car"><svg viewBox="0 0 24 20"><g fill="#fff"><rect x="3" y="14" width="4" height="4.5" rx="1.2"/><rect x="17" y="14" width="4" height="4.5" rx="1.2"/><path d="M4.2 8.6 L6.6 3.2 Q7.1 2 8.4 2 L15.6 2 Q16.9 2 17.4 3.2 L19.8 8.6 Q22.5 9.2 22.5 11.6 L22.5 15.2 Q22.5 16 21.7 16 L2.3 16 Q1.5 16 1.5 15.2 L1.5 11.6 Q1.5 9.2 4.2 8.6 Z"/></g><path d="M6.9 8.2 L8.5 4.2 Q8.7 3.8 9.2 3.8 L14.8 3.8 Q15.3 3.8 15.5 4.2 L17.1 8.2 Z" fill="#1b2430"/><rect x="8.6" y="11.3" width="6.8" height="1.4" rx="0.5" fill="#1b2430"/></svg></i><i id="knowncolour" title="They know the colour"><svg viewBox="0 0 24 24"><g fill="#fff"><path d="M20.4 1.8 L22.2 3.6 L13.2 13.1 L10.9 10.8 Z"/><path d="M10.1 11.6 L12.4 13.9 L11 15.3 L8.7 13 Z"/><path d="M8 13.7 L10.3 16 Q9.7 20.2 5.4 21.1 Q3.6 21.5 1.8 22.2 Q3 20.4 3.3 18.4 Q3.9 14.5 8 13.7 Z"/></g></svg></i></div>
     <div id="heatbar"><div id="heatfill"></div></div>
     <div id="status" class="clear">NO ACTIVE PURSUIT</div>
     <div id="score"><span>SCORE</span> <b id="scorevalue">0</b></div>
@@ -1000,6 +1016,7 @@ body.lockdown::after {
       <tr><td class="k"><kbd>Shift</kbd></td><td>Clutch kick</td>
           <td class="k"><kbd>P</kbd></td><td>Pause &amp; settings</td></tr>
       <tr><td class="k"><kbd>Q</kbd></td><td>Sirens on / off (police) · hazards, and stopped at one or two stars: give up</td>
+      <tr><td class="k"><kbd>F</kbd></td><td>Stopped right next to a stopped car: take it (six seconds). The police don't know it unless they saw you</td></tr>
           <td class="k"><kbd>V</kbd></td><td>Replay</td></tr>
       <tr><td class="k">Right mouse</td><td>Look around</td>
           <td class="k"><kbd>N</kbd></td><td>Sound on / off</td></tr>

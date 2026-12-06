@@ -701,6 +701,21 @@ const INTERCEPTOR_DRIVE = 'awd';
 const INTERCEPTOR_TOP = 0.96;
 const INTERCEPTOR_TOUGH = 1.0;
 
+/**
+ * A traffic car you have taken (game/steal.js): its own body, wheels and ride height; the Badger's engine, gearing, grip and
+ * weight; the Runner's health. "They should be as strong as the first car you ever made ... and I think they should be as slow and
+ * can handle like the Land Rover." A traffic car's own spec is 11 times as tough and never disabled, which is right for traffic.
+ */
+export function stolenSpec(kind) {
+  const t = SPECS[kind], b = SPECS.offroad, r = SPECS.runner;
+  return Object.assign({}, b, {
+    name: t.name, body: t.body, dims: t.dims, colliderY: t.colliderY, wheelbase: t.wheelbase, trackFront: t.trackFront,
+    trackRear: t.trackRear, wheelRadius: t.wheelRadius, wheelWidth: t.wheelWidth, wheelMass: t.wheelMass,
+    suspension: Object.assign({}, b.suspension, { mountY: t.suspension.mountY, rest: t.suspension.rest, travel: t.suspension.travel }),
+    durability: r.durability, wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, traffic: true, stolen: true,
+  });
+}
+
 export function drivablePoliceSpec(key = 'interceptor') {
   const base = HUMAN_POLICE[key] || SPECS[key] || HUMAN_POLICE.interceptor;
   const spec = Object.assign({}, base, {

@@ -454,10 +454,16 @@ export class Hud {
       const on = player.paint || 0;
       for (let i = 0; i < row.children.length; i++) row.children[i].classList.toggle('on', i === on);
     }
-    const known = !!(g.known && g.known.recognisable);
-    // By the attribute: it is an <svg>, which has no `hidden` property, so setting one did nothing and it was never shown -- "I can't even
-    // see the car symbol".
-    if (this.knownEl && this.knownEl.hasAttribute('hidden') === known) this.knownEl.toggleAttribute('hidden', !known);
+    // The car and the brush: shown while you are wanted or have a car on file, each ringed red while the police know it.
+    const k = g.known, me = g.player;
+    const show = !!(k && me && !me.isPolice && !me.isAircraft && !g.daily && ((g.heat && g.heat.value > 0) || k.file));
+    if (this.knownEl && this.knownEl.hasAttribute('hidden') === show) this.knownEl.toggleAttribute('hidden', !show);
+    if (show) {
+      if (!this.knownKind) { this.knownKind = document.getElementById('knownkind'); this.knownColour = document.getElementById('knowncolour'); }
+      const kind = k.carKnown, colour = k.colourKnown;
+      if (this.knownKind && this.knownKind.classList.contains('on') !== kind) this.knownKind.classList.toggle('on', kind);
+      if (this.knownColour && this.knownColour.classList.contains('on') !== colour) this.knownColour.classList.toggle('on', colour);
+    }
   }
 
   // ---------------------------------------------------------------- speedo

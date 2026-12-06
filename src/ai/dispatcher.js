@@ -55,6 +55,14 @@ const BEHIND_ANY = 600;
  * where you were, and it becomes a search. Regaining sight resets it.
  */
 export const TRACK_SECONDS = 3;
+/**
+ * In a car they have not seen you in (game/known.js disguised, after game/steal.js): a unit has to have you in sight within
+ * RECOGNISE_NEAR m for RECOGNISE_FOR s in all to know it is you, or see you going faster than RECOGNISE_FAST m/s (60 mph), which
+ * is driving like the getaway car. The look drains at half the rate it fills. "Swap cars to lose them."
+ */
+export const RECOGNISE_NEAR = 30;
+export const RECOGNISE_FOR = 3;
+export const RECOGNISE_FAST = 60 * 0.44704;
 
 /**
  * How long they keep driving at your last known position before admitting they
@@ -448,6 +456,10 @@ export class Dispatcher {
 
     let spotter = null;
     let best = Infinity;
+    // Not the car they saw you in (game/steal.js): see below.
+    const known = this.game.known;
+    const disguised = !!(known && known.disguised && target === this.game.player);
+    let nearBy = null, fastBy = null;
 
     // Cars chasing a civilian are off this board but not blind: "if the police cars
     // are in pursuit of a traffic vehicle, they cannot get in a pursuit with you."
@@ -470,9 +482,26 @@ export class Dispatcher {
       _tgt.copy(target.position); _tgt.y += 0.8;
       if (!hasLineOfSight(this.game.world, _eye, _tgt, 1.5)) continue;
 
+      // Seen, but in a car they do not know: only near, or going like the getaway car, is it you.
+      if (disguised) {
+        if (target.speed > RECOGNISE_FAST) fastBy = u;
+        else if (d < RECOGNISE_NEAR) nearBy = u;
+        continue;
+      }
+
       spotter = u;
       best = d;
     }
+    if (disguised) {
+      this.recogniseLook = nearBy ? (this.recogniseLook || 0) + dt : Math.max(0, (this.recogniseLook || 0) - dt * 0.5);
+      const by = fastBy || (this.recogniseLook >= RECOGNISE_FOR ? nearBy : null);
+      if (by) {
+        this.recogniseLook = 0;
+        known.seenAs();
+        if (this.game.onSwapRecognised) this.game.onSwapRecognised(by);
+        spotter = by;
+      }
+    } else this.recogniseLook = 0;
 
     // Air support sees over the rooftops. It is a spotter like any other, but
     // exempt from the line-of-sight test above -- looking down is the whole
@@ -480,7 +509,8 @@ export class Dispatcher {
     // is overhead; outrunning it still does, because it has a range like
     // everything else.
     const heli = this.game.helicopter;
-    if (!spotter && heli && heli.canSee(target)) spotter = heli;
+    // Air support has no better look at a car it does not know than a unit has: from up there, one car is like another.
+    if (!spotter && !disguised && heli && heli.canSee(target)) spotter = heli;
 
     // A player flying air support is seeing the car too, and says so four times
     // a second (Game.applyMark). Between reports this pass found nobody, set

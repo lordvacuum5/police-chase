@@ -27,7 +27,7 @@ AREAS = {
     'haldon': ['the quarry', 'Haldon St Mary', 'Little Combe', 'Ashwell', 'Haldon Beacon', 'Coombe Hill', 'Windy Knoll', 'Long Down'],
 }
 REASONS = ['obstructing a police officer', 'obstructing traffic', 'a hit and run', 'damaging a parked car', 'failing to stop', 'speeding', 'matching an earlier suspect', 'a request from the control room',
-           'running a red light', 'driving dangerously', 'ramming a patrol car', 'the daily challenge']
+           'running a red light', 'driving dangerously', 'ramming a patrol car', 'the daily challenge', 'stealing a car']
 WHATS = ['failed to stop after a collision with a police vehicle', 'failed to stop after a collision', 'through a red light',
          'making off at speed', 'obstructing a police vehicle']
 SPEEDS = [str(n) for n in range(10, 210, 10)]

@@ -2821,6 +2821,18 @@
 ],
 [
 "city",
+"Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond."
+],
+[
+"wexbury",
+"Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond."
+],
+[
+"haldon",
+"Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond."
+],
+[
+"city",
 "Control, all units, a vehicle has obstructed an officer and made off. Respond."
 ],
 [
@@ -2962,6 +2974,18 @@
 [
 "haldon",
 "Control, any units, a vehicle has failed to stop for police."
+],
+[
+"city",
+"Control, any units, car theft in progress, suspect now driving the stolen vehicle."
+],
+[
+"wexbury",
+"Control, any units, car theft in progress, suspect now driving the stolen vehicle."
+],
+[
+"haldon",
+"Control, any units, car theft in progress, suspect now driving the stolen vehicle."
 ],
 [
 "city",
@@ -3625,6 +3649,30 @@
 ],
 [
 "city",
+"Control, U2. Eyes on the suspect, they're in a different car now."
+],
+[
+"wexbury",
+"Control, U28. Eyes on the suspect, they're in a different car now."
+],
+[
+"haldon",
+"Control, U13. Eyes on the suspect, they're in a different car now."
+],
+[
+"city",
+"Control, U2. That's our suspect. They've switched vehicles. All units."
+],
+[
+"wexbury",
+"Control, U24. That's our suspect. They've switched vehicles. All units."
+],
+[
+"haldon",
+"Control, U9. That's our suspect. They've switched vehicles. All units."
+],
+[
+"city",
 "Control, all quiet. Routine patrol."
 ],
 [
@@ -3637,6 +3685,18 @@
 ],
 [
 "city",
+"Control, all units be advised, suspect has changed vehicles. Stay with them."
+],
+[
+"wexbury",
+"Control, all units be advised, suspect has changed vehicles. Stay with them."
+],
+[
+"haldon",
+"Control, all units be advised, suspect has changed vehicles. Stay with them."
+],
+[
+"city",
 "Control, all units, routine patrol."
 ],
 [
@@ -3646,6 +3706,18 @@
 [
 "haldon",
 "Control, all units, routine patrol."
+],
+[
+"city",
+"Control, all units, suspect has switched vehicles. Units have eyes on the new car."
+],
+[
+"wexbury",
+"Control, all units, suspect has switched vehicles. Units have eyes on the new car."
+],
+[
+"haldon",
+"Control, all units, suspect has switched vehicles. Units have eyes on the new car."
 ],
 [
 "city",
@@ -3769,43 +3841,43 @@
 ],
 [
 "city",
-"U2, car stopped dead in front of me in the city. Moving them on."
+"U11, car stopped dead in front of me on First Street. Moving them on."
 ],
 [
 "wexbury",
-"U24, car stopped dead in front of me on Corn Street. Moving them on."
+"U26, car stopped dead in front of me in the city. Moving them on."
 ],
 [
 "haldon",
-"U24, car stopped dead in front of me on Church Street, Ashwell. Moving them on."
+"U28, car stopped dead in front of me in the city. Moving them on."
 ],
 [
 "city",
-"U26, driver's ignoring me in the city. Last warning."
+"U14, driver's ignoring me in the city. Last warning."
 ],
 [
 "wexbury",
-"U28, driver's ignoring me on Victoria Street. Last warning."
+"U11, driver's ignoring me on Foxglove Close. Last warning."
 ],
 [
 "haldon",
-"U4, driver's ignoring me in the city. Last warning."
+"U29, driver's ignoring me on a farm track. Last warning."
 ],
 [
 "city",
+"U4, driver's refusing to move on First Street. Initiating a stop."
+],
+[
+"wexbury",
 "U17, driver's refusing to move in the city. Initiating a stop."
 ],
 [
-"wexbury",
-"U11, driver's refusing to move on Foxglove Close. Initiating a stop."
-],
-[
 "haldon",
-"U29, driver's refusing to move on a farm track. Initiating a stop."
+"U29, driver's refusing to move in the city. Initiating a stop."
 ],
 [
 "city",
-"U4, got a motorist sat in the carriageway on First Street. Letting them know I'm here."
+"U7, got a motorist sat in the carriageway on Thirteenth Street. Letting them know I'm here."
 ],
 [
 "wexbury",
@@ -3813,175 +3885,175 @@
 ],
 [
 "haldon",
-"U29, got a motorist sat in the carriageway in the city. Letting them know I'm here."
+"U14, got a motorist sat in the carriageway in the city. Letting them know I'm here."
 ],
 [
 "city",
-"U7, not budging. Final warning."
+"U19, not budging. Final warning."
 ],
 [
 "wexbury",
-"U12, not budging. Final warning."
+"U3, not budging. Final warning."
 ],
 [
 "haldon",
-"U13, not budging. Final warning."
+"U2, not budging. Final warning."
 ],
 [
 "city",
-"U17, obstruction in the city. Stationary vehicle, won't shift. Quick blast on the twos."
+"U10, obstruction on the Seventh Bridge. Stationary vehicle, won't shift. Quick blast on the twos."
 ],
 [
 "wexbury",
-"U14, obstruction in the city. Stationary vehicle, won't shift. Quick blast on the twos."
+"U14, obstruction on Fairfield Road. Stationary vehicle, won't shift. Quick blast on the twos."
 ],
 [
 "haldon",
-"U19, obstruction in the city. Stationary vehicle, won't shift. Quick blast on the twos."
+"U12, obstruction on Gallows Lane. Stationary vehicle, won't shift. Quick blast on the twos."
 ],
 [
 "city",
-"U10, road user parked across my lane on the Seventh Bridge. Just a warning for now."
+"U24, road user parked across my lane in the city. Just a warning for now."
 ],
 [
 "wexbury",
-"U14, road user parked across my lane on Fairfield Road. Just a warning for now."
+"U17, road user parked across my lane in the city. Just a warning for now."
 ],
 [
 "haldon",
-"U12, road user parked across my lane on Gallows Lane. Just a warning for now."
+"U11, road user parked across my lane on Holloway. Just a warning for now."
 ],
 [
 "city",
-"U24, road's clear, carrying on."
+"U19, road's clear, carrying on."
 ],
 [
 "wexbury",
-"U24, road's clear, carrying on."
+"U3, road's clear, carrying on."
 ],
 [
 "haldon",
-"U17, road's clear, carrying on."
+"U15, road's clear, carrying on."
 ],
 [
 "city",
-"U17, still blocking the road. Last chance, then I'm stopping them."
+"U9, still blocking the road. Last chance, then I'm stopping them."
 ],
 [
 "wexbury",
-"U1, still blocking the road. Last chance, then I'm stopping them."
+"U16, still blocking the road. Last chance, then I'm stopping them."
 ],
 [
 "haldon",
-"U17, still blocking the road. Last chance, then I'm stopping them."
+"U15, still blocking the road. Last chance, then I'm stopping them."
 ],
 [
 "city",
-"U4, that's got them moving."
+"U30, that's got them moving."
 ],
 [
 "wexbury",
-"U5, that's got them moving."
+"U12, that's got them moving."
 ],
 [
 "haldon",
-"U11, that's got them moving."
+"U30, that's got them moving."
 ],
 [
 "city",
-"U30, they're still not moving. If they don't shift, I'll have to pull them over."
-],
-[
-"wexbury",
 "U24, they're still not moving. If they don't shift, I'll have to pull them over."
 ],
 [
+"wexbury",
+"U13, they're still not moving. If they don't shift, I'll have to pull them over."
+],
+[
 "haldon",
-"U11, they're still not moving. If they don't shift, I'll have to pull them over."
+"U27, they're still not moving. If they don't shift, I'll have to pull them over."
 ],
 [
 "city",
-"U26, they've been told twice. Pulling them over in the city."
+"U29, they've been told twice. Pulling them over in the city."
 ],
 [
 "wexbury",
-"U15, they've been told twice. Pulling them over on Cranleigh Way."
+"U5, they've been told twice. Pulling them over on A433."
 ],
 [
 "haldon",
-"U15, they've been told twice. Pulling them over on Pig Lane."
+"U19, they've been told twice. Pulling them over in the city."
 ],
 [
 "city",
-"U27, they've moved. Resuming patrol."
+"U23, they've moved. Resuming patrol."
 ],
 [
 "wexbury",
-"U29, they've moved. Resuming patrol."
+"U19, they've moved. Resuming patrol."
 ],
 [
 "haldon",
-"U30, they've moved. Resuming patrol."
+"U24, they've moved. Resuming patrol."
 ],
 [
 "city",
-"U3, two warnings and they still won't move. Lights on, I'm stopping them."
+"U11, two warnings and they still won't move. Lights on, I'm stopping them."
 ],
 [
 "wexbury",
-"U30, two warnings and they still won't move. Lights on, I'm stopping them."
+"U12, two warnings and they still won't move. Lights on, I'm stopping them."
 ],
 [
 "haldon",
-"U19, two warnings and they still won't move. Lights on, I'm stopping them."
+"U26, two warnings and they still won't move. Lights on, I'm stopping them."
 ],
 [
 "city",
-"U26, vehicle still obstructing in the city. Control, may need to pull this one over."
+"U21, vehicle still obstructing on Thirteenth Street. Control, may need to pull this one over."
 ],
 [
 "wexbury",
-"U2, vehicle still obstructing on Priory Row. Control, may need to pull this one over."
+"U10, vehicle still obstructing on Mill Road. Control, may need to pull this one over."
 ],
 [
 "haldon",
-"U19, vehicle still obstructing in the city. Control, may need to pull this one over."
+"U18, vehicle still obstructing in the city. Control, may need to pull this one over."
 ],
 [
 "city",
-"U23, vehicle still obstructing after two warnings. Going for a stop."
+"U1, vehicle still obstructing after two warnings. Going for a stop."
 ],
 [
 "wexbury",
-"U19, vehicle still obstructing after two warnings. Going for a stop."
+"U5, vehicle still obstructing after two warnings. Going for a stop."
 ],
 [
 "haldon",
-"U24, vehicle still obstructing after two warnings. Going for a stop."
+"U9, vehicle still obstructing after two warnings. Going for a stop."
 ],
 [
 "city",
-"U11, vehicle stopped in the road on Third Street, blocking me. Giving them a blip."
+"U22, vehicle stopped in the road in the city, blocking me. Giving them a blip."
 ],
 [
 "wexbury",
-"U13, vehicle stopped in the road on Fairfield Road, blocking me. Giving them a blip."
+"U30, vehicle stopped in the road in the city, blocking me. Giving them a blip."
 ],
 [
 "haldon",
-"U20, vehicle stopped in the road in the city, blocking me. Giving them a blip."
+"U25, vehicle stopped in the road in the city, blocking me. Giving them a blip."
 ],
 [
 "city",
-"U1, vehicle's moved on. Back on patrol."
+"U26, vehicle's moved on. Back on patrol."
 ],
 [
 "wexbury",
-"U5, vehicle's moved on. Back on patrol."
+"U4, vehicle's moved on. Back on patrol."
 ],
 [
 "haldon",
-"U9, vehicle's moved on. Back on patrol."
+"U18, vehicle's moved on. Back on patrol."
 ],
 [
 "city",
@@ -3989,71 +4061,71 @@
 ],
 [
 "wexbury",
-"U8, block failed, they're past!"
+"U9, block failed, they're past!"
 ],
 [
 "haldon",
-"U19, block failed, they're past!"
+"U23, block failed, they're past!"
 ],
 [
 "city",
-"U5, they're through the block!"
-],
-[
-"wexbury",
-"U30, they're through the block!"
-],
-[
-"haldon",
 "U4, they're through the block!"
 ],
 [
-"city",
-"U6, they've gone round the block!"
-],
-[
 "wexbury",
-"U25, they've gone round the block!"
+"U7, they're through the block!"
 ],
 [
 "haldon",
-"U14, they've gone round the block!"
+"U9, they're through the block!"
 ],
 [
 "city",
-"Control, block going in on Carrick Road, stinger out."
+"U3, they've gone round the block!"
 ],
 [
 "wexbury",
-"Control, block going in on Abbots Walk, stinger out."
+"U21, they've gone round the block!"
 ],
 [
 "haldon",
-"Control, block going in on Watery Lane, stinger out."
+"U19, they've gone round the block!"
 ],
 [
 "city",
-"Control, road closed, Osprey Street. Stinger deployed."
+"Control, block going in on the Seventeenth Bridge, stinger out."
 ],
 [
 "wexbury",
-"Control, road closed, Willow Close. Stinger deployed."
+"Control, block going in on The Crescent, stinger out."
 ],
 [
 "haldon",
-"Control, road closed, Chapel Lane, Haldon St Mary. Stinger deployed."
+"Control, block going in on Blackberry Lane, stinger out."
 ],
 [
 "city",
-"Control, roadblock and stinger going in on Linden Way."
+"Control, road closed, Eighteenth Street. Stinger deployed."
 ],
 [
 "wexbury",
-"Control, roadblock and stinger going in on Corn Street."
+"Control, road closed, Church Lane. Stinger deployed."
 ],
 [
 "haldon",
-"Control, roadblock and stinger going in on Badger Lane."
+"Control, road closed, the quarry floor. Stinger deployed."
+],
+[
+"city",
+"Control, roadblock and stinger going in on Harbor Street."
+],
+[
+"wexbury",
+"Control, roadblock and stinger going in on Orchard Rise."
+],
+[
+"haldon",
+"Control, roadblock and stinger going in on Sheepwash Lane."
 ],
 [
 "city",
@@ -4093,7 +4165,7 @@
 ],
 [
 "city",
-"U21, I've got eyes on it, joining."
+"U1, I've got eyes on it, joining."
 ],
 [
 "wexbury",
@@ -4101,91 +4173,91 @@
 ],
 [
 "haldon",
-"U17, I've got eyes on it, joining."
+"U12, I've got eyes on it, joining."
 ],
 [
 "city",
-"U21, I've got one, failed to stop after a collision with a police vehicle. Following."
+"U29, I've got one, making off at speed. Following."
 ],
 [
 "wexbury",
-"U28, I've got one, failed to stop after a collision with a police vehicle. Following."
+"U23, I've got one, through a red light. Following."
 ],
 [
 "haldon",
-"U26, I've got one, failed to stop after a collision. Following."
+"U8, I've got one, failed to stop after a collision. Following."
 ],
 [
 "city",
-"U21, driver detained, vehicle off the road."
+"U20, driver detained, vehicle off the road."
 ],
 [
 "wexbury",
-"U27, driver detained, vehicle off the road."
+"U16, driver detained, vehicle off the road."
 ],
 [
 "haldon",
-"U6, driver detained, vehicle off the road."
+"U28, driver detained, vehicle off the road."
 ],
 [
 "city",
-"U17, in pursuit of a vehicle, making off at speed."
+"U29, in pursuit of a vehicle, failed to stop after a collision."
 ],
 [
 "wexbury",
-"U1, in pursuit of a vehicle, obstructing a police vehicle."
+"U14, in pursuit of a vehicle, making off at speed."
 ],
 [
 "haldon",
-"U12, in pursuit of a vehicle, making off at speed."
+"U22, in pursuit of a vehicle, through a red light."
 ],
 [
 "city",
-"U23, in pursuit of another vehicle, through a red light."
+"U18, in pursuit of another vehicle, failed to stop after a collision."
 ],
 [
 "wexbury",
-"U8, in pursuit of another vehicle, failed to stop after a collision."
+"U26, in pursuit of another vehicle, making off at speed."
 ],
 [
 "haldon",
-"U20, in pursuit of another vehicle, making off at speed."
+"U24, in pursuit of another vehicle, failed to stop after a collision with a police vehicle."
 ],
 [
 "city",
-"U28, it's just gone past me, joining the pursuit."
+"U27, it's just gone past me, joining the pursuit."
 ],
 [
 "wexbury",
-"U29, it's just gone past me, joining the pursuit."
+"U27, it's just gone past me, joining the pursuit."
 ],
 [
 "haldon",
-"U29, it's just gone past me, joining the pursuit."
+"U9, it's just gone past me, joining the pursuit."
 ],
 [
 "city",
-"U8, vehicle making off at speed, attempting to stop it."
+"U14, vehicle failed to stop after a collision, attempting to stop it."
 ],
 [
 "wexbury",
-"U15, vehicle through a red light, attempting to stop it."
+"U1, vehicle obstructing a police vehicle, attempting to stop it."
 ],
 [
 "haldon",
-"U18, vehicle failed to stop after a collision, attempting to stop it."
+"U25, vehicle making off at speed, attempting to stop it."
 ],
 [
 "city",
-"U26, vehicle stopped, one detained."
+"U17, vehicle stopped, one detained."
 ],
 [
 "wexbury",
+"U29, vehicle stopped, one detained."
+],
+[
+"haldon",
 "U16, vehicle stopped, one detained."
-],
-[
-"haldon",
-"U24, vehicle stopped, one detained."
 ],
 [
 "city",

@@ -220,6 +220,7 @@ export class TouchControls {
       <div id="t-buttons">${BUTTONS.map((b) => `<div class="tbtn" id="t-${b.id}" data-tap="${b.id}"`
         + ` role="button" aria-label="${b.title}">${b.label}</div>`).join('')}</div>
       <div class="tbtn" id="t-siren" data-tap="siren" role="button" aria-label="Sirens on or off" hidden>SIRENS</div>
+      <div class="tbtn" id="t-steal" data-tap="steal" role="button" aria-label="Take this car" hidden>TAKE CAR</div>
       <div class="tbtn" id="t-again" data-tap="again" role="button">RUN AGAIN</div>
       <div id="t-hint" data-tap="hint" role="button" hidden></div>
       <div id="t-rotate" data-tap="rotate" role="button">Turn your phone sideways for a wider view<small>tap to hide</small></div>`;
@@ -236,6 +237,7 @@ export class TouchControls {
     this.fullBtn = root.querySelector('#t-full');
     this.againBtn = root.querySelector('#t-again');
     this.sirenBtn = root.querySelector('#t-siren');
+    this.stealBtn = root.querySelector('#t-steal');
     this.hintEl = root.querySelector('#t-hint');
 
     // An iPhone has no Fullscreen API at all -- Safari only ever gave it to
@@ -418,6 +420,7 @@ export class TouchControls {
     if (id === 'rotate' || id === 'hint') { el.hidden = true; return; }
     if (id === 'again') { this.input.press('KeyR'); return; }
     if (id === 'siren') { this.input.press('KeyQ'); return; }   // sirens in a police car, your hazards in any other
+    if (id === 'steal') { this.input.press('KeyF'); return; }   // take the car beside you, or stop (game/steal.js)
     if (id === 'full') { this._toggleFullscreen(); return; }
     const b = BUTTONS.find((x) => x.id === id);
     if (!b) return;
@@ -482,6 +485,10 @@ export class TouchControls {
     if (cop !== this._cop) { this._cop = cop; this.sirenBtn.textContent = cop ? 'SIRENS' : 'HAZARDS'; }
     const siren = cop ? !!p.sirenOn : !!(p && p.hazards);
     if (siren !== this._siren) { this._siren = siren; this.sirenBtn.classList.toggle('on', siren); }
+    // TAKE CAR: a car there to take, or one being taken (lit: tap again to stop).
+    const st = this.game.steal, taking = !!(st && st.busy), stealable = taking || !!(st && st.can);
+    if (stealable !== this._stealable) { this._stealable = stealable; this.stealBtn.hidden = !stealable; }
+    if (taking !== this._taking) { this._taking = taking; this.stealBtn.classList.toggle('on', taking); }
     const stuck = !!p && (p.flippedFor > 0.3);
     if (stuck !== this._stuck) {
       this._stuck = stuck;

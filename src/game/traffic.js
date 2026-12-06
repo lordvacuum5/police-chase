@@ -230,8 +230,8 @@ export class Traffic {
     const map = (g.world && g.world.__map) || {};
     // Gone: far off, or wrecked or stuck -- and in every case out of sight.
     for (const c of this.cars.slice()) {
-      // In a crash with you (game/crashes.js): stays till that is over.
-      if (c.crash) continue;
+      // In a crash with you (game/crashes.js), or being taken (game/steal.js): stays till that is over.
+      if (c.crash || c.taking) continue;
       const p = c.v.position;
       const far = nearest(p);
       // Up on a raised road it may be further off before it goes: it can have come into being out there.
@@ -287,6 +287,13 @@ export class Traffic {
           if (c.v.gear < 0) c.v.gear = 1;
           c.v.reverseHold = 0;
         }
+        c.inWay = null;
+        continue;
+      }
+      // Being taken (game/steal.js): its driver sits there, on the brake.
+      if (c.taking) {
+        if (c.v.dormant) this._wake(c);
+        c.v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
         c.inWay = null;
         continue;
       }

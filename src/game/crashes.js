@@ -22,6 +22,7 @@
 
 import { ROLE } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
+import { lookOf } from './known.js';
 
 /** A knock this hard, m/s, is a crash. */
 const HIT_FROM = 2.5;
@@ -135,7 +136,7 @@ export class Crashes {
         if (s.kind === 'car') this._bar(s.together / EXCHANGE_FOR, Math.max(0, EXCHANGE_FOR - s.together), 'EXCHANGING DETAILS');
       }
     }
-    if (!ticketing && this.el) this.el.classList.remove('on');
+    if (!ticketing && this.el && !(this.game.steal && this.game.steal.busy)) this.el.classList.remove('on');
   }
 
   // ---------------------------------------------------------------- a car
@@ -425,7 +426,7 @@ export class Crashes {
     const g = this.game, k = g.known;
     if (!k) return;
     const was = k.file && k.recognisable ? k.file : null;
-    k.file = { kind: seen.kind, paint: seen.paint, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
+    k.file = { kind: seen.kind, colour: seen.colour, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
   }
 
   /**
@@ -435,8 +436,7 @@ export class Crashes {
    * read when the police got there.
    */
   _asSeen() {
-    const p = this.game.player;
-    return { kind: p.specKey, paint: p.paint || 0 };
+    return lookOf(this.game.player);
   }
 
   /** Driven off from a ticket: one star, from the unit at hand, which goes back on the board to chase. */

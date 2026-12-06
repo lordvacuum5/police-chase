@@ -92,6 +92,11 @@ const CHASE_CALLS = {
     'Control, all units, a vehicle has run a red light and failed to stop. Respond.',
     'Control, any units, report of a vehicle going through a red light.',
   ],
+  // Taking a car in front of the police (game/steal.js).
+  'stealing a car': [
+    'Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond.',
+    'Control, any units, car theft in progress, suspect now driving the stolen vehicle.',
+  ],
   'ramming a patrol car': [
     'Control, all units, a vehicle has rammed a patrol car. Respond.',
     'Control, all units be advised, a patrol car has been rammed. Respond.',

@@ -67,6 +67,7 @@ import { Garages } from './game/garage.js';
 import { KnownCar } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
+import { Steal } from './game/steal.js';
 import { Lockdown } from './game/lockdown.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
@@ -566,6 +567,7 @@ class Game {
     this.blocking = new TrafficBlock(this);
     // Crashes with the public: details exchanged, or a ticket, or failing to stop (game/crashes.js).
     this.crashes = new Crashes(this);
+    this.steal = new Steal(this);
     this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
     // before it -- so an aircraft is put on the roof now rather than left
@@ -1209,7 +1211,8 @@ class Game {
    */
   paintCar(v, idx) {
     // The three getaway cars only: a police car's or the helicopter's own strip is not bodywork-first.
-    if (!v || !v.view || !['runner', 'supercar', 'offroad'].includes(v.specKey)) return;
+    // And a traffic car you took (game/steal.js), whose bodywork is its "paint" material.
+    if (!v || !v.view || !(['runner', 'supercar', 'offroad'].includes(v.specKey) || (v.spec && v.spec.stolen))) return;
     v.paint = idx || 0;
     const hex = v.paint ? SPRAY_COLOURS[v.paint].hex : null;
     if (!this._paints) this._paints = new Map();
@@ -2675,6 +2678,37 @@ class Game {
     return !!p && !!p.hazards && !p.isPolice && !this.daily && !this.runner && h.value > 0 && h.tier <= GIVE_UP_MAX && !h.lockdown;
   }
 
+  /**
+   * You are in a car you took (game/steal.js); `old` is yours, left where it stood. Seen at it, the police know the new car at once
+   * ("if the police see you switch, then like they should then know the colour and the type of your car again"), and with no stars
+   * it is a car theft in front of them. Not seen, they are looking for the old one.
+   */
+  onCarTaken(old, v, seen) {
+    const h = this.heat;
+    if (seen) {
+      this.known.seenAs();
+      if (h.value <= 0) h.bump(1, 'stealing a car');
+      else {
+        this.say('swapSeen', [
+          (x) => 'Control, all units, suspect has switched vehicles. Units have eyes on the new car.',
+          (x) => 'Control, all units be advised, suspect has changed vehicles. Stay with them.',
+        ], {}, true, { force: true });
+      }
+      this.hud.toast('CAR TAKEN · THE POLICE SAW YOU');
+    } else {
+      this.hud.toast(h.value > 0 || this.known.file ? 'CAR TAKEN · THE POLICE DO NOT KNOW THIS ONE' : 'CAR TAKEN');
+    }
+  }
+
+  /** A unit has had a good look at the car you took, or seen it driven like the getaway car (Dispatcher, RECOGNISE_*). */
+  onSwapRecognised(u) {
+    this.say('swapKnown', [
+      (x) => `Control, ${x.cs}. That's our suspect. They've switched vehicles. All units.`,
+      (x) => `Control, ${x.cs}. Eyes on the suspect, they're in a different car now.`,
+    ], { cs: u.callsign || 'unit' }, true, { force: true });
+    this.hud.toast('SPOTTED · THEY KNOW THIS CAR NOW');
+  }
+
   onGaveUp() {
     if (this.outcome) return;
     const fine = Math.round(this.score.points * GIVE_UP_FINE);
@@ -2993,6 +3027,14 @@ class Game {
     this.known.reset();
     this.blocking.reset();
     this.crashes.reset();
+    this.steal.reset();
+    // In a car you took (game/steal.js): your own back, as you started.
+    if (this.player.spec && this.player.spec.stolen) {
+      const was = this.player, car = SPECS[chosenCar()] ? chosenCar() : 'runner';
+      this.player = this.createVehicle(car, car, this.startPlace.position, this.startPlace.heading, {});
+      this.player.lampPhase = was.lampPhase;
+      this.removeVehicle(was);
+    }
     this.lockdown.reset();
     if (this.vehicleLimit > MAX_VEHICLES) this.vehicleLimit = MAX_VEHICLES;
     this.helicopter.reset();
@@ -3182,6 +3224,8 @@ class Game {
     // sits by WASD, and no typed shortcut (five, st, log) has one in it.
     // The phone's SIRENS button presses it (core/touch.js).
     const me = this.player;
+    // F, not in a police car: take the car you are stopped beside (game/steal.js). "Yeah, swap cars to lose them."
+    if (me && i.tapped('KeyF')) this.steal.press();
     // Q, not in a police car: your hazards. At one or two stars, hazards on and stopped for the police is giving up (Game.givingUp).
     if (me && !me.isPolice && !me.isAircraft && i.tapped('KeyQ') && !this.outcome) {
       me.hazards = !me.hazards;
@@ -4239,6 +4283,7 @@ class Game {
         this.known.update(dt);
         this.blocking.update(dt);
         this.crashes.update(dt);
+        this.steal.update(dt);
         this.lockdown.update(dt);
       }
       this.commentary.update(dt);

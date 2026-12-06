@@ -19,6 +19,7 @@ const PAD_TAPS = {
   0: 'KeyQ',        // A: sirens on, and A again off. "Make it to turn on sirens on control ... press A and
                     // then A again to turn them off." It was the handbrake, which moved to X.
   3: 'KeyC',        // Y: change view
+  4: 'KeyF',        // LB: take the car beside you (game/steal.js)
 };
 
 const KEYMAP = {

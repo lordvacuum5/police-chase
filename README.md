@@ -11607,3 +11607,34 @@ properly. And 6."
 
 New radio lines recorded (voice VERSION 16); all 1059 sample lines plan to recorded clips (tests/radiovoice.js). allmaps: city,
 Wexbury, Haldon and the daily, 0 errors.
+
+### Taking another car; the car and brush icons (2026-12-06)
+
+"Yeah, swap cars to lose them." Then: "they should be as strong as the first car you ever made ... and I think they should be as
+slow and can handle like the Land Rover. And I think it shouldn't be instant that they swap over ... 5 or even longer ... a white
+paintbrush and a white like little car symbol, but with red when around them when they recognise the colour and the car you're in
+... if the police see you switch, then like they should then know the colour and the type of your car again."
+
+- **Taking it** (game/steal.js). Stopped (under 1.5 m/s) within 6.5 m of a traffic car that has stopped too: F, LB on a pad, or the
+  TAKE CAR button on a phone. Six seconds with a bar (TAKING THE CAR); its driver sits on the brake; move 2.5 m or let the car go
+  and it is off. Your own car stays where you left it, on the handbrake, until you are 300 m off and nobody can see it (two at
+  most). R puts you back in your own car. Not as the police, in the daily or the runner, or on a multiplayer guest (the traffic
+  is the host's). The "F · TAKE THIS CAR" hint shows the first three times only: at the lights there is always a car beside you.
+- **The car** (vehicles.js stolenSpec): its own body, wheels and ride height, the Badger's engine, gearing, grip and weight, and
+  the Runner's health. Measured from standstill, 10 s flat out: Badger 29.5 m/s, 163 m, 60 mph in 8.8 s; stolen hatchback 29.4
+  m/s, 162 m, 8.8 s; stolen SUV 29.5, 164 m, 8.8 s; Runner 37.1, 213 m, 6.1 s. Durability 3.2, the Runner's (a traffic car's
+  own is 11 and never disabled).
+- **What the police know** (known.js). In a chase the force remembers the car it has seen you in: kind and colour, a traffic car's
+  colour being its own. In a car they have not seen you in, a unit has to have you in sight within 30 m for 3 s in all, or see you
+  going over 60 mph, before it knows it is you (Dispatcher RECOGNISE_*); the helicopter cannot tell one car from another. Then:
+  "Eyes on the suspect, they're in a different car now", and that car goes on file. Seen at the swap at any time in the six
+  seconds: they know the new car at once ("suspect has switched vehicles"), and at no stars it is a chase for stealing a car.
+- **The icons** by the stars: a white car and a white paintbrush, ringed red while the police know your car's kind / its colour.
+  Shown while wanted or with a car on file. They replace the single red car. A respray changes the brush only.
+
+Measured with tests/steal.js on Ashfield: two stars, seen in the Runner, both red; hidden swap into an SUV, both white, heat
+held at 2; a unit 20 m behind knew it 3.03 s later, both red, the SUV on file. Seen swap at no stars: one star, "a vehicle has
+just been stolen in front of a patrol unit", both red. Restart: back in the Runner, the old car gone.
+
+Not done: in multiplayer the other machines draw a host's taken car in its model's default colour (only a respray index goes over
+the wire).
