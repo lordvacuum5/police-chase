@@ -397,11 +397,7 @@ export class Heat {
 
     if (pinned) {
       this.bustTimer += dt;
-      // Given up at one or two stars (Game.givingUp): a fine, not an arrest.
-      if (this.bustTimer >= BUST_SECONDS) {
-        if (this.game.givingUp && this.game.givingUp()) this.game.onGaveUp();
-        else this.game.onBusted();
-      }
+      if (this.bustTimer >= BUST_SECONDS) this.game.onBusted();
     } else {
       this.bustTimer = Math.max(0, this.bustTimer - dt * 2.2);
     }

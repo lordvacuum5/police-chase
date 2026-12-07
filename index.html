@@ -681,6 +681,17 @@
   #shop .shopbig[disabled] small { color: var(--dim); }
   #shop .shopbig i { width: 28px; height: 8px; border-radius: 4px; }
   #shop .shopbig:not([disabled]):hover { border-color: rgba(255, 197, 49, .7); }
+  #shop .shopbig.pick { border-color: #ffd56a; box-shadow: 0 0 0 2px rgba(255, 213, 106, .35) inset; }
+  #shop .shopview { width: min(720px, 100%); height: 240px; display: block; margin: 4px 0 10px; }
+  #shop .shopview[hidden] { display: none; }
+  #shop .shopact {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(720px, 100%); margin: 0 0 14px; padding: 20px 12px;
+    cursor: pointer; border-radius: 14px; border: 0; color: #1a1200; font: inherit; font-size: 20px; font-weight: 900; letter-spacing: 3px;
+    background: linear-gradient(180deg, #ffd56a, #f0a91c);
+  }
+  #shop .shopact small { font-size: 13px; font-weight: 800; letter-spacing: 2px; }
+  #shop .shopact.on { background: linear-gradient(180deg, #4fe0b8, #22a882); }
+  #shop .shopact[disabled] { background: rgba(40, 46, 56, .9); color: #9aa6b4; cursor: default; }
   #shop .shopback {
     margin-top: 18px; padding: 14px 48px; border-radius: 12px; cursor: pointer;
     background: linear-gradient(180deg, #3f8cff, #1f5fd6); border: 0; color: #fff; font: inherit; font-weight: 800; letter-spacing: 4px;
@@ -1070,7 +1081,7 @@ body.lockdown::after {
           <td class="k"><kbd>R</kbd></td><td>Respawn / flip</td></tr>
       <tr><td class="k"><kbd>Shift</kbd></td><td>Clutch kick</td>
           <td class="k"><kbd>P</kbd></td><td>Pause &amp; settings</td></tr>
-      <tr><td class="k"><kbd>Q</kbd></td><td>Sirens on / off (police) · hazards, and stopped at one or two stars: give up</td>
+      <tr><td class="k"><kbd>Q</kbd></td><td>Sirens on / off (police)</td>
       <tr><td class="k"><kbd>F</kbd></td><td>Stopped right next to a stopped car: take it (six seconds). The police don't know it unless they saw you</td></tr>
           <td class="k"><kbd>V</kbd></td><td>Replay</td></tr>
       <tr><td class="k">Right mouse</td><td>Look around</td>

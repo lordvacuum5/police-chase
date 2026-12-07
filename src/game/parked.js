@@ -35,6 +35,12 @@ const ALARM_FOR = 25;
 const ALARM_MOVE = 0.15;
 /** The most alarms sounding at once: past that, the oldest stops. */
 const MAX_ALARMS = 3;
+/** "Sometimes parked car alarms are just going off for no reason." They were: a body woken on a slope crept down it at a
+ *  couple of centimetres a second, jittering on the heightfield, and never slept again -- 34 alarms in a minute of standing
+ *  still in the city, the nearest car 56 to 930 m off. Now its handbrake holds it: slower than BRAKE_BELOW with nothing within
+ *  NEAR_CAR, it is stopped and put back to sleep; and the alarm goes only if a car came within NEAR_CAR of it in the last
+ *  NEAR_FOR seconds. */
+const BRAKE_BELOW = 0.3, NEAR_CAR = 9, NEAR_FOR = 3;
 
 const _m = new THREE.Matrix4();
 const _at = new THREE.Matrix4();
@@ -222,11 +228,22 @@ export class ParkedCars {
         // Woken is not hit: Rapier wakes a body when anything near it changes, and every one of them woke on
         // the first step and settled a couple of centimetres, faster than a walking-pace test let through. Shoved
         // is: ALARM_MOVE metres from where it last came to rest, or turned.
-        if (!car.alarm) {
-          const t = car.body.translation(), r = car.body.rotation();
+        const t = car.body.translation();
+        if (this._carNear(t)) car.nearAt = this.time;
+        const fresh = car.nearAt != null && this.time - car.nearAt < NEAR_FOR;
+        if (!car.alarm && fresh) {
+          const r = car.body.rotation();
           if (!car.rest) car.rest = { x: t.x, z: t.z, y: r.y, w: r.w };
           const turn = Math.abs(r.y * car.rest.w - r.w * car.rest.y);   // sin of half the yaw between them
           if (Math.hypot(t.x - car.rest.x, t.z - car.rest.z) > ALARM_MOVE || turn > 0.04) this._alarm(car);
+        }
+        if (!fresh) {
+          const v = car.body.linvel(), w = car.body.angvel();
+          if (Math.hypot(v.x, v.y, v.z) < BRAKE_BELOW && Math.hypot(w.x, w.y, w.z) < BRAKE_BELOW) {
+            car.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+            car.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+            car.body.sleep();
+          }
         }
         this._pose(car);
         car.settled = false;
@@ -244,6 +261,15 @@ export class ParkedCars {
         }
       }
     }
+  }
+
+  /** Is any car within NEAR_CAR of `t`? */
+  _carNear(t) {
+    for (const v of this.game.vehicles) {
+      const p = v.position;
+      if (p && Math.abs(p.x - t.x) < NEAR_CAR && Math.abs(p.z - t.z) < NEAR_CAR && Math.hypot(p.x - t.x, p.z - t.z) < NEAR_CAR) return true;
+    }
+    return false;
   }
 
   _alarm(car) {

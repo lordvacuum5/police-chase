@@ -10,6 +10,7 @@ export async function jobs(opts = {}) {
   try {
     for (let i = 0; i < 150 && !(window.__game && window.__game.player); i++) await new Promise((r) => setTimeout(r, 200));
     const g = window.__game, J = g.jobs, H = { throttle: 0, brake: 0, steer: 0, handbrake: 1 };
+    window.__inApp = true;   // coins only in the app (game/coins.js)
     g.paused = true;
     g.onBusted0 = g.onBusted;
     const step = async (s) => { for (let i = 0; i < Math.round(s * 30); i++) g.stepHeadless(1 / 30, H); await new Promise((r) => setTimeout(r)); };

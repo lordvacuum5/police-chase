@@ -167,7 +167,7 @@ export async function wild(opts = {}) {
     out.respraySwap = await takeCar(away);
     // The chase dropped, as once lost; the owner's report in.
     g.heat.value = 0;
-    for (const r of g.steal.reports) r.t = 0;
+    for (const r of g.steal.reports) { r.t = 0; r.force = true; }
     await step(1, away);
     const filed = g.known.file && { ...g.known.file };
     g.paintCar(g.player, 3);
@@ -202,7 +202,7 @@ export async function wild(opts = {}) {
     away();
     out.resprayCalmSwap = await takeCar(away);
     g.heat.value = 0;
-    for (const r of g.steal.reports) r.t = 0;
+    for (const r of g.steal.reports) { r.t = 0; r.force = true; }
     await step(1, away);
     g.paintCar(g.player, 3);
     g.known.resprayed();

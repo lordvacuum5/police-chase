@@ -477,13 +477,10 @@ export class TouchControls {
     const p = this.game.player;
     // Only in a police car you are driving; lit while the siren is on.
     const cop = !!p && p.isPolice && !p.isAircraft;
-    // Not in a police car, the same button is your hazards, while you are wanted at a level you can give up at, or they are on.
-    const h = this.game.heat;
-    const haz = !!p && !cop && !p.isAircraft && (!!p.hazards || (h && h.value > 0 && h.tier <= 2));
-    const shown = cop || haz;
+    // Only that: it was your hazards too, for giving up, and that has gone.
+    const shown = cop;
     if (shown !== this._shown) { this._shown = shown; this.sirenBtn.hidden = !shown; }
-    if (cop !== this._cop) { this._cop = cop; this.sirenBtn.textContent = cop ? 'SIRENS' : 'HAZARDS'; }
-    const siren = cop ? !!p.sirenOn : !!(p && p.hazards);
+    const siren = cop && !!p.sirenOn;
     if (siren !== this._siren) { this._siren = siren; this.sirenBtn.classList.toggle('on', siren); }
     // TAKE CAR: a car there to take, or one being taken (lit: tap again to stop).
     // Or PICK UP, stopped at a getaway job's pickup (game/jobs.js), which comes first: F does both.

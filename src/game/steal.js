@@ -39,6 +39,15 @@ const LEFT_MAX = 2;
 /** The owner rings it in this long after, s. */
 const REPORT_MIN = 15;
 const REPORT_MAX = 30;
+/**
+ * Not every owner rings it in, and the police in the middle of a search for you mostly do not act on it -- they are busy, and take
+ * it for somebody else: "I've escaped from them, but the police are searching for me ... And I take a civilian vehicle, it's kind
+ * of pointless ... then they just know your description ... the police might not just take the call because they're busy
+ * searching ... But you don't need to say that over the radio." With no stars, REPORT_CALLED of them; wanted, REPORT_TAKEN. The
+ * rest: nothing, said or on file.
+ */
+const REPORT_CALLED = 0.6;
+const REPORT_TAKEN = 0.25;
 /** "F · TAKE THIS CAR", when one is there to take: not oftener than this, s, and only the first few times ever -- in a queue at the
  * lights there is always one. */
 const HINT_EVERY = 45;
@@ -201,6 +210,7 @@ export class Steal {
       if (r.t > 0) continue;
       this.reports.splice(this.reports.indexOf(r), 1);
       if (g.outcome) continue;
+      if (!r.force && Math.random() >= (g.heat && g.heat.value > 0 ? REPORT_TAKEN : REPORT_CALLED)) continue;
       g.say('stolenReport', [
         (x) => `Control, any units, a vehicle has been reported stolen ${x.road}. Look out for it.`,
         (x) => `Control, all units, report of a stolen car ${x.road}. Details circulated.`,

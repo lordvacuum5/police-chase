@@ -5,6 +5,18 @@
 
 const KEY = 'pc.coins';
 
+/**
+ * Only in the installed app: "You can only actually get cosmetics and coins if you have the app ... it kind of gives people a reason
+ * to get the app. But make sure people that don't have the app can still see the cosmetics." In a browser tab nothing is earned or
+ * bought; the shop still opens, and shows each thing on the car. `window.__inApp` stands in for it in the rigs.
+ */
+export function inApp() {
+  if (typeof window === 'undefined') return false;
+  if (window.__inApp !== undefined) return !!window.__inApp;
+  return window.navigator.standalone === true
+    || !!(window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches);
+}
+
 export function coins() {
   try { const n = +(localStorage.getItem(KEY) || 0); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; } catch (e) { return 0; }
 }
@@ -14,7 +26,7 @@ function save(n) {
 }
 
 export function addCoins(n) {
-  if (!(n > 0)) return coins();
+  if (!(n > 0) || !inApp()) return coins();
   const t = coins() + Math.floor(n);
   save(t);
   return t;
@@ -23,7 +35,7 @@ export function addCoins(n) {
 /** Take `n` if there are that many; true if taken. */
 export function spendCoins(n) {
   const have = coins();
-  if (!(n > 0) || have < n) return false;
+  if (!(n > 0) || have < n || !inApp()) return false;
   save(have - n);
   return true;
 }

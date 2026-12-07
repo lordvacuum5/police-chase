@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { session } from '../net/session.js';
-import { addCoins } from './coins.js';
+import { addCoins, inApp } from './coins.js';
 
 /** When the first offer comes, s into a run; and the next, after one is over. */
 const FIRST_MIN = 75, FIRST_MAX = 150;
@@ -197,9 +197,14 @@ export class Jobs {
 
   _pay() {
     const g = this.game, n = PAY[this.stars] || PAY[3];
-    const total = addCoins(n);
-    if (g.hud.flash) g.hud.flash('DELIVERED', `+<b>${n}</b> coins &nbsp;·&nbsp; ${total.toLocaleString()} in all &nbsp;·&nbsp; now lose them`, 4);
-    g.hud.toast(`+${n} coins · delivered`, 'good');
+    if (inApp()) {
+      const total = addCoins(n);
+      if (g.hud.flash) g.hud.flash('DELIVERED', `+<b>${n}</b> coins &nbsp;·&nbsp; ${total.toLocaleString()} in all &nbsp;·&nbsp; now lose them`, 4);
+      g.hud.toast(`+${n} coins · delivered`, 'good');
+    } else {
+      if (g.hud.flash) g.hud.flash('DELIVERED', `${n} coins in the app &nbsp;·&nbsp; now lose them`, 4);
+      g.hud.toast('Delivered · coins are earned in the app', 'good');
+    }
     this.state = 'idle';
     this.wait = NEXT_MIN + Math.random() * (NEXT_MAX - NEXT_MIN);
     this.pick = this.drop = null;

@@ -66,6 +66,8 @@ const LOOK_NEAR_FOR = 10;
  * even if they're still trying to have a look at you, then they should anyway initiate wanted level 1, because that's breaking the law".
  */
 const STOP_SPEEDING = 50 * 0.44704;
+/** The kind on file in another colour, looked at by a unit come to check (suspect): this many times as long a look. */
+const PARTIAL_LOOK = 2;
 /** What a look is worth when they drop back: it drains this much slower than it fills. */
 const LOOK_DRAIN = 0.4;
 /** Pulling away from the car looking at you, while it can still see you: this far from it, m, is failing to stop. */
@@ -132,6 +134,20 @@ export class KnownCar {
   onFile(look, reason) {
     const was = this.file;
     this.file = { kind: look.kind, colour: look.colour, tier: Math.max(1, was ? was.tier : 1), reason };
+  }
+
+  /**
+   * A unit saw you do something small (the pavement, a red light) in a car like the one on file, at no stars: it comes for a look
+   * rather than starting a chase on the spot. "They weren't actively searching for me. They just knew my description, so they
+   * shouldn't have just instantly seen me on the pavement and just gone, that's him. They should have flashed their lights and said,
+   * you know, we might have the subject and have a good look at me." True if it did.
+   */
+  suspect(u) {
+    const g = this.game, p = g.player, f = this.file, d = g.dispatcher;
+    if (this.stop) return true;
+    if (!f || !p || p.specKey !== f.kind || g.heat.value > 0 || !u || u.human || !u.vehicle || u.vehicle.disabled || !d.units.includes(u)) return false;
+    this._start(u);
+    return true;
   }
 
   /** The force has seen you, in the car you are in: that is the car now. */
@@ -234,7 +250,10 @@ export class KnownCar {
     // Saying what the car is on file for (game/crashes.js): "otherwise they might say it's this earlier subject from before. Doesn't
     // quite make sense."
     const why = this.file && this.file.reason;
-    g.say(`knownStop-${why || 'chase'}`, why === 'hitrun' ? [
+    g.say(`knownStop-${why || 'chase'}`, why === 'hits' ? [
+      (x) => `Control, ${x.cs}. Might have the vehicle that hit several cars. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Possible match on the car that hit multiple vehicles. Checking it out.`,
+    ] : why === 'hitrun' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the hit and run. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the hit and run car. Pulling it over.`,
     ] : why === 'parked' ? [
@@ -266,7 +285,9 @@ export class KnownCar {
     const close = gap < LOOK_CLOSE && sees;
     s.look = close ? s.look + dt : Math.max(0, s.look - dt * LOOK_DRAIN);
     if (gap < LOOK_NEAR && sees) s.near = (s.near || 0) + dt;
-    if (s.look >= LOOK_TIME || (s.near || 0) >= LOOK_NEAR_FOR) { this._recognised(u); return; }
+    // Another colour from the one on file: a longer look (PARTIAL_LOOK) before they are sure.
+    const k = this.recognisable ? 1 : PARTIAL_LOOK;
+    if (s.look >= LOOK_TIME * k || (s.near || 0) >= LOOK_NEAR_FOR * k) { this._recognised(u); return; }
     // Speeding away from it, seen: one star for that, whatever the look has come to.
     if (sees && p.speed > STOP_SPEEDING) {
       const word = d._bearingWord(u.vehicle.position, p.position);
@@ -321,12 +342,15 @@ export class KnownCar {
     this.look = 0;
     const why = this.file.reason;
     if (h.value <= 0) {
-      h.bump(1, why === 'hitrun' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'redlight' ? 'running a red light'
+      h.bump(1, why === 'hitrun' || why === 'hits' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'redlight' ? 'running a red light'
         : why === 'dangerous' ? 'driving dangerously' : why === 'stolen' ? 'stealing a car' : 'matching an earlier suspect');
     }
     if (h.value < tier) h.value = tier;
     h.peak = Math.max(h.peak, h.value);
-    g.say(`knownSeen-${why || 'chase'}`, why === 'hitrun' ? [
+    g.say(`knownSeen-${why || 'chase'}`, why === 'hits' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the car that hit several vehicles. All units.`,
+      (x) => `Control, ${x.cs}. Positive match on the car that hit multiple vehicles. Requesting backup.`,
+    ] : why === 'hitrun' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the hit and run vehicle. All units.`,
       (x) => `Control, ${x.cs}. Positive match on the hit and run car. Requesting backup.`,
     ] : why === 'parked' ? [

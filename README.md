@@ -11762,3 +11762,56 @@ alone it went 126 m backwards at up to 63 km/h. It brakes only while still rolli
 alone, 6.6 m after a 5 m/s shove backwards (tests/gaveup.js).
 
 Voice VERSION 20; 1107 of 1107 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### Witnesses, parked alarms, police that wreck, app-only coins, more looks (2026-12-07)
+
+- **Red lights.** "If you run a red light, I think they need to only call like 30% of the time." A red light at no stars is
+  called in 30% of the time (RED_CALL), by a patrol or a driver; speeding past them, a hit or a theft still every time. A driver's
+  call no longer sends a car to speak to you: "it should just be that the details of my vehicle get passed on to the police. They
+  don't need to go to speak to the driver." Your car goes on file and that is all.
+- **Stolen-car reports.** "I take a civilian vehicle, it's kind of pointless. Because then a police car will be like, oh, we've
+  got a reported stolen vehicle." A taken car goes on file 60% of the time; with the police already after you, 25% ("they're busy
+  searching and they think it's a different person"), and the rest are dropped without a word on the radio.
+- **Parked car alarms going off by themselves.** They were: a parked car woken on a slope crept down it at 1-6 cm/s, jittering on
+  the ground, never slept again, and past 0.15 m its alarm went. Standing still 60 s on the city: 34 alarms, the nearest car
+  56-930 m away. Now a parked car slower than 0.3 m/s with no car within 9 m has its handbrake on and goes back to sleep, and an
+  alarm needs a car within 9 m in the last 3 s: 0 alarms, 0 cars awake, 0 moved. Driven into one at 4 m/s: alarm.
+- **Police that wreck.** "The interceptors should have a bit less health ... The SUVs should have quite a lot of health, but I
+  think the old interceptors should have, say, a little bit more health ... maybe not hitting civilian cars less so, unless
+  obviously they're in pursuit of the civilian car, and hitting buildings, keep them like at the current strongness." Hits from
+  the car being chased (you, or a civilian they are after) count from 1.6 m/s of change instead of 2.6 and cost 1.6 times as
+  much; walls and other cars as before. Interceptor durability x0.85 to x0.7, cruiser x1 to x1.15, SUV x1.5 kept.
+  tests/policewreck.js, rams at 60 km/h from behind to wreck a standing car, before / after: patrol 6 / 4, cruiser 7 / 4,
+  interceptor 6 / 3, unmarked 6 / 3, SUV more than 12 (no damage at all: under the knock threshold) / 7.
+- **The wreck.** "If you like smash into one at high speed, you wreck it. I'd like it almost kind of like it kind of slides to the
+  side, and it might flip. It might like spin and flip a few times." The hit that finishes a police car, from 6 m/s of change
+  (full at 16), spins it, rolls it away from the hit and lifts the near wheels; broadside more roll, end-on more spin, and a
+  random share each time. Into one a hit from wrecked: from behind at 110 km/h, before 88-130 degrees of turn and 6-9 of roll,
+  none over; after 193-209 degrees of spin, 26-85 of roll. Broadside at 100 km/h: 144-207 degrees of roll, the patrol car on its
+  roof; at 65 km/h the patrol car over too, the SUV 58 degrees and back down.
+- **Giving up is gone.** "Remove being able to give up and like turn on your hazards." No hazards on Q, no HAZARDS button, the
+  arrest is an arrest at every level.
+- **Hitting a lot of cars.** "If I've hit then like 3 cars, like in the space of say 1 minute, then bump my wanted level up to
+  2 ... if I hit 5 more cars, just at any time frame, then just like bump it up to wanted level 3 ... and then just keep it at
+  that." Traffic and parked cars you hit at no stars are counted, each once: 3 in 60 s and your car goes on file at two stars, 5
+  more at three. Not a chase on the spot; the level they come back to when they know you. On the radio as "the car that hit
+  several vehicles". 2 hits then a third 61 s later: still one.
+- **Half known is a look, not a chase.** "They weren't actively searching for me. They just knew my description, so they
+  shouldn't have just instantly seen me on the pavement and just gone, that's him. They should have flashed their lights and
+  said, you know, we might have the subject and have a good look at me." At no stars, in the kind of car on file, a unit that
+  sees you on the pavement or through a red light comes for a look (lights, "might have the vehicle ...") instead of starting a
+  chase; in another colour from the one on file the look is twice as long (5 s within 10 m). Measured: a unit 14 m behind,
+  file at three stars in another colour: known after 5.0 s, three stars. tests/wild.js's respray-then-pavement now ends in that
+  look rather than an instant chase.
+- **A new game cleared the pavement clock.** It did not: driving on the pavement, then R, and the next run began with a chase.
+- **Coins only in the app.** "You can only actually get cosmetics and coins if you have the app ... But make sure people that
+  don't have the app can still see the cosmetics." In a browser tab nothing is earned (the escape and the delivery say how many
+  coins it would be in the app) and nothing can be bought; the shop opens, LOOK ONLY. Installed (standalone or fullscreen
+  display), as before.
+- **The shop.** A turning picture of your car at the top, on its own wheels, showing whatever is picked; picking no longer buys
+  it: one big button under the picture buys, fits or takes off. New: red, orange and white underglow; roof rack; bonnet vents; a
+  new FRONT (splitter, chrome bull bar) and SIDES (side skirts, racing stripes laid along the body's own top line and off the
+  glass). The underglow sat 0.12 m under the body's bottom, and the Runner's sills are 6 cm off the road: it was under the
+  tarmac. It is on the ground where the wheels stand now.
+
+Voice VERSION 21. allmaps city, Wexbury, Haldon and the daily (Wexbury): 0 errors.

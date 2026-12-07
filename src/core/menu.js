@@ -39,7 +39,7 @@ import { session } from '../net/session.js';
 import { prefersTouch } from './touch.js';
 import { bestScores } from '../game/score.js';
 import { openShop } from '../game/cosmetics.js';
-import { coins } from '../game/coins.js';
+import { coins, inApp } from '../game/coins.js';
 import { chosenConditions, setConditions } from '../game/weather.js';
 import { carCards } from '../game/cards.js';
 import { mapShots } from '../game/mapshots.js';
@@ -395,7 +395,7 @@ function buildMaps() {
 function buildShop() {
   const b = document.getElementById('shopbtn');
   if (!b) return;
-  const label = () => { b.innerHTML = `SHOP &middot; <span>${coins().toLocaleString()} coins</span>`; };
+  const label = () => { b.innerHTML = inApp() ? `SHOP &middot; <span>${coins().toLocaleString()} coins</span>` : 'SHOP &middot; <span>looks</span>'; };
   label();
   b.onclick = () => openShop(label);
 }

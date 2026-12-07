@@ -11,7 +11,9 @@
 // whichever body the car has, generated or a model.
 
 import * as THREE from 'three';
-import { coins, spendCoins } from './coins.js';
+import { coins, spendCoins, inApp } from './coins.js';
+import { standing } from './carlod.js';
+import { SPECS } from './vehicles.js';
 
 const KEY = 'pc.looks';
 const OWN_CARS = new Set(['runner', 'supercar', 'offroad']);
@@ -21,6 +23,8 @@ export const SLOTS = [
   { id: 'glow', name: 'UNDERGLOW' },
   { id: 'roof', name: 'ROOF' },
   { id: 'bonnet', name: 'BONNET' },
+  { id: 'front', name: 'FRONT' },
+  { id: 'sides', name: 'SIDES' },
 ];
 
 /**
@@ -35,9 +39,18 @@ export const ITEMS = [
   { id: 'glow-green', slot: 'glow', name: 'GREEN UNDERGLOW', price: 1500, colour: 0x2bff8a },
   { id: 'glow-pink', slot: 'glow', name: 'PINK UNDERGLOW', price: 1500, colour: 0xff3fae },
   { id: 'glow-purple', slot: 'glow', name: 'PURPLE UNDERGLOW', price: 1500, colour: 0x9a4dff },
+  { id: 'glow-red', slot: 'glow', name: 'RED UNDERGLOW', price: 1500, colour: 0xff2b3a },
+  { id: 'glow-orange', slot: 'glow', name: 'ORANGE UNDERGLOW', price: 1500, colour: 0xff8a1f },
+  { id: 'glow-white', slot: 'glow', name: 'WHITE UNDERGLOW', price: 1800, colour: 0xe8f2ff },
   { id: 'roofscoop', slot: 'roof', name: 'ROOF SCOOP', price: 1000 },
   { id: 'lightpod', slot: 'roof', name: 'LIGHT POD', price: 1200 },
+  { id: 'rack', slot: 'roof', name: 'ROOF RACK', price: 1100 },
   { id: 'bonnetscoop', slot: 'bonnet', name: 'BONNET SCOOP', price: 1100 },
+  { id: 'vents', slot: 'bonnet', name: 'BONNET VENTS', price: 1300 },
+  { id: 'splitter', slot: 'front', name: 'FRONT SPLITTER', price: 1000 },
+  { id: 'bullbar', slot: 'front', name: 'BULL BAR', price: 1600 },
+  { id: 'skirts', slot: 'sides', name: 'SIDE SKIRTS', price: 1000 },
+  { id: 'stripes', slot: 'sides', name: 'RACING STRIPES', price: 2200 },
 ];
 
 const byId = new Map(ITEMS.map((t) => [t.id, t]));
@@ -93,12 +106,14 @@ function shape(view) {
   view.position.set(0, 0, 0);
   view.quaternion.identity();
   view.updateMatrixWorld(true);
-  const pts = [], v = new THREE.Vector3();
+  const pts = [], glassy = [], v = new THREE.Vector3();
   view.traverse((o) => {
     if (!o.isMesh || !o.geometry || o.userData.cosmetic) return;
     const a = o.geometry.attributes.position;
     if (!a) return;
-    for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); pts.push(v.x, v.y, v.z); }
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const glass = !!(m && /glass|glazing|window/i.test(m.name || ''));
+    for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); pts.push(v.x, v.y, v.z); glassy.push(glass); }
   });
   view.position.copy(p0);
   view.quaternion.copy(q0);
@@ -123,13 +138,31 @@ function shape(view) {
     return Number.isFinite(y) ? y : y1;
   };
   const back = top(0, 0.12), bonnet = top(0.8, 0.92), roof = top(0.3, 0.7), roofZ = atZ;
-  return { x0, x1, y0, y1, z0, z1, w, l, cx, cz, back, roof, roofZ, bonnet };
+  // The top of the body along its length near the middle line, in RIDGE pieces: where the stripes lie.
+  // Not over the glass: a stripe goes over the roof and the bonnet, not the windscreen (where the model names its glass).
+  const RIDGE = 24, hs = new Array(RIDGE + 1).fill(-Infinity), hg = new Array(RIDGE + 1).fill(false);
+  for (let i = 0; i < pts.length; i += 3) {
+    if (Math.abs(pts[i] - cx - 0.16) > 0.14 && Math.abs(pts[i] - cx + 0.16) > 0.14) continue;
+    const k = Math.round(((pts[i + 2] - z0) / l) * RIDGE);
+    if (pts[i + 1] > hs[k]) { hs[k] = pts[i + 1]; hg[k] = glassy[i / 3]; }
+  }
+  for (let k = 0; k <= RIDGE; k++) if (!Number.isFinite(hs[k])) hs[k] = k ? hs[k - 1] : back;
+  const ridge = [];
+  for (let k = 0; k < RIDGE; k++) {
+    const za = z0 + (l * k) / RIDGE, zb = z0 + (l * (k + 1)) / RIDGE, ya = hs[k], yb = hs[k + 1];
+    if (k === 0 || k === RIDGE - 1 || hg[k] || hg[k + 1]) continue;    // the ends fall away over the bumpers
+    ridge.push({ z: (za + zb) / 2, y: (ya + yb) / 2, len: Math.hypot(zb - za, yb - ya), slope: Math.atan2(yb - ya, zb - za) });
+  }
+  return { x0, x1, y0, y1, z0, z1, w, l, cx, cz, back, roof, roofZ, bonnet, ridge };
 }
 
 const mats = new Map();
 function mat(key, make) { let m = mats.get(key); if (!m) { m = make(); mats.set(key, m); } return m; }
 const carbon = () => mat('carbon', () => new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.45, metalness: 0.3 }));
 const lamp = () => mat('lamp', () => new THREE.MeshBasicMaterial({ color: 0xfff4d6 }));
+const chrome = () => mat('chrome', () => new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.22, metalness: 0.9 }));
+const stripe = () => mat('stripe', () => new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.35, metalness: 0.1,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 
 let glowTex = null;
 function glowTexture() {
@@ -186,6 +219,45 @@ function part(id, s) {
     case 'bonnetscoop':
       g.add(box(0.5, 0.1, 0.55, C, s.cx, s.bonnet + 0.03, s.z1 - s.l * 0.24, 0.06));
       break;
+    case 'vents':
+      // Two rows of louvres either side of the middle.
+      for (const sx of [-1, 1]) {
+        for (let k = 0; k < 4; k++) g.add(box(s.w * 0.16, 0.025, 0.05, C, s.cx + sx * s.w * 0.17, s.bonnet + 0.02, s.z1 - s.l * 0.2 - k * 0.08, -0.35));
+      }
+      break;
+    case 'rack': {
+      const y = s.roof + 0.07, z = s.roofZ, L = s.l * 0.3;
+      for (const sx of [-1, 1]) {
+        g.add(box(0.04, 0.04, L, C, s.cx + sx * s.w * 0.32, y, z));
+        for (const sz of [-1, 1]) g.add(box(0.04, 0.08, 0.04, C, s.cx + sx * s.w * 0.32, y - 0.04, z + sz * L * 0.42));
+      }
+      for (let k = 0; k < 3; k++) g.add(box(s.w * 0.64, 0.03, 0.04, C, s.cx, y + 0.01, z + (k - 1) * L * 0.38));
+      break;
+    }
+    case 'splitter':
+      g.add(box(s.w * 0.88, 0.035, 0.26, C, s.cx, s.y0 + 0.05, s.z1 - 0.06));
+      for (const sx of [-1, 1]) g.add(box(0.03, 0.09, 0.2, C, s.cx + sx * s.w * 0.43, s.y0 + 0.09, s.z1 - 0.04));
+      break;
+    case 'bullbar': {
+      const M = chrome(), z = s.z1 + 0.07, top = s.y0 + (s.bonnet - s.y0) * 0.72;
+      for (const sx of [-1, 1]) g.add(box(0.06, top - s.y0 - 0.05, 0.06, M, s.cx + sx * s.w * 0.24, (top + s.y0 + 0.05) / 2, z));
+      g.add(box(s.w * 0.56, 0.06, 0.06, M, s.cx, top, z));
+      g.add(box(s.w * 0.62, 0.05, 0.06, M, s.cx, s.y0 + 0.2, z + 0.01));
+      break;
+    }
+    case 'skirts':
+      for (const sx of [-1, 1]) g.add(box(0.06, 0.08, s.l * 0.42, C, sx < 0 ? s.x0 + 0.04 : s.x1 - 0.04, s.y0 + 0.11, s.cz));
+      break;
+    case 'stripes':
+      // Two stripes nose to tail over the top, each laid on as thin pieces that follow the body's height along it.
+      for (const sx of [-1, 1]) {
+        for (const seg of s.ridge) {
+          const o = box(0.2, 0.012, seg.len + 0.02, stripe(), s.cx + sx * 0.16, seg.y + 0.012, seg.z, -seg.slope);
+          o.castShadow = false;
+          g.add(o);
+        }
+      }
+      break;
     default:
       if (t && t.slot === 'glow') {
         const m = mat(`glow${t.colour}`, () => new THREE.MeshBasicMaterial({
@@ -193,7 +265,9 @@ function part(id, s) {
         }));
         const pl = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 1.7, s.l * 1.3), m);
         pl.rotation.x = -Math.PI / 2;
-        pl.position.set(s.cx, s.y0 - 0.12, s.cz);
+        // On the ground under it, just above, where the wheels stand (groundOf): at the body's bottom less 0.12 it was under the
+        // road on the Runner, whose sills are 6 cm up, and not seen at all.
+        pl.position.set(s.cx, (s.ground ?? s.y0 - 0.06) + 0.025, s.cz);
         pl.renderOrder = 2;
         g.add(pl);
       }
@@ -212,6 +286,7 @@ export function dressCar(v) {
   const on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
   if (!on.length) return;
   const sh = v.view.userData.shape || (v.view.userData.shape = shape(v.view));
+  if (sh.ground === undefined) sh.ground = groundOf(v.spec);
   const g = new THREE.Group();
   g.name = 'looks';
   g.userData.cosmetic = true;
@@ -220,11 +295,119 @@ export function dressCar(v) {
   v.view.userData.looks = g;
 }
 
+/** Where the tyres meet the road, in the body's frame, from the spec (game/carlod.js standing); undefined if it cannot be told. */
+function groundOf(spec) {
+  if (!spec || !spec.wheelRadius) return undefined;
+  try {
+    const { wheels } = standing(spec);
+    let low = Infinity;
+    for (const w of wheels) low = Math.min(low, w[1] - spec.wheelRadius);
+    return Number.isFinite(low) ? low : undefined;
+  } catch (e) { return undefined; }
+}
+
 // ---------------------------------------------------------------- the shop
 
 /**
- * The shop, over the menu. One thing to choose a screen, big buttons: first where on the car, then what. Each says what it costs
- * and how many more coins you need; what is yours says FIT or TAKE OFF.
+ * A turning picture of your car in the shop, with whatever is picked on it: "make sure people that don't have the app can still see
+ * the cosmetics." Its own small renderer, made when the shop opens and thrown away when it shuts. The car is your own (the one you
+ * last drove, or the Runner), cloned from the game's model.
+ */
+export function makePreview(canvas) {
+  const g = window.__game;
+  if (!g || !canvas) return null;
+  const mine = g.player && OWN_CARS.has(g.player.specKey) && !(g.player.spec && g.player.spec.stolen);
+  let src = mine ? g.player.view : null, kind = mine ? g.player.specKey : 'runner';
+  if (!src) {
+    const m = g.carModels && g.carModels.runner;
+    src = m ? m.scene : null;
+  }
+  if (!src) return null;
+  const spec = (mine && g.player.spec) || SPECS[kind];
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x20242c, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(4, 7, 5);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x8fb4ff, 1.2);
+  rim.position.set(-5, 3, -6);
+  scene.add(rim);
+  const car = src.clone(true);
+  car.position.set(0, 0, 0);
+  car.quaternion.identity();
+  const old = car.children.filter((o) => o.userData.cosmetic);
+  for (const o of old) car.remove(o);
+  car.userData = Object.assign({}, src.userData, { looks: null });
+  const sh = src.userData.shape || (src.userData.shape = shape(src));
+  // Its wheels, the game's own, where the car stands on them (game/carlod.js standing).
+  let lift = -sh.y0;
+  if (spec && g.wheelMesh) {
+    const { wheels } = standing(spec);
+    let low = Infinity;
+    for (const [wx, wy, wz, front] of wheels) {
+      const wm = new THREE.Mesh(g.wheelMesh.geometry, g.wheelMesh.material);
+      const width = !front && spec.wheelWidthRear ? spec.wheelWidthRear : spec.wheelWidth, rs = spec.wheelRadius / 0.34;
+      wm.position.set(wx, wy, wz);
+      wm.scale.set(width / 0.26, rs, rs);
+      car.add(wm);
+      low = Math.min(low, wy - spec.wheelRadius);
+    }
+    if (Number.isFinite(low)) lift = -low;
+  }
+  if (sh.ground === undefined) sh.ground = groundOf(spec);
+  const turn = new THREE.Group();
+  turn.add(car);
+  car.position.set(-sh.cx, lift, -sh.cz);
+  scene.add(turn);
+  // The floor: a dark disc, so an underglow has something to light.
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(Math.max(sh.l, sh.w) * 0.75, 48),
+    new THREE.MeshStandardMaterial({ color: 0x1a1d23, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0;
+  scene.add(floor);
+  const cam = new THREE.PerspectiveCamera(32, 2, 0.1, 100);
+  const r = sh.l * 1.55;
+  let parts = null, raf = 0, a = 0.9, last = performance.now();
+  const size = () => {
+    const w = canvas.clientWidth || 600, h = canvas.clientHeight || 260;
+    renderer.setSize(w, h, false);
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+  };
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    a += dt * 0.5;
+    turn.rotation.y = a;
+    cam.position.set(r * 0.9, sh.l * 0.45, r * 0.9);
+    cam.lookAt(0, (sh.y1 - sh.y0) * 0.35, 0);
+    renderer.render(scene, cam);
+    raf = requestAnimationFrame(frame);
+  };
+  size();
+  raf = requestAnimationFrame(frame);
+  return {
+    /** Show `ids` on it (one per slot). */
+    show(ids) {
+      if (parts) { car.remove(parts); parts.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+      parts = new THREE.Group();
+      for (const id of ids) if (id) parts.add(part(id, sh));
+      car.add(parts);
+    },
+    size,
+    dispose() { cancelAnimationFrame(raf); if (parts) parts.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); renderer.dispose(); },
+  };
+}
+
+/**
+ * The shop, over the menu. One thing to choose a screen, big buttons: first where on the car, then what. Picking a thing shows it on
+ * the car above; the one big button under it buys it, fits it or takes it off. Outside the app (coins.js inApp) everything can be
+ * looked at and nothing bought.
  */
 export function openShop(onClose) {
   let el = document.getElementById('shop');
@@ -234,37 +417,56 @@ export function openShop(onClose) {
     document.body.appendChild(el);
   }
   el.hidden = false;
-  const close = () => { el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
-  const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${coins().toLocaleString()} COINS</div></div>`;
+  const app = inApp();
+  let pv = null;
+  const close = () => { if (pv) pv.dispose(); pv = null; el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
+  const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${app ? `${coins().toLocaleString()} COINS` : 'LOOK ONLY'}</div></div>`;
+  const note = app ? 'Coins come from getaway jobs and from getting away. Looks only: nothing here makes a car faster.'
+    : 'Coins and looks are for the app. Install Police Chase to earn coins and buy these; here you can see how each one looks.';
+  const view = () => {
+    if (pv) { pv.dispose(); pv = null; }
+    const c = el.querySelector('canvas.shopview');
+    pv = makePreview(c);
+    if (!pv && c) c.hidden = true;
+  };
+  const worn = () => SLOTS.map((sl) => fitted(sl.id));
   const home = () => {
-    el.innerHTML = `${head('SHOP')}<div class="shopnote">Coins come from getaway jobs and from getting away. Looks only: nothing here makes a car faster.</div>
+    el.innerHTML = `${head('SHOP')}<canvas class="shopview"></canvas><div class="shopnote">${note}</div>
       <div class="shopgrid">${SLOTS.map((sl) => {
         const f = fitted(sl.id);
         return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}` : 'NOTHING FITTED'}</small></button>`;
       }).join('')}</div>
       <button class="shopback" data-back>BACK</button>`;
+    view();
+    if (pv) pv.show(worn());
     el.querySelectorAll('[data-slot]').forEach((b) => { b.onclick = () => slot(b.dataset.slot); });
     el.querySelector('[data-back]').onclick = close;
   };
-  const slot = (id) => {
+  const slot = (id, pick) => {
     const sl = SLOTS.find((x) => x.id === id), have = coins(), f = fitted(id);
-    el.innerHTML = `${head(sl.name)}<div class="shopgrid">${ITEMS.filter((t) => t.slot === id).map((t) => {
-      const mine = owns(t.id), on = f === t.id;
-      const what = on ? 'TAKE OFF' : mine ? 'FIT' : have >= t.price ? `BUY · ${t.price.toLocaleString()}` : `${t.price.toLocaleString()} · NEED ${(t.price - have).toLocaleString()} MORE`;
-      const can = mine || have >= t.price;
-      const sw = t.colour ? `<i style="background:#${t.colour.toString(16).padStart(6, '0')}"></i>` : '';
-      return `<button class="shopbig${on ? ' on' : ''}" data-item="${t.id}" ${can ? '' : 'disabled'}>${sw}${t.name}<small>${what}</small></button>`;
-    }).join('')}</div>
+    const sel = pick || f || ITEMS.find((t) => t.slot === id).id;
+    const t = byId.get(sel), mine = owns(t.id), on = f === t.id;
+    const act = on ? 'TAKE OFF' : mine ? 'FIT' : !app ? 'GET THE APP TO BUY'
+      : have >= t.price ? `BUY · ${t.price.toLocaleString()} COINS` : `NEED ${(t.price - have).toLocaleString()} MORE COINS`;
+    const can = on || mine || (app && have >= t.price);
+    el.innerHTML = `${head(sl.name)}<canvas class="shopview"></canvas>
+      <button class="shopact${on ? ' on' : ''}" data-act ${can ? '' : 'disabled'}>${t.name}<small>${act}</small></button>
+      <div class="shopgrid">${ITEMS.filter((x) => x.slot === id).map((x) => {
+        const xm = owns(x.id), xon = f === x.id;
+        const tag = xon ? 'FITTED' : xm ? 'YOURS' : `${x.price.toLocaleString()} COINS`;
+        const sw = x.colour ? `<i style="background:#${x.colour.toString(16).padStart(6, '0')}"></i>` : '';
+        return `<button class="shopbig${x.id === sel ? ' pick' : ''}${xon ? ' on' : ''}" data-item="${x.id}">${sw}${x.name}<small>${tag}</small></button>`;
+      }).join('')}</div>
       <button class="shopback" data-back>BACK</button>`;
-    el.querySelectorAll('[data-item]').forEach((b) => {
-      b.onclick = () => {
-        const t = byId.get(b.dataset.item);
-        if (fitted(t.slot) === t.id) fit(t.slot, null);
-        else if (owns(t.id)) fit(t.slot, t.id);
-        else buy(t.id);
-        slot(id);
-      };
-    });
+    view();
+    if (pv) pv.show(SLOTS.map((s2) => (s2.id === id ? sel : fitted(s2.id))));
+    el.querySelectorAll('[data-item]').forEach((b) => { b.onclick = () => slot(id, b.dataset.item); });
+    el.querySelector('[data-act]').onclick = () => {
+      if (on) fit(id, null);
+      else if (mine) fit(id, t.id);
+      else if (!buy(t.id)) return;
+      slot(id, sel);
+    };
     el.querySelector('[data-back]').onclick = home;
   };
   home();

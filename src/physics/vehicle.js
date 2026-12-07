@@ -105,6 +105,25 @@ const SURFACE_TYRES = [TYRE_GRASS, TYRE_ROAD, TYRE_PAVED];
 const FRIENDLY = 0.35;
 
 /**
+ * Police cars hit by the car being chased (you, or a civilian they are after): "I just think it should almost be easier to wreck the
+ * police cars ... if you hit them, I want them to have less health. ... Maybe not hitting civilian cars less so, unless obviously
+ * they're in pursuit of the civilian car, and hitting buildings, keep them like at the current strongness." A knock counts from
+ * QUARRY_FREE m/s instead of 2.6, and costs QUARRY_HIT times as much. See tests/policewreck.js.
+ */
+const QUARRY_FREE = 1.6, QUARRY_HIT = 1.6;
+let QUARRY = null;
+/**
+ * Wrecked by a hard one: "If you like smash into one at high speed, you wreck it. I'd like it almost kind of like it kind of slides
+ * to the side, and it might flip. It might like spin and flip a few times. But make it look pretty realistic." From TUMBLE_FROM m/s
+ * of change in the hit that finished it, up to full at TUMBLE_FULL: a spin of TUMBLE_YAW rad/s, a roll away from the hit of
+ * TUMBLE_ROLL (times a chance between TUMBLE_LUCK), and the near wheels lifted by TUMBLE_LIFT m/s.
+ */
+const TUMBLE_FROM = 6, TUMBLE_FULL = 16;
+const TUMBLE_YAW = [1.5, 4], TUMBLE_ROLL = [1.5, 8], TUMBLE_LUCK = [0.6, 1.35], TUMBLE_LIFT = [0.6, 3.2];
+/** The car being chased this frame (Game.quarry), for takeImpact. */
+export function setQuarry(v) { QUARRY = v; }
+
+/**
  * How far the ground may stand above the flat collision plate.
  *
  * Ground height comes from `sim.heightAt` rather than from geometry: the world
@@ -775,7 +794,7 @@ export class Vehicle {
     // and the ordinary bumping of a pack of cars all sit under it. Raised
     // along with `durability` so bodywork survives a chase that involves
     // contact, which this one always does.
-    if (!(dv > 2.6)) return;
+    if (!(dv > (this.spec.quarryHit && QUARRY ? QUARRY_FREE : 2.6))) return;
     // The wall round the edge of the map costs nothing. It is not scenery you
     // drove into, it is the end of the world with something invisible in front
     // of it, and being charged sixty per cent of your bodywork for finding it
@@ -801,16 +820,23 @@ export class Vehicle {
       const friendly = this.isPolice && this._touchingPolice() ? FRIENDLY : 1;
       // Less health so a person can wreck them, not so they wreck themselves. A wall or a tree, with
       // no other car in it, costs a car with spec.sceneryShare only that share.
-      let share = 1;
-      if (this.spec.sceneryShare) {
+      let share = 1, quarry = false, hitter = null;
+      if (this.spec.sceneryShare || this.spec.quarryHit) {
         let car = false;
-        this.world.contactPairsWith(this.collider, (o) => { if (o.__vehicle && o.__vehicle !== this) car = true; });
-        if (!car) share = this.spec.sceneryShare;
+        this.world.contactPairsWith(this.collider, (o) => {
+          const v = o.__vehicle;
+          if (!v || v === this) return;
+          car = true;
+          if (this.spec.quarryHit && (v === QUARRY || v.isSuspect)) { quarry = true; hitter = v; }
+        });
+        if (!car && this.spec.sceneryShare) share = this.spec.sceneryShare;
       }
+      if (!quarry && !(dv > 2.6)) { this.lastImpact = dv; this.lastImpactAt = performance.now(); return; }
       this.damage = clamp01(
         this.damage
-          + ((dv - 2.6) * 0.042 * friendly * share) / (this.spec.durability || 1),
+          + ((dv - (quarry ? QUARRY_FREE : 2.6)) * 0.042 * friendly * share * (quarry ? QUARRY_HIT : 1)) / (this.spec.durability || 1),
       );
+      if (hitter && !this._tumbled && this.damage >= (this.spec.wreckAt ?? 0.92) && dv > TUMBLE_FROM) this._tumble(dv, hitter);
     }
     this.lastImpact = dv;
     this.lastImpactAt = performance.now();
@@ -1085,6 +1111,28 @@ export class Vehicle {
     // for it a second time -- more than the hit itself, once it is a big one.
     this._prevVel.x *= k;
     this._prevVel.z *= k;
+  }
+
+  /** Finished by a hard hit from `by`: spun, rolled away from it and lifted, more the harder it was (TUMBLE_*). Once. */
+  _tumble(dv, by) {
+    this._tumbled = true;
+    const s = Math.min(1, (dv - TUMBLE_FROM) / (TUMBLE_FULL - TUMBLE_FROM));
+    const mix = ([a, b]) => a + (b - a) * s;
+    // Which way it was shoved: the hitter's speed relative to it, along the ground.
+    let dx = by.linvel.x - this.linvel.x, dz = by.linvel.z - this.linvel.z;
+    const n = Math.hypot(dx, dz) || 1;
+    dx /= n; dz /= n;
+    // Rolled away: about up x d, so the roof goes the way it was pushed. Most of a nose-on shunt goes into the spin instead.
+    const side = Math.abs(dx * this.forward.z - dz * this.forward.x);     // 0 hit end-on, 1 broadside
+    const luck = TUMBLE_LUCK[0] + Math.random() * (TUMBLE_LUCK[1] - TUMBLE_LUCK[0]);
+    const roll = mix(TUMBLE_ROLL) * luck * (0.35 + 0.65 * side);
+    // Spun the way the blow would turn it: which side of its middle the hitter is on.
+    const ox = this.position.x - by.position.x, oz = this.position.z - by.position.z;
+    const turn = Math.sign(ox * dz - oz * dx) || (Math.random() < 0.5 ? -1 : 1);
+    const yaw = mix(TUMBLE_YAW) * (0.6 + 0.4 * Math.random()) * turn;
+    const w = this.body.angvel(), v = this.body.linvel();
+    this.body.setAngvel({ x: w.x + dz * roll, y: w.y + yaw, z: w.z - dx * roll }, true);
+    this.body.setLinvel({ x: v.x, y: Math.max(v.y, 0) + mix(TUMBLE_LIFT) * (0.4 + 0.6 * side), z: v.z }, true);
   }
 
   /** Add damage directly, through the same durability and shield rules. */

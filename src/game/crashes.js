@@ -79,6 +79,14 @@ const WITNESS_EVERY = 40;
 /** A car on a crash job that sees your car on file within this gap, m, for this long, s, knows it. */
 const LOOK_NEAR = 25;
 const LOOK_FOR = 2.5;
+/**
+ * Hitting a lot of them puts your car on file at more than one star. "If I've hit like 3 cars, like in the space of say 1 minute,
+ * then bump my wanted level up to 2. Obviously, it won't actually enter instant, but I mean that then if they do see me, then it'll
+ * be number 2 wanted level. And then kind of if I hit 5 more cars, just at any time frame, then just like bump it up to wanted
+ * level 3 ... and then just keep it at that." RECORD_2 cars (traffic or parked) in RECORD_IN s: two stars on file; RECORD_3 more
+ * after that, whenever: three. No higher. Counted at no stars, as the crashes are; a new game clears it.
+ */
+const RECORD_2 = 3, RECORD_IN = 60, RECORD_3 = 5;
 
 export class Crashes {
   constructor(game) {
@@ -90,6 +98,30 @@ export class Crashes {
     this.fill = document.getElementById('ticketfill');
     this.secs = document.getElementById('ticketsecs');
     this._hooked = false;
+    this.clearRecord();
+  }
+
+  /** A new game: nothing hit. */
+  clearRecord() {
+    this.hits = [];          // g.clock of each car hit, the last RECORD_IN s
+    this.after2 = 0;         // cars hit since two stars
+    this.recordTier = 1;
+    this._counted = new WeakSet();
+  }
+
+  /** You hit `v` (a traffic car or a parked one's body), once each. */
+  _count(v) {
+    const g = this.game;
+    if (this._counted.has(v)) return;
+    this._counted.add(v);
+    const now = g.clock;
+    this.hits = this.hits.filter((t) => now - t < RECORD_IN);
+    this.hits.push(now);
+    if (this.recordTier === 2 && ++this.after2 >= RECORD_3) this.recordTier = 3;
+    if (this.recordTier === 1 && this.hits.length >= RECORD_2) this.recordTier = 2;
+    // Already on file: up with it.
+    const k = g.known;
+    if (k && k.file && k.file.tier < this.recordTier) { k.file.tier = this.recordTier; k.file.reason = 'hits'; }
   }
 
   /** The units out at crashes: on the map and heard (Game.sideUnits). */
@@ -118,7 +150,7 @@ export class Crashes {
     this._hookParked();
     const g = this.game, p = g.player;
     if (!this._allowed()) { if (this.scenes.length) this.reset(); return; }
-    if (this.scenes.length < MAX_SCENES) this._carHit(dt);
+    this._carHit(dt);
     let ticketing = false;
     for (const s of this.scenes.slice()) {
       if (!this.scenes.includes(s)) continue;   // a pursuit ended them all
@@ -180,6 +212,8 @@ export class Crashes {
 
   _startCar(hit) {
     const g = this.game;
+    this._count(hit);
+    if (this.scenes.length >= MAX_SCENES) return;
     const c = g.traffic.cars.find((x) => x.v === hit);
     if (!c) return;
     c.crash = true;                         // Traffic: onto the verge, hazards on, stopped
@@ -256,7 +290,7 @@ export class Crashes {
 
   _parkedAlarm(car) {
     const g = this.game, p = g.player;
-    if (!this._allowed() || this.scenes.length >= MAX_SCENES || !car.body || this.scenes.some((s) => s.car === car)) return;
+    if (!this._allowed() || !car.body || this.scenes.some((s) => s.car === car)) return;
     // Whose doing: a parked car is shoved, not hit hard, so there may be no knock to go by. Yours if your car is up against it
     // (within PARKED_TOUCH of its middle) and nothing else is nearer.
     const t = car.body.translation();
@@ -265,6 +299,8 @@ export class Crashes {
     for (const o of g.vehicles) {
       if (o !== p && !o.removed && !o.isAircraft && Math.hypot(t.x - o.position.x, t.z - o.position.z) < mine) return;
     }
+    this._count(car);
+    if (this.scenes.length >= MAX_SCENES) return;
     const at = { x: t.x, y: t.y, z: t.z };
     // Reported, and a car sent, a few seconds on (REPORT_MIN..REPORT_MAX).
     this.scenes.push({ kind: 'parked', car, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0, blip: 0, wait: 0,
@@ -282,21 +318,29 @@ export class Crashes {
     this._witnessAt = g.clock;
     this.scenes.push({ kind: 'witness', what, at: { x: at.x, y: at.y, z: at.z }, t: 0, unit: null, phase: 'reporting', delay: reportDelay(),
       got: 0, blip: 0, wait: 0, seen: this._asSeen() });
-    g.hud.toast(what === 'redlight' ? 'A witness saw you run the red · calling the police' : 'A witness is calling the police', 'warn');
+    g.hud.toast(what === 'redlight' ? 'A witness saw you run the red · reporting your car' : 'A witness is calling the police', 'warn');
     return true;
   }
 
   _report(s) {
     const g = this.game, at = s.at;
+    // "When I run a red light, it should just be that the details of my vehicle get passed on to the police. They don't need to go
+    // to speak to the driver." No car sent: your car goes on file, and that is all.
+    if (s.kind === 'witness' && s.what === 'redlight') {
+      g.say('witness-redlight', [
+        (x) => `Control, all units, a caller reports a vehicle going through a red light ${x.road}. Vehicle details on file.`,
+        (x) => `Control, member of the public reports a car running a red light ${x.road}. Details passed to all units.`,
+      ], { road: g.roadName(at) }, false, { every: 15 });
+      this._file('redlight', s.seen);
+      this._end(s);
+      return;
+    }
     const u = this._send(at);
     if (!u) { this._end(s); return; }
     s.unit = u;
     s.phase = 'coming';
     if (s.kind === 'witness') {
-      g.say(`witness-${s.what}`, s.what === 'redlight' ? [
-        (x) => `Control, any units, a caller reports a vehicle going through a red light ${x.road}. Any unit to attend.`,
-        (x) => `Control, member of the public reports a car running a red light ${x.road}. Unit to attend.`,
-      ] : [
+      g.say(`witness-${s.what}`, [
         (x) => `Control, any units, a caller reports a vehicle driving dangerously ${x.road}. Any unit to attend.`,
         (x) => `Control, member of the public reports dangerous driving ${x.road}. Unit to attend.`,
       ], { road: g.roadName(at) }, false, { every: 15 });
@@ -426,7 +470,8 @@ export class Crashes {
     const g = this.game, k = g.known;
     if (!k) return;
     const was = k.file && k.recognisable ? k.file : null;
-    k.file = { kind: seen.kind, colour: seen.colour, tier: was ? Math.max(1, was.tier) : 1, reason: was && was.tier > 1 ? was.reason : reason };
+    k.file = { kind: seen.kind, colour: seen.colour, tier: Math.max(this.recordTier, was ? was.tier : 1),
+      reason: was && was.tier > 1 && was.reason !== 'hits' ? was.reason : this.recordTier > 1 ? 'hits' : reason };
   }
 
   /**

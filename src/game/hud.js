@@ -339,13 +339,6 @@ export class Hud {
       this._bustShown = show;
       this.bustEl.classList.toggle('on', show);
     }
-    // Hazards on at one or two stars: the bar is giving up, not an arrest (Game.givingUp).
-    const giving = show && !!(this.game.givingUp && this.game.givingUp());
-    if (giving !== this._giving) {
-      this._giving = giving;
-      const label = document.getElementById('bustlabel');
-      if (label) label.textContent = giving ? 'GIVING UP' : 'BUSTED';
-    }
     // The bar under the stars for a ticket, insurance details or taking a car (Crashes._bar): gone a moment after it was last drawn.
     const cr = this.game.crashes;
     if (cr && cr.el && cr.el.classList.contains('on') && performance.now() - (cr.barAt || 0) > BAR_HOLD_MS) cr.el.classList.remove('on');

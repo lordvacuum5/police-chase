@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { initPhysics, createWorld, hasLineOfSight, addStaticBox, GROUP, groups } from './physics/world.js';
-import { Vehicle } from './physics/vehicle.js';
+import { Vehicle, setQuarry } from './physics/vehicle.js';
 import {
   SPECS, LIVERIES, buildCarGeometry, buildWheelGeometry, LAMP_OFFSETS,
   carMaterials, drivablePoliceSpec, getawaySpec,
@@ -70,7 +70,7 @@ import { Crashes } from './game/crashes.js';
 import { Steal } from './game/steal.js';
 import { Lockdown } from './game/lockdown.js';
 import { Jobs } from './game/jobs.js';
-import { addCoins, escapeCoins } from './game/coins.js';
+import { addCoins, escapeCoins, inApp } from './game/coins.js';
 import { dressCar, looksVersion } from './game/cosmetics.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
@@ -216,9 +216,6 @@ const AIR_PARK_AFTER = 0.6;   // s
 
 /** Seconds between any two routine radio lines -- commentary, units en route. */
 const ROUTINE_GAP = 12;
-/** Giving up (Game.givingUp): up to this many stars, and the share of the score it costs. */
-const GIVE_UP_MAX = 2;
-const GIVE_UP_FINE = 0.2;
 /** A chase this long, s, is news, at any level (three stars or more always is): Game._news. */
 const NEWS_AFTER = 90;
 /** A traffic driver this near who can see it witnesses a red light, m; dangerous driving, nearer (Game._civilianSaw). */
@@ -230,6 +227,8 @@ const WITNESS_DANGER = 35;
  * on the pavement, like the entire car is driving on the pavement, and kind of is knocking over any lampposts, and they're searching for
  * you. And in that scenario, then yeah, like make them resume pursuit."
  */
+/** A red light run at no stars is called in this share of the time, whoever saw it (Game._checkRedLight). */
+const RED_CALL = 0.3;
 const PAVE_FOR = 0.8;
 const PAVE_PACE = 3;
 const PROP_HIT_RECENT = 2.5;
@@ -2650,11 +2649,6 @@ class Game {
     if (session.active && session.isHost) session.sendEvent('busted', drowned ? { drowned: 1 } : undefined);
   }
 
-  /**
-   * Giving up: "Pull over and give up ... but only [wanted] level 1 and level 2. But then you get busted properly." At one or two
-   * stars with your hazards on (Q), the arrest's five seconds end in a fine instead: GIVE_UP_FINE of the run's score, the wanted
-   * level cleared, the car off file, and the run carries on. From three stars hazards change nothing: it is an arrest.
-   */
   /** The chase so far, for the news (Game._news): its top speed, m/s, and the police cars put out of it. */
   _chaseStats() {
     const h = this.heat, p = this.player;
@@ -2679,7 +2673,6 @@ class Game {
     const where = id === 'wexbury' ? 'across Wexbury' : id === 'haldon' ? 'around Haldon Vale' : 'through Ashfield';
     const lock = h.lockdown ? ' during a lockdown' : '';
     const head = how === 'busted' ? `Driver arrested after ${long} police chase ${where}${lock}`
-      : how === 'gaveup' ? `Driver gives up after ${long} police chase ${where}`
         : `Driver escapes police after ${long} chase ${where}${lock}`;
     const n = c.wrecked.size;
     const parts = [`Top speed ${Math.round(c.top * 2.2369363)} mph`,
@@ -2687,11 +2680,6 @@ class Game {
       `${h.lockdown ? 6 : Math.floor(h.peak)} stars`];
     this.hud.news(head, parts.join(' · '));
     this.chase = null;
-  }
-
-  givingUp() {
-    const p = this.player, h = this.heat;
-    return !!p && !!p.hazards && !p.isPolice && !this.daily && !this.runner && h.value > 0 && h.tier <= GIVE_UP_MAX && !h.lockdown;
   }
 
   /**
@@ -2725,23 +2713,6 @@ class Game {
     this.hud.toast('Spotted · they know this car now', 'warn');
   }
 
-  onGaveUp() {
-    if (this.outcome) return;
-    const fine = Math.round(this.score.points * GIVE_UP_FINE);
-    this.score.points -= fine;
-    this.hud.flash('GAVE UP', [`Fined <b>${fine.toLocaleString()}</b> points`, 'Wanted level cleared', 'Hazards off to drive on'].join(' &nbsp;·&nbsp; '), 4);
-    const near = this.dispatcher.units.filter((u) => !u.vehicle.disabled && !u.human)
-      .sort((a, b) => a.distanceTo(this.player.position) - b.distanceTo(this.player.position))[0];
-    this.say('gaveUp', [
-      (x) => `${x.cs}, driver's given up. Ticket issued. Resuming patrol.`,
-      (x) => `${x.cs}, vehicle stopped, driver co-operating. Dealt with. Back on patrol.`,
-    ], { cs: near ? near.callsign : 'U1' }, true, { final: true });
-    if (this.known) this.known.file = null;
-    this._news('gaveup');
-    this.dispatcher.standDown();
-    this.heat.reset();
-  }
-
   /**
    * You got away. Which is not the end of anything.
    *
@@ -2762,10 +2733,11 @@ class Game {
     const p = this.player;
     const coins = !this.runner && !this.daily && !this.openWorld && p && !p.isPolice && !this.score.frozen
       ? escapeCoins(Math.max(this.heat.peak, this.score.chasePeak || 0), !!this.heat.lockdown) : 0;
-    if (coins) addCoins(coins);
+    const app = inApp();
+    if (coins && app) addCoins(coins);
     this.hud.flash(this.runner ? 'SUSPECT LOST' : 'ESCAPED', [
       this.runner ? `Pursued for <b>${held.toFixed(1)}s</b>` : `Evaded for <b>${held.toFixed(1)}s</b>`,
-      ...(coins ? [`+<b>${coins}</b> coins`] : []),
+      ...(coins ? [app ? `+<b>${coins}</b> coins` : `${coins} coins in the app`] : []),
       `Peak heat <b>${this.heat.peak.toFixed(1)}</b>`,
       this.runner ? 'They got away' : 'They have lost you',
       'V to watch it again',
@@ -3049,6 +3021,9 @@ class Game {
     this.known.reset();
     this.blocking.reset();
     this.crashes.reset();
+    this.crashes.clearRecord();
+    // The pavement clock too: carried over, a new game began with a pavement chase from the last one's driving.
+    this._paveFor = 0;
     this.steal.reset();
     this.jobs.reset();
     // In a car you took (game/steal.js): your own back, as you started.
@@ -3250,14 +3225,7 @@ class Game {
     // F, not in a police car: take the car you are stopped beside (game/steal.js). "Yeah, swap cars to lose them."
     // A getaway job's pickup first (game/jobs.js), when you are stopped at it.
     if (me && i.tapped('KeyF') && !this.jobs.press()) this.steal.press();
-    // Q, not in a police car: your hazards. At one or two stars, hazards on and stopped for the police is giving up (Game.givingUp).
-    if (me && !me.isPolice && !me.isAircraft && i.tapped('KeyQ') && !this.outcome) {
-      me.hazards = !me.hazards;
-      const t = this.heat.tier;
-      this.hud.toast(!me.hazards ? 'HAZARDS OFF'
-        : t >= GIVE_UP_MAX + 1 ? 'HAZARDS ON · TOO LATE TO GIVE UP AT THIS LEVEL'
-          : t > 0 ? 'HAZARDS ON · STOP AND WAIT FOR THE POLICE TO GIVE UP' : 'HAZARDS ON');
-    }
+    // Giving up with your hazards (Q, at one or two stars) is gone: "Remove being able to give up and like turn on your hazards."
     if (me && me.isPolice && !me.isAircraft) {
       // Switched on for you when somebody becomes wanted, as the lights always
       // were in a multiplayer chase; from then on Q has the last word.
@@ -4230,6 +4198,7 @@ class Game {
   }
 
   _update(dt) {
+    setQuarry(this.player ? this.quarry : null);
     this.clock += dt;
     const player = this.player;
     // Whatever you bought for your car (game/cosmetics.js), on whichever of your own cars you are in: however it was made.
@@ -4470,8 +4439,12 @@ class Game {
     if (!witness && this.airSees) witness = this.aircraft;
 
     if (this.heat.value <= 0) {
+      // Called in only some of the time, by a patrol or a driver: "if you run a red light, I think they need to only call like 30%
+      // of the time." Speeding past them, a hit, a theft are still called every time.
+      if (this.rng() >= RED_CALL) return;
       // No police to see it: a driver who did may phone it in (game/crashes.js witnessed).
       if (!witness) { if (this._civilianSaw(p)) this.crashes.witnessed('redlight', p.position); return; }
+      if (this.known.stop || (p === this.player && this.known.suspect(witness))) return;
       this.commentary.onRanRed(ahead.name, witness, true);
       this.heat.bump(1, 'running a red light');
     } else {
@@ -4522,7 +4495,11 @@ class Game {
     const k = this.dispatcher.knowledge;
     if (!k.seen || !k.spotter || k.spotter.distanceTo(p.position) > WILD_SEEN) return;
     const props = p.propHitAt !== undefined && this.clock - p.propHitAt < PROP_HIT_RECENT;
-    if (this._paveFor >= PAVE_FOR || props) this.heat.bump(1, 'driving on the pavement');
+    if (this.known.stop) return;   // a unit already having its look at you (game/known.js)
+    if (this._paveFor >= PAVE_FOR || props) {
+      // In a car like the one on file, it comes for a look instead (KnownCar.suspect).
+      if (!this.known.suspect(k.spotter)) this.heat.bump(1, 'driving on the pavement');
+    }
   }
 
   _checkProvocation(dt) {
