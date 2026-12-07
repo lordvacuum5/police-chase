@@ -434,7 +434,10 @@ export class Suspects {
         () => 'Control, vehicle stopping, moving in.',
       ], {}, false, { every: 10 });
     }
-    if (s.gaveUp) v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: v.speed < 3 ? 1 : 0 });
+    // Brake only while it is still rolling forwards: held at a standstill the brake is reverse in this game, and a car that had
+    // given up backed off at full power -- "they just start reversing. They just reverse for ages, really fast" (126 m at up to
+    // 63 km/h, tests/gaveup.js). Stopped, or rolling back, the handbrake alone.
+    if (s.gaveUp) { const f = v.forwardSpeed; v.setControls({ throttle: 0, brake: f > 0.6 ? 1 : 0, steer: 0, handbrake: f < 3 ? 1 : 0 }); }
     else s.runner.update(dt);
 
     // Its wanted level, its own.

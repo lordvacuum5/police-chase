@@ -1064,6 +1064,66 @@ export class Hud {
       ctx.restore();
     }
 
+    // ---- a getaway job (game/jobs.js) ----
+    // "It should be like on the map, so flashing thing." Gold with a person to pick up, green with a flag to drop off; pinned
+    // to the edge, pointing, when it is further than the map shows, as the garage is.
+    const job = this.game.jobs && this.game.jobs.marker;
+    if (job) {
+      let p = toMap(job.x, job.z);
+      const dx = p.x - W / 2, dy = p.y - W / 2, lim = W / 2 - 26;
+      const out = Math.max(Math.abs(dx), Math.abs(dy)) > lim;
+      if (out) {
+        const s = lim / Math.max(Math.abs(dx), Math.abs(dy));
+        p = { x: W / 2 + dx * s, y: W / 2 + dy * s };
+      }
+      const col = job.kind === 'drop' ? '#35d0a5' : '#ffc531';
+      const flash = 0.55 + 0.45 * Math.sin(performance.now() * 0.009);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      if (out) {
+        ctx.save();
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(22, 0); ctx.lineTo(13, -9); ctx.lineTo(13, 9);
+        ctx.fill();
+        ctx.restore();
+      }
+      // A ring that pulses out, then the badge.
+      ctx.globalAlpha = 1 - flash * 0.6;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14 + flash * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.6 + 0.4 * flash;
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#1a1406';
+      if (job.kind === 'drop') {
+        // A flag.
+        ctx.fillRect(-4, -8, 2.2, 16);
+        ctx.beginPath();
+        ctx.moveTo(-2, -8); ctx.lineTo(7, -4.5); ctx.lineTo(-2, -1);
+        ctx.fill();
+      } else {
+        // A person: head and shoulders.
+        ctx.beginPath();
+        ctx.arc(0, -4, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-7, 8); ctx.quadraticCurveTo(0, -3, 7, 8);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // ---- the suspect, when you are the one chasing them ----
     // A police player is told where the car is for as long as the pursuit has
     // eyes on it, the way the rest of the force is; the marker is the same

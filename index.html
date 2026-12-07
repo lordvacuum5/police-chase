@@ -153,6 +153,19 @@
   #toast[data-kind="good"] i { background: #35d0a5; }
   #toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
   body.touch #toast { font-size: 12px; padding: 8px 14px 8px 8px; bottom: 150px; }
+  /* The getaway job's line: up top, the toast's glass, gold to pick up and green to drop off. */
+  #jobline {
+    position: absolute; left: 20px; top: 152px;
+    display: none; align-items: stretch; gap: 10px; max-width: min(420px, 60vw);
+    padding: 7px 14px 7px 8px; border-radius: 10px;
+    background: rgba(18, 24, 34, .72); backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
+    border: 1px solid rgba(255, 255, 255, .12); color: #f2f5f9;
+    font: 600 13px/1.3 system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; pointer-events: none;
+  }
+  #jobline.on { display: flex; }
+  #jobline i { flex: 0 0 4px; border-radius: 2px; background: #ffc531; }
+  #jobline.drop i { background: #35d0a5; }
+  body.touch #jobline { font-size: 11px; }
 
   /* A pursuit starting on the police side's open world. Up top, clear of the
      road ahead and the thumbs, and slow in and out: "appears a bit too
@@ -638,6 +651,40 @@
     color: #fff; font: inherit; font-size: 16px; font-weight: 800; letter-spacing: 5px;
     box-shadow: 0 8px 28px rgba(47, 125, 255, .45); transition: transform .15s, box-shadow .15s;
   }
+  #shopbtn {
+    margin: 4px 0 6px; padding: 10px 30px; cursor: pointer; border-radius: 10px;
+    background: rgba(255, 197, 49, .1); border: 1px solid rgba(255, 197, 49, .55); color: #ffd56a;
+    font: inherit; font-size: 13px; font-weight: 800; letter-spacing: 3px;
+  }
+  #shopbtn span { color: #fff; letter-spacing: 1px; font-weight: 600; }
+  #shopbtn:hover, #shopbtn:focus-visible { background: rgba(255, 197, 49, .2); outline: none; }
+  /* The shop (game/cosmetics.js): over the menu, one choice a screen, big buttons. */
+  #shop {
+    position: fixed; inset: 0; z-index: 70; overflow-y: auto; display: flex; flex-direction: column; align-items: center;
+    padding: 24px 14px; box-sizing: border-box; background: radial-gradient(circle at 50% 30%, #141c28, #05070a 75%);
+  }
+  #shop[hidden] { display: none; }
+  #shop .shophead { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; justify-content: center; }
+  #shop h2 { margin: 6px 0; font-size: 28px; letter-spacing: 6px; }
+  #shop .shopcoins { color: #ffd56a; font-weight: 800; letter-spacing: 2px; font-size: 16px; }
+  #shop .shopnote { color: var(--dim); font-size: 13px; margin: 4px 0 12px; text-align: center; max-width: 520px; }
+  #shop .shopgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: min(720px, 100%); }
+  #shop .shopbig {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 12px; cursor: pointer;
+    background: rgba(20, 28, 40, .9); border: 1px solid rgba(255, 255, 255, .14); border-radius: 14px;
+    color: #fff; font: inherit; font-size: 17px; font-weight: 800; letter-spacing: 2px;
+  }
+  #shop .shopbig small { font-size: 12px; font-weight: 600; letter-spacing: 1px; color: #ffd56a; }
+  #shop .shopbig.on { border-color: #35d0a5; box-shadow: 0 0 0 2px rgba(53, 208, 165, .35) inset; }
+  #shop .shopbig.on small { color: #35d0a5; }
+  #shop .shopbig[disabled] { opacity: .45; cursor: default; }
+  #shop .shopbig[disabled] small { color: var(--dim); }
+  #shop .shopbig i { width: 28px; height: 8px; border-radius: 4px; }
+  #shop .shopbig:not([disabled]):hover { border-color: rgba(255, 197, 49, .7); }
+  #shop .shopback {
+    margin-top: 18px; padding: 14px 48px; border-radius: 12px; cursor: pointer;
+    background: linear-gradient(180deg, #3f8cff, #1f5fd6); border: 0; color: #fff; font: inherit; font-weight: 800; letter-spacing: 4px;
+  }
   .startbtn:hover, .startbtn:focus-visible { transform: translateY(-2px); box-shadow: 0 12px 34px rgba(47, 125, 255, .6); outline: none; }
   .startbtn[disabled] { opacity: .4; cursor: default; border-color: var(--edge); background: transparent; }
   #joinnote {
@@ -982,6 +1029,8 @@ body.lockdown::after {
   <div id="roadsign" hidden></div>
   <div id="toast"></div>
   <div id="notice"></div>
+  <!-- A getaway job (game/jobs.js): where to go, and how far. -->
+  <div id="jobline"><i></i><span></span></div>
 
   <div id="dash" class="panel">
     <canvas id="speedo" width="256" height="256"></canvas>
@@ -1131,6 +1180,8 @@ body.lockdown::after {
   <div class="menusub" id="menusub">CHOOSE YOUR GROUND</div>
   <div id="maps"></div>
   <button id="startbtn" class="startbtn" type="button">START</button>
+  <!-- Looks for your car, bought with coins (game/cosmetics.js). -->
+  <button id="shopbtn" type="button">SHOP</button>
   <div id="bestwrap" hidden>
     <div class="menusub">BEST SCORES</div>
     <div id="bestscores"></div>

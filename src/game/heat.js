@@ -97,6 +97,11 @@ const CHASE_CALLS = {
     'Control, all units, a vehicle driving on the pavement. Respond.',
     'Control, any units, a car is being driven along the pavement. Respond.',
   ],
+  // A getaway job: somebody wanted, collected (game/jobs.js).
+  'a getaway': [
+    'Control, all units, a wanted person has just been collected by a waiting car. Respond.',
+    'Control, any units, getaway in progress. Wanted person picked up, vehicle making off.',
+  ],
   // Taking a car in front of the police (game/steal.js).
   'stealing a car': [
     'Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond.',

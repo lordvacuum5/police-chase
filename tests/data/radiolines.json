@@ -2905,6 +2905,18 @@
 ],
 [
 "city",
+"Control, all units, a wanted person has just been collected by a waiting car. Respond."
+],
+[
+"wexbury",
+"Control, all units, a wanted person has just been collected by a waiting car. Respond."
+],
+[
+"haldon",
+"Control, all units, a wanted person has just been collected by a waiting car. Respond."
+],
+[
+"city",
 "Control, all units, pursuit requested on a vehicle. Respond."
 ],
 [
@@ -3010,6 +3022,18 @@
 [
 "haldon",
 "Control, any units, car theft in progress, suspect now driving the stolen vehicle."
+],
+[
+"city",
+"Control, any units, getaway in progress. Wanted person picked up, vehicle making off."
+],
+[
+"wexbury",
+"Control, any units, getaway in progress. Wanted person picked up, vehicle making off."
+],
+[
+"haldon",
+"Control, any units, getaway in progress. Wanted person picked up, vehicle making off."
 ],
 [
 "city",

@@ -38,6 +38,8 @@ import { MAPS, mapById, mapsOnMenu } from '../world/maps.js';
 import { session } from '../net/session.js';
 import { prefersTouch } from './touch.js';
 import { bestScores } from '../game/score.js';
+import { openShop } from '../game/cosmetics.js';
+import { coins } from '../game/coins.js';
 import { chosenConditions, setConditions } from '../game/weather.js';
 import { carCards } from '../game/cards.js';
 import { mapShots } from '../game/mapshots.js';
@@ -325,6 +327,7 @@ export function showMenu(onPick) {
   buildBestScores();
   buildVoicePicker();
   buildModes(onPick);
+  buildShop();
   if (prefersTouch()) {
     const hint = document.getElementById('menuhint');
     if (hint) hint.innerHTML = 'Tap <b>MENU</b> in game to come back here';
@@ -386,6 +389,15 @@ function buildMaps() {
     holder.appendChild(card);
   }
   paint();
+}
+
+/** The shop's button, with what you have to spend (game/cosmetics.js, game/coins.js). */
+function buildShop() {
+  const b = document.getElementById('shopbtn');
+  if (!b) return;
+  const label = () => { b.innerHTML = `SHOP &middot; <span>${coins().toLocaleString()} coins</span>`; };
+  label();
+  b.onclick = () => openShop(label);
 }
 
 export function hideMenu() {

@@ -1,0 +1,271 @@
+// Looks for your car, bought with coins (game/coins.js).
+//
+// "Unless we add a whole menu for cosmetics to make your car look nice. Like spoilers and all this stuff, and you can spend the
+// coins that you get ... make sure it's pretty hard to get these things." Nothing here touches the physics: a spoiler is drawn on,
+// it does not press the car down. One thing in each place (SLOTS); bought is yours for good, and fitted or taken off in the shop.
+//
+// On your own car only -- the Runner, the Stiletto, the Badger -- not a car you took (game/steal.js) or a police car. In a
+// multiplayer game the others see your car as it comes.
+//
+// The parts are placed from the body's own shape: its back, its roof and its bonnet found from the mesh (shape()), so they sit on
+// whichever body the car has, generated or a model.
+
+import * as THREE from 'three';
+import { coins, spendCoins } from './coins.js';
+
+const KEY = 'pc.looks';
+const OWN_CARS = new Set(['runner', 'supercar', 'offroad']);
+
+export const SLOTS = [
+  { id: 'spoiler', name: 'SPOILERS' },
+  { id: 'glow', name: 'UNDERGLOW' },
+  { id: 'roof', name: 'ROOF' },
+  { id: 'bonnet', name: 'BONNET' },
+];
+
+/**
+ * What there is, and what it costs. A three-star job pays 150 and a five-star escape 125: the cheapest thing is several good
+ * chases away and the wing a few dozen.
+ */
+export const ITEMS = [
+  { id: 'lip', slot: 'spoiler', name: 'LIP SPOILER', price: 900 },
+  { id: 'ducktail', slot: 'spoiler', name: 'DUCKTAIL', price: 1800 },
+  { id: 'wing', slot: 'spoiler', name: 'GT WING', price: 3500 },
+  { id: 'glow-blue', slot: 'glow', name: 'BLUE UNDERGLOW', price: 1500, colour: 0x2f7dff },
+  { id: 'glow-green', slot: 'glow', name: 'GREEN UNDERGLOW', price: 1500, colour: 0x2bff8a },
+  { id: 'glow-pink', slot: 'glow', name: 'PINK UNDERGLOW', price: 1500, colour: 0xff3fae },
+  { id: 'glow-purple', slot: 'glow', name: 'PURPLE UNDERGLOW', price: 1500, colour: 0x9a4dff },
+  { id: 'roofscoop', slot: 'roof', name: 'ROOF SCOOP', price: 1000 },
+  { id: 'lightpod', slot: 'roof', name: 'LIGHT POD', price: 1200 },
+  { id: 'bonnetscoop', slot: 'bonnet', name: 'BONNET SCOOP', price: 1100 },
+];
+
+const byId = new Map(ITEMS.map((t) => [t.id, t]));
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    return { owned: Array.isArray(s.owned) ? s.owned.filter((x) => byId.has(x)) : [], on: s.on && typeof s.on === 'object' ? s.on : {} };
+  } catch (e) {
+    return { owned: [], on: {} };
+  }
+}
+
+function save(s) {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* storage blocked */ }
+  version++;
+}
+
+/** Bumped on every change, so the game dresses the car again (Game._update). */
+let version = 0;
+export function looksVersion() { return version; }
+
+export function owns(id) { return load().owned.includes(id); }
+export function fitted(slot) { const s = load(); const id = s.on[slot]; return id && s.owned.includes(id) ? id : null; }
+
+/** Buy `id`: false if it cannot be (not enough coins, or already yours). Bought, it is fitted. */
+export function buy(id) {
+  const t = byId.get(id);
+  const s = load();
+  if (!t || s.owned.includes(id) || !spendCoins(t.price)) return false;
+  s.owned.push(id);
+  s.on[t.slot] = id;
+  save(s);
+  return true;
+}
+
+/** Fit `id` (yours already), or take off what is in `slot` with null. */
+export function fit(slot, id) {
+  const s = load();
+  if (id && !s.owned.includes(id)) return;
+  if (id) s.on[slot] = id; else delete s.on[slot];
+  save(s);
+}
+
+// ---------------------------------------------------------------- on the car
+
+/**
+ * The body's shape, in its own frame (forward is +z): its box, the top of its back end, its roof and its bonnet. From every
+ * third vertex of every mesh in it.
+ */
+function shape(view) {
+  const p0 = view.position.clone(), q0 = view.quaternion.clone();
+  view.position.set(0, 0, 0);
+  view.quaternion.identity();
+  view.updateMatrixWorld(true);
+  const pts = [], v = new THREE.Vector3();
+  view.traverse((o) => {
+    if (!o.isMesh || !o.geometry || o.userData.cosmetic) return;
+    const a = o.geometry.attributes.position;
+    if (!a) return;
+    for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); pts.push(v.x, v.y, v.z); }
+  });
+  view.position.copy(p0);
+  view.quaternion.copy(q0);
+  view.updateMatrixWorld(true);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < pts.length; i += 3) {
+    x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]);
+    y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]);
+    z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]);
+  }
+  const w = x1 - x0, l = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  // The highest point within a band of the body: across its middle half, between two fractions of its length from the back.
+  // And where along it that is: the roof's highest point is not always its middle, and a pod put ahead of it floated over the
+  // windscreen.
+  let atZ = cz;
+  const top = (f0, f1) => {
+    let y = -Infinity;
+    for (let i = 0; i < pts.length; i += 3) {
+      const f = (pts[i + 2] - z0) / l;
+      if (f >= f0 && f <= f1 && Math.abs(pts[i] - cx) < w * 0.3 && pts[i + 1] > y) { y = pts[i + 1]; atZ = pts[i + 2]; }
+    }
+    return Number.isFinite(y) ? y : y1;
+  };
+  const back = top(0, 0.12), bonnet = top(0.8, 0.92), roof = top(0.3, 0.7), roofZ = atZ;
+  return { x0, x1, y0, y1, z0, z1, w, l, cx, cz, back, roof, roofZ, bonnet };
+}
+
+const mats = new Map();
+function mat(key, make) { let m = mats.get(key); if (!m) { m = make(); mats.set(key, m); } return m; }
+const carbon = () => mat('carbon', () => new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.45, metalness: 0.3 }));
+const lamp = () => mat('lamp', () => new THREE.MeshBasicMaterial({ color: 0xfff4d6 }));
+
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 6, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+
+function box(w, h, d, m, x, y, z, rx = 0) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z);
+  o.rotation.x = rx;
+  o.castShadow = true;
+  return o;
+}
+
+/** The parts for `id` on a body of shape `s`, as one group. */
+function part(id, s) {
+  const g = new THREE.Group(), t = byId.get(id), C = carbon();
+  const zb = s.z0;
+  switch (id) {
+    case 'lip':
+      g.add(box(s.w * 0.78, 0.05, 0.2, C, s.cx, s.back + 0.03, zb + 0.16, -0.25));
+      break;
+    case 'ducktail':
+      g.add(box(s.w * 0.84, 0.1, 0.34, C, s.cx, s.back + 0.06, zb + 0.2, -0.42));
+      break;
+    case 'wing': {
+      const y = s.back + 0.34, z = zb + 0.28;
+      for (const sx of [-1, 1]) {
+        g.add(box(0.05, 0.34, 0.14, C, s.cx + sx * s.w * 0.27, s.back + 0.16, z));
+        g.add(box(0.03, 0.16, 0.4, C, s.cx + sx * s.w * 0.47, y + 0.02, z - 0.02));
+      }
+      g.add(box(s.w * 0.94, 0.04, 0.36, C, s.cx, y, z - 0.02, 0.12));
+      break;
+    }
+    case 'roofscoop':
+      g.add(box(0.42, 0.12, 0.5, C, s.cx, s.roof + 0.03, s.roofZ, -0.1));
+      break;
+    case 'lightpod': {
+      const z = s.roofZ, y = s.roof + 0.03;
+      g.add(box(s.w * 0.62, 0.06, 0.12, C, s.cx, y, z));
+      for (let k = 0; k < 4; k++) g.add(box(0.15, 0.11, 0.08, lamp(), s.cx + (k - 1.5) * s.w * 0.15, y + 0.07, z + 0.03));
+      break;
+    }
+    case 'bonnetscoop':
+      g.add(box(0.5, 0.1, 0.55, C, s.cx, s.bonnet + 0.03, s.z1 - s.l * 0.24, 0.06));
+      break;
+    default:
+      if (t && t.slot === 'glow') {
+        const m = mat(`glow${t.colour}`, () => new THREE.MeshBasicMaterial({
+          color: t.colour, map: glowTexture(), transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 1.7, s.l * 1.3), m);
+        pl.rotation.x = -Math.PI / 2;
+        pl.position.set(s.cx, s.y0 - 0.12, s.cz);
+        pl.renderOrder = 2;
+        g.add(pl);
+      }
+  }
+  g.traverse((o) => { o.userData.cosmetic = true; });
+  return g;
+}
+
+/** Put on `v` what is fitted, or take it all off: only your own car. Safe to call again. */
+export function dressCar(v) {
+  if (!v || !v.view) return;
+  const old = v.view.userData.looks;
+  if (old) { v.view.remove(old); old.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); v.view.userData.looks = null; }
+  if (!OWN_CARS.has(v.specKey) || v.isPolice || v.remote || (v.spec && v.spec.stolen)) return;
+  const s = load();
+  const on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
+  if (!on.length) return;
+  const sh = v.view.userData.shape || (v.view.userData.shape = shape(v.view));
+  const g = new THREE.Group();
+  g.name = 'looks';
+  g.userData.cosmetic = true;
+  for (const id of on) g.add(part(id, sh));
+  v.view.add(g);
+  v.view.userData.looks = g;
+}
+
+// ---------------------------------------------------------------- the shop
+
+/**
+ * The shop, over the menu. One thing to choose a screen, big buttons: first where on the car, then what. Each says what it costs
+ * and how many more coins you need; what is yours says FIT or TAKE OFF.
+ */
+export function openShop(onClose) {
+  let el = document.getElementById('shop');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'shop';
+    document.body.appendChild(el);
+  }
+  el.hidden = false;
+  const close = () => { el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
+  const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${coins().toLocaleString()} COINS</div></div>`;
+  const home = () => {
+    el.innerHTML = `${head('SHOP')}<div class="shopnote">Coins come from getaway jobs and from getting away. Looks only: nothing here makes a car faster.</div>
+      <div class="shopgrid">${SLOTS.map((sl) => {
+        const f = fitted(sl.id);
+        return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}` : 'NOTHING FITTED'}</small></button>`;
+      }).join('')}</div>
+      <button class="shopback" data-back>BACK</button>`;
+    el.querySelectorAll('[data-slot]').forEach((b) => { b.onclick = () => slot(b.dataset.slot); });
+    el.querySelector('[data-back]').onclick = close;
+  };
+  const slot = (id) => {
+    const sl = SLOTS.find((x) => x.id === id), have = coins(), f = fitted(id);
+    el.innerHTML = `${head(sl.name)}<div class="shopgrid">${ITEMS.filter((t) => t.slot === id).map((t) => {
+      const mine = owns(t.id), on = f === t.id;
+      const what = on ? 'TAKE OFF' : mine ? 'FIT' : have >= t.price ? `BUY · ${t.price.toLocaleString()}` : `${t.price.toLocaleString()} · NEED ${(t.price - have).toLocaleString()} MORE`;
+      const can = mine || have >= t.price;
+      const sw = t.colour ? `<i style="background:#${t.colour.toString(16).padStart(6, '0')}"></i>` : '';
+      return `<button class="shopbig${on ? ' on' : ''}" data-item="${t.id}" ${can ? '' : 'disabled'}>${sw}${t.name}<small>${what}</small></button>`;
+    }).join('')}</div>
+      <button class="shopback" data-back>BACK</button>`;
+    el.querySelectorAll('[data-item]').forEach((b) => {
+      b.onclick = () => {
+        const t = byId.get(b.dataset.item);
+        if (fitted(t.slot) === t.id) fit(t.slot, null);
+        else if (owns(t.id)) fit(t.slot, t.id);
+        else buy(t.id);
+        slot(id);
+      };
+    });
+    el.querySelector('[data-back]').onclick = home;
+  };
+  home();
+}

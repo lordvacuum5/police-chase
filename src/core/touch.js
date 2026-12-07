@@ -486,10 +486,12 @@ export class TouchControls {
     const siren = cop ? !!p.sirenOn : !!(p && p.hazards);
     if (siren !== this._siren) { this._siren = siren; this.sirenBtn.classList.toggle('on', siren); }
     // TAKE CAR: a car there to take, or one being taken (lit: tap again to stop).
-    const st = this.game.steal, taking = !!(st && st.busy), stealable = taking || !!(st && st.can);
+    // Or PICK UP, stopped at a getaway job's pickup (game/jobs.js), which comes first: F does both.
+    const jb = this.game.jobs, job = !!(jb && (jb.busy || jb.can));
+    const st = this.game.steal, taking = !!(st && st.busy) || !!(jb && jb.busy), stealable = taking || job || !!(st && st.can);
     if (stealable !== this._stealable) { this._stealable = stealable; this.stealBtn.hidden = !stealable; }
     if (taking !== this._taking) { this._taking = taking; this.stealBtn.classList.toggle('on', taking); }
-    const label = st && st._can && st._can.v ? 'GET IN' : 'TAKE CAR';
+    const label = job ? 'PICK UP' : st && st._can && st._can.v ? 'GET IN' : 'TAKE CAR';
     if (label !== this._stealLabel) { this._stealLabel = label; this.stealBtn.textContent = label; }
     const stuck = !!p && (p.flippedFor > 0.3);
     if (stuck !== this._stuck) {

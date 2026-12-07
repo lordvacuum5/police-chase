@@ -69,6 +69,9 @@ import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
 import { Steal } from './game/steal.js';
 import { Lockdown } from './game/lockdown.js';
+import { Jobs } from './game/jobs.js';
+import { addCoins, escapeCoins } from './game/coins.js';
+import { dressCar, looksVersion } from './game/cosmetics.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
@@ -579,6 +582,7 @@ class Game {
     // Crashes with the public: details exchanged, or a ticket, or failing to stop (game/crashes.js).
     this.crashes = new Crashes(this);
     this.steal = new Steal(this);
+    this.jobs = new Jobs(this);
     this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
     // before it -- so an aircraft is put on the roof now rather than left
@@ -2629,6 +2633,7 @@ class Game {
       this.radio('Control, one detained. All units, stand down.', true, { final: true });
       return;
     }
+    this.jobs.fail();
     const run = this.score.finish();
     this.hud.showOverlay(drowned ? 'ENGINE FLOODED' : 'BUSTED', [
       ...(drowned ? ['You drowned'] : []),
@@ -2753,8 +2758,14 @@ class Game {
     // heat.elapsed reads zero the moment the value hits zero, which is exactly
     // when this is called, so take the time from the start of the chase.
     const held = (performance.now() - this.heat.chaseStarted) / 1000;
+    // Coins for getting away (game/coins.js): not for stars you typed, the daily, or chasing the computer.
+    const p = this.player;
+    const coins = !this.runner && !this.daily && !this.openWorld && p && !p.isPolice && !this.score.frozen
+      ? escapeCoins(Math.max(this.heat.peak, this.score.chasePeak || 0), !!this.heat.lockdown) : 0;
+    if (coins) addCoins(coins);
     this.hud.flash(this.runner ? 'SUSPECT LOST' : 'ESCAPED', [
       this.runner ? `Pursued for <b>${held.toFixed(1)}s</b>` : `Evaded for <b>${held.toFixed(1)}s</b>`,
+      ...(coins ? [`+<b>${coins}</b> coins`] : []),
       `Peak heat <b>${this.heat.peak.toFixed(1)}</b>`,
       this.runner ? 'They got away' : 'They have lost you',
       'V to watch it again',
@@ -3039,6 +3050,7 @@ class Game {
     this.blocking.reset();
     this.crashes.reset();
     this.steal.reset();
+    this.jobs.reset();
     // In a car you took (game/steal.js): your own back, as you started.
     if (this.player.spec && this.player.spec.stolen) {
       const was = this.player, car = SPECS[chosenCar()] ? chosenCar() : 'runner';
@@ -3236,7 +3248,8 @@ class Game {
     // The phone's SIRENS button presses it (core/touch.js).
     const me = this.player;
     // F, not in a police car: take the car you are stopped beside (game/steal.js). "Yeah, swap cars to lose them."
-    if (me && i.tapped('KeyF')) this.steal.press();
+    // A getaway job's pickup first (game/jobs.js), when you are stopped at it.
+    if (me && i.tapped('KeyF') && !this.jobs.press()) this.steal.press();
     // Q, not in a police car: your hazards. At one or two stars, hazards on and stopped for the police is giving up (Game.givingUp).
     if (me && !me.isPolice && !me.isAircraft && i.tapped('KeyQ') && !this.outcome) {
       me.hazards = !me.hazards;
@@ -4219,6 +4232,8 @@ class Game {
   _update(dt) {
     this.clock += dt;
     const player = this.player;
+    // Whatever you bought for your car (game/cosmetics.js), on whichever of your own cars you are in: however it was made.
+    if (player && (player !== this._dressed || looksVersion() !== this._dressedV)) { this._dressed = player; this._dressedV = looksVersion(); dressCar(player); }
 
     // ---- player input ----
     // An aircraft takes a different set of controls and is stepped here
@@ -4296,6 +4311,7 @@ class Game {
         this.blocking.update(dt);
         this.crashes.update(dt);
         this.steal.update(dt);
+        this.jobs.update(dt);
         this.lockdown.update(dt);
       }
       this.commentary.update(dt);

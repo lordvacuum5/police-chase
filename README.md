@@ -11730,3 +11730,35 @@ Measured, old walls then new, from a fresh page each: a car driven along the roa
 4 runs, then 0 of 4. Traffic for 150 s with the player parked 40 m off: 27 cars and units by the bridge, 13 stuck there at the
 end (two against the wall for all 121 s, queues behind at both ends); with the gaps, 26 by, none stuck. allmaps city, Wexbury,
 Haldon and the daily: 0 errors. The road graph is not touched, so the daily's route does not move.
+
+### Getaway jobs, coins and a shop; a civilian that gave up stays put (2026-12-07)
+
+"I really like the sound of getaway jobs ... they should spawn occasionally, not in multiplayer ... on the map, so flashing thing
+... You go there and you have to press ... a button ... you pick up someone and you instantly get like a pretty high wanted level
+... sometimes level 6 ... any wanted level apart from 1 and 2. And ... drive across the other end of the map. And not get captured."
+
+- **Jobs** (game/jobs.js). The first comes 75-150 s into a run, the next 3-6 minutes after one is over, and only with no stars.
+  A gold beam over the kerb and a flashing gold marker with a person on the map (pinned to the edge, pointing, when far), and a
+  line under the top-left panel: where, how far, how long it stands (150 s). Stopped there, F (PICK UP on a phone; it comes before
+  taking a car); 2 s later they are in, and the police know the car: 3 stars 40%, 4 33%, 5 20%, the lockdown 7%. They will not get
+  in with the police already after you. The drop-off is the furthest of 700 road spots tried: green, a flag. Stopped in it 2 s:
+  paid, 150 / 250 / 400 / 700 coins by those stars, and the chase goes on. Busted, nothing. Not in multiplayer, the daily, the
+  open world, chasing the computer or as the police. New radio call, "a wanted person has just been collected by a waiting car".
+- **Coins** (game/coins.js): jobs, and getting away, 5 x stars squared (5 to 125), a lockdown 300. None for stars you typed.
+- **The shop** (game/cosmetics.js), from the menu: "a reward system that doesn't involve upgrading your car ... a whole menu for
+  cosmetics ... spoilers ... make sure it's pretty hard to get these things." Looks only, nothing that drives differently. Lip
+  spoiler 900, ducktail 1,800, GT wing 3,500; underglow in blue, green, pink or purple 1,500; roof scoop 1,000, light pod 1,200;
+  bonnet scoop 1,100. One per place, kept once bought, fitted or taken off there. On your own three cars, placed from each body's
+  own shape (its back, roof and bonnet found from the mesh). The roof's middle is not its top: a pod put there floated over the
+  Runner's windscreen, so it sits at the roof's highest point. Others in a multiplayer game do not see them.
+
+Measured (tests/jobs.js and by hand on the city): 13 pickups, all on the road, 272-650 m from you; drop-offs 1,420-2,267 m on;
+stars 3 x5, 4 x4, 5 x3, lockdown x1. Wanted at the pickup: refused. Delivered at 4 stars: +250, still wanted. Busted on the way:
+failed, the marker gone. F in live play picks up. A pickup found on the city, Wexbury and Haldon; none offered in the daily.
+
+**The civilian that gave up.** "If they don't instantly get busted, they just start reversing. They just reverse for ages, really
+fast." A fleeing civilian that lost its nerve held the brake, and held at a standstill the brake is reverse in this game: left
+alone it went 126 m backwards at up to 63 km/h. It brakes only while still rolling forwards now, handbrake otherwise: 0 m left
+alone, 6.6 m after a 5 m/s shove backwards (tests/gaveup.js).
+
+Voice VERSION 20; 1107 of 1107 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.
