@@ -288,6 +288,8 @@ export function buildWexbury(sim, scene, seed = 51807) {
     driveStrips: ctx.driveStrips || [],
     rail,
     railway,
+    // The bridges' decks over the river, for the rigs (tests/bridges.js).
+    spans: canal ? canal.spans : [],
     clearAt: ctx.clearAt,
     // For the minimap (game/hud.js): the river as wide as its water, the lake's outline.
     minimapWater: {
@@ -1120,6 +1122,19 @@ function buildBridges(ctx, canal) {
     // Out from the river's middle, square to it, at t; and the ground (not the deck) under a point.
     const perp = (t) => Math.abs(sp.aOf(t)) * sp.sin;
     const G = (q) => ctx.grid.at(q[0], q[2]);
+    // Where each side's parapet stands, piece by piece: not on another road. A deck widened for a road that bends on it can reach
+    // over a street beside its foot, and the parapet stood across that street -- "one of the bridges ... blocks the actual road
+    // and affects police stuff and there's traffic". Open there, and a piece either side, as a parapet ends at a junction.
+    const wallAt = { 1: [], [-1]: [] };
+    for (const side of [1, -1]) {
+      const onRoad = [];
+      for (let k = 0; k < N; k++) {
+        let r = false;
+        for (const t of [k / N, (k + 0.5) / N, (k + 1) / N]) for (const o of [hw - pT, hw]) { const q = P(t, o * side); if (ctx.surfAt(q[0], q[2]) === SURF_ROAD) r = true; }
+        onRoad.push(r);
+      }
+      for (let k = 0; k < N; k++) wallAt[side].push(!(onRoad[k] || onRoad[k - 1] || onRoad[k + 1]));
+    }
     // The abutments start past the towpath (ABUT): open under the deck over the water and the towpath, solid stone beyond.
     for (let k = 0; k < N; k++) {
       const t0 = k / N, t1 = (k + 1) / N;
@@ -1138,6 +1153,7 @@ function buildBridges(ctx, canal) {
       }
       // The parapets (girders on the railway's): outer face, inner face, top.
       for (const side of [1, -1]) {
+        if (!wallAt[side][k]) continue;
         const o1 = hw * side, o0 = (hw - pT) * side;
         quad(wall, P(t0, o1, 0), P(t1, o1, 0), P(t1, o1, pH), P(t0, o1, pH), wallCol);
         quad(wall, P(t0, o0, 0.05), P(t1, o0, 0.05), P(t1, o0, pH), P(t0, o0, pH), wallCol);
@@ -1148,17 +1164,28 @@ function buildBridges(ctx, canal) {
     // couple of metres long each at its own height up the ramps, a car brushing along it caught on every join -- "I keep on
     // hitting ... almost tiny like wall[s] ... because you seem to do lots of different little sections of bridge". Nearly
     // frictionless, as Ashfield's crash barriers: to scrape along, not to stop on.
+    // One piece for each unbroken run of it.
+    const runs = [];
     for (const side of [1, -1]) {
-      const v = [], idx = [];
-      for (let k = 0; k <= N; k++) {
+      for (let k = 0; k < N; k++) {
+        if (!wallAt[side][k]) continue;
+        let e = k;
+        while (e + 1 < N && wallAt[side][e + 1]) e++;
+        runs.push([side, k, e + 1]);
+        k = e;
+      }
+    }
+    for (const [side, k0, k1] of runs) {
+      const v = [], idx = [], n = k1 - k0;
+      for (let k = k0; k <= k1; k++) {
         const t = k / N;
         for (const q of [P(t, (hw - pT) * side, -0.3), P(t, (hw - pT) * side, pH), P(t, hw * side, pH), P(t, hw * side, -0.3)]) v.push(q[0], q[1], q[2]);
       }
-      for (let k = 0; k < N; k++) {
+      for (let k = 0; k < n; k++) {
         const a = k * 4, b = (k + 1) * 4;
         for (let f = 0; f < 3; f++) idx.push(a + f, b + f, b + f + 1, a + f, b + f + 1, a + f + 1);
       }
-      for (const e of [0, N * 4]) idx.push(e, e + 1, e + 2, e, e + 2, e + 3);
+      for (const e of [0, n * 4]) idx.push(e, e + 1, e + 2, e, e + 2, e + 3);
       const desc = RAPIER.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(idx))
         .setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF))
         .setFriction(0.02).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);

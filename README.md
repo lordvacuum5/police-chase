@@ -11717,3 +11717,16 @@ Found on the way:
   chase after 6 s, never back to 2 stars). Now 7.57 s.
 
 Voice VERSION 19; 1101 of 1101 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### Wexbury's bridge wall across its own road (2026-12-07)
+
+"One of the bridges that goes over the river ... it actually blocks the edges of it, blocks the actual road and affects police
+stuff and there's traffic a lot." The first river bridge (at about -255, 540) is a straight deck, widened to 14 m each side for a
+road that bends on it. At both ends the road bends off the deck at the ramp's foot, and the parapet ran on straight, across the
+road: 20 m of wall stood on tarmac. Each parapet is now built in pieces and left open where it would stand on any road, plus a
+piece either side (a wall ends at a junction); the other two spans had none on a road and are unchanged.
+
+Measured, old walls then new, from a fresh page each: a car driven along the road into each end at 12 m/s stopped dead in 3 of
+4 runs, then 0 of 4. Traffic for 150 s with the player parked 40 m off: 27 cars and units by the bridge, 13 stuck there at the
+end (two against the wall for all 121 s, queues behind at both ends); with the gaps, 26 by, none stuck. allmaps city, Wexbury,
+Haldon and the daily: 0 errors. The road graph is not touched, so the daily's route does not move.
