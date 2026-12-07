@@ -1933,6 +1933,17 @@ export class Vehicle {
 
   get isDrifting() { return Math.abs(this.slipAngleBody) > 0.22 && this.speed > 8; }
 
+  /** The whole car up on the pavement (world/common.js SURF_PAVED): at least three wheels down, every one of them on it. */
+  get onPavement() {
+    let n = 0;
+    for (const w of this.wheels) {
+      if (!w.grounded) continue;
+      if (w.surface !== 2) return false;
+      n++;
+    }
+    return n >= 3;
+  }
+
   /**
    * Peak friction actually available under the car right now, averaged over
    * the grounded wheels.

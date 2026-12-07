@@ -221,6 +221,17 @@ const NEWS_AFTER = 90;
 /** A traffic driver this near who can see it witnesses a red light, m; dangerous driving, nearer (Game._civilianSaw). */
 const WITNESS_RANGE = 70;
 const WITNESS_DANGER = 35;
+/**
+ * Driving like nobody else does, for the police (Game.wild): the whole car up on the pavement this long at walking pace or more, s, or
+ * a lamp post or a bin knocked over in the last PROP_HIT_RECENT s. "Then you go onto the pavement, or then you like properly drive it
+ * on the pavement, like the entire car is driving on the pavement, and kind of is knocking over any lampposts, and they're searching for
+ * you. And in that scenario, then yeah, like make them resume pursuit."
+ */
+const PAVE_FOR = 0.8;
+const PAVE_PACE = 3;
+const PROP_HIT_RECENT = 2.5;
+/** Seen doing it at no stars, by a unit this near, m: a chase. */
+const WILD_SEEN = 90;
 
 /**
  * Seconds of warning a spawning police car owes the player, turned into metres
@@ -4278,6 +4289,7 @@ class Game {
         this.heat.update(dt, hunted, this.dispatcher);
         this._checkProvocation(dt);
         this._checkRedLight();
+        this._checkWild(dt);
         // In a multiplayer game too: this branch is the escapee's machine, where the heat and the police are -- "the little car
         // symbol needs to appear ... and that all needs to work in multiplayer".
         this.known.update(dt);
@@ -4466,6 +4478,35 @@ class Game {
       if (hasLineOfSight(this.world, _v, _v2, 1.5)) return true;
     }
     return false;
+  }
+
+  /**
+   * How much like the getaway car you are driving now, 0 to 1: speed past 30 mph up to 60, the grass, sliding, a knock, the pavement,
+   * street furniture. Read by the Dispatcher (a car they do not know) and known.js (a resprayed one).
+   */
+  wild(v = this.player) {
+    if (!v) return 0;
+    const fwd = Math.abs(v.forwardSpeed || v.speed || 0);
+    let s = clamp01((fwd - 30 * 0.44704) / (30 * 0.44704));
+    if (v._onLoose && v._onLoose() && fwd > 3) s = Math.max(s, 0.6);
+    if (v.isDrifting) s = Math.max(s, 0.8);
+    if (v === this.player && (this._paveFor || 0) >= PAVE_FOR) s = Math.max(s, 0.9);
+    if (v.propHitAt !== undefined && this.clock - v.propHitAt < PROP_HIT_RECENT) s = 1;
+    if (v.lastImpactAt && performance.now() - v.lastImpactAt < 2000 && (v.lastImpact || 0) > 2) s = 1;
+    return s;
+  }
+
+  /** The pavement clock, and at no stars, a unit seeing you on the pavement or knocking things over is a chase. */
+  _checkWild(dt) {
+    const p = this.player;
+    if (!p || p.isPolice || p.isAircraft) return;
+    // Down again at twice the rate rather than to nothing, so a wheel off the ground for a frame over a drive does not start it over.
+    this._paveFor = p.onPavement && p.speed > PAVE_PACE ? (this._paveFor || 0) + dt : Math.max(0, (this._paveFor || 0) - dt * 2);
+    if (this.heat.value > 0 || this.daily || this.runner) return;
+    const k = this.dispatcher.knowledge;
+    if (!k.seen || !k.spotter || k.spotter.distanceTo(p.position) > WILD_SEEN) return;
+    const props = p.propHitAt !== undefined && this.clock - p.propHitAt < PROP_HIT_RECENT;
+    if (this._paveFor >= PAVE_FOR || props) this.heat.bump(1, 'driving on the pavement');
   }
 
   _checkProvocation(dt) {

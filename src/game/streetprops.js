@@ -302,6 +302,8 @@ export class StreetProps {
 
   _knock(p, v, forward) {
     p.down = true;
+    // When, for the police: knocking a lamp post over in front of them is not driving like anybody else (Game._wild).
+    v.propHitAt = this.game.clock;
     if (p.onDown) p.onDown(p);
 
     // Momentum exchange with a mostly inelastic collision. Sixty kilos into

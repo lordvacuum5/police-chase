@@ -92,6 +92,11 @@ const CHASE_CALLS = {
     'Control, all units, a vehicle has run a red light and failed to stop. Respond.',
     'Control, any units, report of a vehicle going through a red light.',
   ],
+  // The whole car on the pavement, or knocking street furniture over, in front of them (Game._checkWild).
+  'driving on the pavement': [
+    'Control, all units, a vehicle driving on the pavement. Respond.',
+    'Control, any units, a car is being driven along the pavement. Respond.',
+  ],
   // Taking a car in front of the police (game/steal.js).
   'stealing a car': [
     'Control, all units, a vehicle has just been stolen in front of a patrol unit. Respond.',

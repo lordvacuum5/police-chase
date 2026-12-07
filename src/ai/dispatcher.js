@@ -73,7 +73,6 @@ export const RECOGNISE_WILD = 2;
 export const RECOGNISE_SLOW = 30 * 0.44704;
 export const RECOGNISE_FAST = 60 * 0.44704;
 const RECOGNISE_DRAIN = 0.5;
-const RECOGNISE_HIT = 2;
 
 /**
  * How long they keep driving at your last known position before admitting they
@@ -1710,12 +1709,9 @@ export class Dispatcher {
   /** Called by the game when the player rams a unit. */
   /** How much like the getaway car you are driving, 0 to 1 (RECOGNISE_*). */
   _suspicion(v) {
+    if (this.game.wild) return this.game.wild(v);
     const fwd = Math.abs(v.forwardSpeed || v.speed || 0);
-    let s = clamp01((fwd - RECOGNISE_SLOW) / (RECOGNISE_FAST - RECOGNISE_SLOW));
-    if (v._onLoose && v._onLoose() && fwd > 3) s = Math.max(s, 0.6);
-    if (v.isDrifting) s = Math.max(s, 0.8);
-    if (v.lastImpactAt && performance.now() - v.lastImpactAt < RECOGNISE_HIT * 1000 && (v.lastImpact || 0) > 2) s = 1;
-    return s;
+    return clamp01((fwd - RECOGNISE_SLOW) / (RECOGNISE_FAST - RECOGNISE_SLOW));
   }
 
   /** In a car they did not know (game/known.js disguised): `u` knows it is you now. */

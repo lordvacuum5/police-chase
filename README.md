@@ -11679,3 +11679,41 @@ respraying ... But I think if you respray paint the car, no ... I don't know." R
 the in-chase look; a resprayed car is simply not the one on file.
 
 Voice VERSION 18; 1095 of 1095 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### On the pavement: a chase from nothing, and a respray found out (2026-12-07)
+
+What the player found: "When I stole a civilian car ... and then I lost them, and I respray painted it. And they obviously kind of
+recognised the car, but they didn't really recognise the colour ... It took quite a lot to like make them actually go in pursuit.
+... You have to stay on the road. Then you go onto the pavement ... the entire car is driving on the pavement, and kind of is
+knocking over any lampposts, and they're searching for you. And in that scenario ... make them resume pursuit."
+
+- **The pavement.** All grounded wheels on paved ground, at least three (Vehicle.onPavement), above 3 m/s for 0.8 s; or a street
+  prop knocked down in the last 2.5 s. At no stars, with a unit that sees you within 90 m, that is a chase: "a car is being driven
+  along the pavement". Two wheels up the kerb is not.
+- **Game.wild** is now the one measure of driving like the getaway car, used by both the look at a stranger (Dispatcher) and the
+  respray: speed over 30 mph, grass, a slide, the pavement (0.9), a prop or a crash just now (1).
+- **A respray, half known.** The kind on file in another colour, in a chase below the level on file: driven wild in their sight for
+  2 s it is the car on file again ("Confirmed, that's the stolen vehicle"), back up to that level. Driven quietly with a unit on
+  your tail it gets there too, at a quarter of the rate (8 s, as for a full match). Off the pavement and calm at no stars, it
+  passes.
+
+Measured with tests/wild.js (three seeds' worth of pavement; seed 23 finds none):
+
+| | seed 7 | seed 11 | seed 3 |
+|---|---|---|---|
+| Whole car on the pavement, unit on the road 25 m back: chase after | 0.97 s | 0.83 s | 0.83 s |
+| The same, every unit 400 m off | none | none | none |
+| Two wheels on the kerb | none | none | none |
+| Into a lamp post, unit 30 m back | 0.7 s | 0.7 s | 0.7 s |
+| Stolen, lost, report in, resprayed, then the pavement: chase / back to 2 stars | 0.93 / 2.93 s | 0.83 / 2.83 s | 0.83 / 2.83 s |
+| Resprayed, in a one-star chase, quiet on the road, unit 20 m back: back to 2 | - | - | 7.57 s |
+| Taken unseen in a chase, 8 s quiet on the road 35 m from a unit | look 0.44 of 3 | 0.44 | 0.44 |
+| ... then onto the pavement: known after | 3.5 s | 3.8 s | 3.53 s |
+
+Found on the way:
+- With the unit straight behind you on the pavement it often never saw you: street trees between. That is the game working; the
+  rig puts it on the road alongside.
+- Before the quiet-in-a-chase rate, a resprayed car that left the pavement in a one-star chase was never confirmed (seed 11:
+  chase after 6 s, never back to 2 stars). Now 7.57 s.
+
+Voice VERSION 19; 1101 of 1101 sample lines plan to recorded clips. allmaps city, Wexbury, Haldon and the daily: 0 errors.

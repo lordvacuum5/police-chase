@@ -2809,6 +2809,18 @@
 ],
 [
 "city",
+"Control, all units, a vehicle driving on the pavement. Respond."
+],
+[
+"wexbury",
+"Control, all units, a vehicle driving on the pavement. Respond."
+],
+[
+"haldon",
+"Control, all units, a vehicle driving on the pavement. Respond."
+],
+[
+"city",
 "Control, all units, a vehicle has hit a parked car and driven off. Respond."
 ],
 [
@@ -2962,6 +2974,18 @@
 [
 "haldon",
 "Control, all units, we have a vehicle of interest. Respond."
+],
+[
+"city",
+"Control, any units, a car is being driven along the pavement. Respond."
+],
+[
+"wexbury",
+"Control, any units, a car is being driven along the pavement. Respond."
+],
+[
+"haldon",
+"Control, any units, a car is being driven along the pavement. Respond."
 ],
 [
 "city",

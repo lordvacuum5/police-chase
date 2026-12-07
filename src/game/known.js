@@ -51,6 +51,10 @@ const LOOK_TIME = 2.5;
 /** In a chase, lower than the level on file: a good look from this far, m; or in the force's sight this long, s. */
 const LOOK_CHASE = 60;
 const CHASE_SEEN_FOR = 8;
+/** The kind on file in another colour, in a chase below the level on file: driven like the getaway car in their sight this long, s. */
+const PARTIAL_WILD_FOR = 2;
+/** Driven quietly in their sight, it counts at this rate: CHASE_SEEN_FOR s of a unit on your tail, the same as the car on file. */
+const PARTIAL_CALM_RATE = PARTIAL_WILD_FOR / CHASE_SEEN_FOR;
 /**
  * Easier to be known: in sight and within LOOK_NEAR m of the car having its look for LOOK_NEAR_FOR s in all, that is a look too. "I
  * think it should be easier for them to see me ... if they stay relatively close to you for like 10 seconds, then ... just initiate it".
@@ -165,11 +169,22 @@ export class KnownCar {
       this._filed = key;
     }
     this.again = Math.max(0, this.again - dt);
-    if (!this.recognisable) { if (this.stop) this._release(); return; }
+    // The kind on file in another colour (a respray): half known. "They obviously kind of recognised the car, but they didn't really
+    // recognise the colour ... It took quite a lot to like make them actually go in pursuit." Driven quietly it passes; driven like
+    // the getaway car (Game.wild) with them watching for PARTIAL_WILD_FOR s in a chase, it is the car on file; quietly, but with a
+    // unit on your tail all the while, it is too in the end.
+    const partial = !this.recognisable && !!this.file && p.specKey === this.file.kind;
+    if (!this.recognisable && !partial) { if (this.stop) this._release(); return; }
 
     if (h.value > 0) {
       if (this.stop) this._release();
       if (h.tier >= this.file.tier) { this.look = 0; return; }
+      if (partial) {
+        const wild = g.wild ? g.wild(p) : 0;
+        this.chaseSeen = d.knowledge.seen ? (this.chaseSeen || 0) + dt * (wild > 0.5 ? 1 : PARTIAL_CALM_RATE) : Math.max(0, (this.chaseSeen || 0) - dt * LOOK_DRAIN);
+        if (this.chaseSeen >= PARTIAL_WILD_FOR) { this.chaseSeen = 0; this._recognised(this._nearest(d.units)); }
+        return;
+      }
       // Wanted at a lower level than on file: any unit's good look puts it back up.
       // Already after you, they are looking at you: "even when you're in pursuit of them, it's really easy for me just to not be
       // sighted by them ... I have to intentionally let them see me." In a chase, any unit with you in sight within LOOK_CHASE
@@ -182,6 +197,8 @@ export class KnownCar {
       return;
     }
     if (this.stop) { this._follow(dt); return; }
+    // Half known is not enough for a patrol to come and look; what gets you a chase is the driving (Game._checkWild).
+    if (partial) return;
     // Not wanted: a patrol car that sees you comes for a look.
     if (this.again > 0) return;
     const k = d.knowledge;
