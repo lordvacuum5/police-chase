@@ -5,7 +5,8 @@
 // it does not press the car down. One thing in each place (SLOTS); bought is yours for good, and fitted or taken off in the shop.
 //
 // On your own car only -- the Runner, the Stiletto, the Badger -- not a car you took (game/steal.js) or a police car. In a
-// multiplayer game the others see your car as it comes.
+// multiplayer game the others see them too: "make other players see my cosmetics in multiplayer." What is fitted goes with your
+// car's packets as one number (looksMask, a bit per ITEMS entry) and their game dresses your car with it (dressCar's `mask`).
 //
 // The parts are placed from the body's own shape: its back, its roof and its bonnet found from the mesh (shape()), so they sit on
 // whichever body the car has, generated or a model.
@@ -276,14 +277,36 @@ function part(id, s) {
   return g;
 }
 
-/** Put on `v` what is fitted, or take it all off: only your own car. Safe to call again. */
-export function dressCar(v) {
+/** What is fitted, as one number: a bit for each ITEMS entry. What goes over the network (net/session.js packCar). */
+export function looksMask() {
+  const s = load();
+  let m = 0;
+  for (const sl of SLOTS) {
+    const id = s.on[sl.id], i = ITEMS.findIndex((t) => t.id === id);
+    if (i >= 0 && s.owned.includes(id)) m |= 1 << i;
+  }
+  return m;
+}
+
+/**
+ * Put on `v` what is fitted, or take it all off: only your own car. Safe to call again. With `mask` (looksMask, from another
+ * player's packets), what they have fitted, on their car here.
+ */
+export function dressCar(v, mask = null) {
   if (!v || !v.view) return;
   const old = v.view.userData.looks;
   if (old) { v.view.remove(old); old.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); v.view.userData.looks = null; }
-  if (!OWN_CARS.has(v.specKey) || v.isPolice || v.remote || (v.spec && v.spec.stolen)) return;
-  const s = load();
-  const on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
+  if (!OWN_CARS.has(v.specKey) || v.isPolice || (v.spec && v.spec.stolen)) return;
+  let on;
+  if (mask !== null) {
+    // One per place, whatever came in.
+    const seen = new Set();
+    on = ITEMS.filter((t, i) => (mask & (1 << i)) && !seen.has(t.slot) && seen.add(t.slot)).map((t) => t.id);
+  } else {
+    if (v.remote) return;
+    const s = load();
+    on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
+  }
   if (!on.length) return;
   const sh = v.view.userData.shape || (v.view.userData.shape = shape(v.view));
   if (sh.ground === undefined) sh.ground = groundOf(v.spec);

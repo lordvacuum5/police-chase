@@ -131,6 +131,8 @@ export function packCar(id, v, extra = {}) {
     // A fleeing civilian's wanted level (game/suspects.js), for its ring on everybody's map.
     // Below nought when the force has lost it: what level, and that nobody can see it.
     v.fleeing ? (v.suspectKnown === false ? -1 : 1) * (v.suspectLevel || 1) : 0,
+    // What a player has fitted from the shop (game/cosmetics.js looksMask), for everybody else to see on their car.
+    v.looksMask || 0,
   ];
 }
 
@@ -147,6 +149,7 @@ export function unpackCar(a) {
     flags: a[15],
     paint: a[16] || 0,
     level: a[17] || 0,
+    looks: a[18] || 0,
   };
 }
 

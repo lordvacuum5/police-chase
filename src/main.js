@@ -71,7 +71,7 @@ import { Steal } from './game/steal.js';
 import { Lockdown } from './game/lockdown.js';
 import { Jobs } from './game/jobs.js';
 import { addCoins, escapeCoins, inApp } from './game/coins.js';
-import { dressCar, looksVersion } from './game/cosmetics.js';
+import { dressCar, looksVersion, looksMask } from './game/cosmetics.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
@@ -3496,6 +3496,8 @@ class Game {
       this._netDriveRemote(v, car, dt);
       // Another player's respray, on their car here too.
       if ((car.paint || 0) !== (v.paint || 0) && !String(car.id).startsWith(AI_ID)) this.paintCar(v, car.paint);
+      // And what they have fitted from the shop (game/cosmetics.js).
+      if ((car.looks || 0) !== (v.looksShown || 0) && !String(car.id).startsWith(AI_ID)) { v.looksShown = car.looks || 0; dressCar(v, v.looksShown); }
       // A fleeing civilian's wanted level, for the size of its ring (Game._netCivilians).
       v.suspectLevel = Math.abs(car.level || 0);
       v.suspectKnown = (car.level || 0) >= 0;
@@ -4202,7 +4204,11 @@ class Game {
     this.clock += dt;
     const player = this.player;
     // Whatever you bought for your car (game/cosmetics.js), on whichever of your own cars you are in: however it was made.
-    if (player && (player !== this._dressed || looksVersion() !== this._dressedV)) { this._dressed = player; this._dressedV = looksVersion(); dressCar(player); }
+    if (player && (player !== this._dressed || looksVersion() !== this._dressedV)) {
+      this._dressed = player; this._dressedV = looksVersion(); dressCar(player);
+      // And for the other players (net/session.js packCar): on your own cars only, as dressCar.
+      player.looksMask = player.view && player.view.userData.looks ? looksMask() : 0;
+    }
 
     // ---- player input ----
     // An aircraft takes a different set of controls and is stepped here

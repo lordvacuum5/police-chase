@@ -11813,5 +11813,11 @@ Voice VERSION 20; 1107 of 1107 sample lines plan to recorded clips. allmaps city
   new FRONT (splitter, chrome bull bar) and SIDES (side skirts, racing stripes laid along the body's own top line and off the
   glass). The underglow sat 0.12 m under the body's bottom, and the Runner's sills are 6 cm off the road: it was under the
   tarmac. It is on the ground where the wheels stand now.
+- **Seen in multiplayer** (later the same day). "Make other players see my cosmetics in multiplayer." What you have fitted goes
+  with your car's packets as one number, a bit per item (cosmetics.js looksMask, net/session.js packCar's 19th field), and the
+  other games dress your car with it when it changes; the relay passes it through untouched. On your own three cars only, not a
+  car you took or a police car. Checked by packing the Runner with a wing, pink underglow, bull bar and stripes (mask 327716),
+  unpacking it from JSON onto a remote Runner: 4 parts on it; mask 0 takes them off. Not tried across two real machines.
+  allmaps city, Wexbury, Haldon and the daily: 0 errors.
 
 Voice VERSION 21. allmaps city, Wexbury, Haldon and the daily (Wexbury): 0 errors.
