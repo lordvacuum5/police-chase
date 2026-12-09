@@ -11821,3 +11821,20 @@ Voice VERSION 20; 1107 of 1107 sample lines plan to recorded clips. allmaps city
   allmaps city, Wexbury, Haldon and the daily: 0 errors.
 
 Voice VERSION 21. allmaps city, Wexbury, Haldon and the daily (Wexbury): 0 errors.
+
+### A car you took: known up close, by the helicopter, and a swap they watch (2026-12-09)
+
+"There's still a few issues with like the get in the car ... and then never seeing you." Three, each put to the player and said yes:
+
+- **Up close.** A police car parked 7 m from you, in sight, took 37.5 s to work out it was you in a car you took mid-chase
+  (sitting still), and the game said they had lost you all that time. Within 10 m the calm look now fills at 0.43 a second, down
+  to the old 0.08 by 20 m; driving wild is as quick as before. Measured, sitting still, the unit held in front: 7 m 7.0 s (was
+  37.5), 15 m 11.7 s; 30 m and further as before.
+- **The helicopter.** It could never tell a car you took from any other. Driven like the getaway car (Game.wild over 0.5) while it
+  has you in sight, it builds a look at twice that a second: wild 1, known in 1.5 s; 0.6, 2.5 s; calm, still never (15 s run).
+  On the radio as India 99.
+- **A swap they watch.** In a taken car they had not worked out yet, `seen` never came (they were looking for the other car), so
+  taking another car in front of a police car counted as unseen. A unit with you in sight, or air support overhead, counts now:
+  watched from 15 m, they know the new car at once; with nobody about, it is still a car they do not know.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

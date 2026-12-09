@@ -146,8 +146,11 @@ export class Steal {
     if (!this._allowed() || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
     if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('you moved off'); return; }
     if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > STEAL_NEAR + 2) { this._cancel('the car has gone'); return; }
-    // Watched at any time while you are at it.
-    if (g.dispatcher && g.dispatcher.knowledge.seen) j.seen = true;
+    // Watched at any time while you are at it. In a car they have not worked out yet, `seen` never comes (Dispatcher: disguised),
+    // so one with you in sight counts: "you take a second car right in front of a police car, it never counts as them seeing it".
+    // Air support overhead sees a driver get out and into another car whatever it has made of the car.
+    const air = g.helicopter && g.heat && g.heat.value > 0 && g.helicopter.canSee && g.helicopter.canSee(p);
+    if (g.dispatcher && (g.dispatcher.knowledge.seen || g.dispatcher.lookBy || air)) j.seen = true;
     j.t += dt;
     if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.c ? 'TAKING THE CAR' : 'GETTING BACK IN');
     if (j.t >= j.for) { if (j.c) this._swap(); else this._back(); }

@@ -73,6 +73,20 @@ export const RECOGNISE_WILD = 2;
 export const RECOGNISE_SLOW = 30 * 0.44704;
 export const RECOGNISE_FAST = 60 * 0.44704;
 const RECOGNISE_DRAIN = 0.5;
+/**
+ * Right beside them it is quicker, however you drive: "a police car parked 7 m from you took 37 seconds to realise it was you ...
+ * Make them recognise you much faster when they're that close" -- yes. Within RECOGNISE_NEAR m the calm rate is RECOGNISE_NEAR_CALM
+ * (3 s of look in about 7 s), down to RECOGNISE_CALM by RECOGNISE_CLOSE.
+ */
+const RECOGNISE_NEAR = 10;
+const RECOGNISE_NEAR_CALM = 0.43;
+/**
+ * Air support, which could never tell a car you took from any other: driven like the getaway car (Game.wild past RECOGNISE_AIR_WILD)
+ * under it while it has you in sight, a look at RECOGNISE_WILD times that; driven calmly, still nothing. "Let it recognise you when
+ * you drive like the getaway car (fast, sliding, crashing) while it's watching?" -- yes.
+ */
+const RECOGNISE_AIR_WILD = 0.5;
+const AIR_CALLSIGN = 'India 99';
 
 /**
  * How long they keep driving at your last known position before admitting they
@@ -497,7 +511,9 @@ export class Dispatcher {
       if (disguised) {
         if (d < RECOGNISE_RANGE) {
           const near = d < RECOGNISE_CLOSE ? 1 : 1 - (d - RECOGNISE_CLOSE) / (RECOGNISE_RANGE - RECOGNISE_CLOSE);
-          const rate = near * (RECOGNISE_CALM + wild * (RECOGNISE_WILD - RECOGNISE_CALM));
+          const calm = d < RECOGNISE_NEAR ? RECOGNISE_NEAR_CALM : d < RECOGNISE_CLOSE
+            ? RECOGNISE_NEAR_CALM + (RECOGNISE_CALM - RECOGNISE_NEAR_CALM) * (d - RECOGNISE_NEAR) / (RECOGNISE_CLOSE - RECOGNISE_NEAR) : RECOGNISE_CALM;
+          const rate = near * (calm + wild * (RECOGNISE_WILD - calm));
           if (rate > lookRate) { lookRate = rate; lookBy = u; }
         }
         continue;
@@ -506,17 +522,23 @@ export class Dispatcher {
       spotter = u;
       best = d;
     }
-    if (disguised) {
-      this.recogniseLook = lookBy ? (this.recogniseLook || 0) + lookRate * dt : Math.max(0, (this.recogniseLook || 0) - dt * RECOGNISE_DRAIN);
-      if (lookBy && this.recogniseLook >= RECOGNISE_FOR) { this.recognise(lookBy); spotter = lookBy; }
-    } else this.recogniseLook = 0;
-
     // Air support sees over the rooftops. It is a spotter like any other, but
     // exempt from the line-of-sight test above -- looking down is the whole
     // reason it is up there. Ducking behind a building stops working while it
     // is overhead; outrunning it still does, because it has a range like
     // everything else.
     const heli = this.game.helicopter;
+    if (disguised && wild > RECOGNISE_AIR_WILD && heli && heli.canSee(target) && wild * RECOGNISE_WILD > lookRate) {
+      lookRate = wild * RECOGNISE_WILD;
+      lookBy = heli;
+    }
+    // Who has you in sight this frame in a car they do not know, for a swap they watch (game/steal.js).
+    this.lookBy = disguised ? lookBy : null;
+    if (disguised) {
+      this.recogniseLook = lookBy ? (this.recogniseLook || 0) + lookRate * dt : Math.max(0, (this.recogniseLook || 0) - dt * RECOGNISE_DRAIN);
+      if (lookBy && this.recogniseLook >= RECOGNISE_FOR) { this.recognise(lookBy); spotter = lookBy; }
+    } else this.recogniseLook = 0;
+
     // Air support has no better look at a car it does not know than a unit has: from up there, one car is like another.
     if (!spotter && !disguised && heli && heli.canSee(target)) spotter = heli;
 
@@ -1720,7 +1742,7 @@ export class Dispatcher {
     this.recogniseLook = 0;
     if (!known || !known.disguised) return;
     known.seenAs();
-    if (this.game.onSwapRecognised) this.game.onSwapRecognised(u);
+    if (this.game.onSwapRecognised) this.game.onSwapRecognised(u === this.game.helicopter ? { callsign: AIR_CALLSIGN } : u);
   }
 
   onRammed(unit) {
