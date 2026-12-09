@@ -64,7 +64,7 @@ const RUNNER_CONE = 0.55;
 import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
-import { KnownCar } from './game/known.js';
+import { KnownCar, colourOf } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
 import { Steal } from './game/steal.js';
@@ -1265,7 +1265,18 @@ class Game {
   respray(idx) {
     if (!this.garage || !this.garage.canSpray) return;
     if ((this.player.paint || 0) === idx) return;
+    // In front of the car come to look at you, it is no disguise: "you can drive into the garage and respray right in front of it,
+    // and it instantly forgets you. Make a respray it watches not count?" -- yes. The new colour goes on file beside the old, at
+    // its level, and the look goes on.
+    const k = this.known, st = k.stop, before = k.file;
+    const watched = !!(st && st.unit && st.unit.vehicle && before && this.dispatcher._visibleTo(st.unit, this.player));
     this.paintCar(this.player, idx);
+    if (watched) {
+      k.file = { kind: before.kind, colour: colourOf(this.player), tier: before.tier, reason: before.reason };
+      this.hud.toast(`RESPRAYED ${SPRAY_COLOURS[idx].name} · they watched you do it`, 'warn');
+      if (this.audio && this.audio.spray) this.audio.spray();
+      return;
+    }
     this.known.resprayed();
     this.hud.toast(`RESPRAYED ${SPRAY_COLOURS[idx].name}`);
     if (this.audio && this.audio.spray) this.audio.spray();

@@ -36,6 +36,13 @@ export function lookOf(v) {
   return v ? { kind: v.specKey, colour: colourOf(v) } : null;
 }
 
+/**
+ * More than one car on file. "The police only remember one car. Take a car mid-chase, get spotted in it, escape, then get back in
+ * your own car: your own car is wiped from their records ... Make them remember both cars?" -- yes. Up to FILE_MAX, the oldest
+ * dropped. `file` is the one that matters for the car you are in: the same kind and colour, else the same kind, else the latest.
+ */
+const FILE_MAX = 4;
+
 /** Stars a chase needs before the car is on file. */
 export const KNOWN_FROM = 2;
 /**
@@ -91,7 +98,7 @@ export class KnownCar {
   /** The start of a run: nothing on file. */
   reset() {
     if (this.stop) this._release();
-    this.file = null;          // { kind, colour, tier, reason }
+    this.files = [];           // [{ kind, colour, tier, reason }], latest last (see `file`)
     // In a chase, the car the force has seen you in (lookOf): "if the police see you switch, then like they should then know the
     // colour and the type of your car again". Not seen in the car you are in now, and they do not know it (Dispatcher: disguised).
     this.chaseLook = null;
@@ -99,6 +106,33 @@ export class KnownCar {
     this.stop = null;          // { unit, look, t, blipIn }
     this.look = 0;
     this.again = 0;
+  }
+
+  /** The record for the car you are in, or the nearest to it, or the latest; null with nothing on file. */
+  get file() {
+    const fs = this.files, p = this.game.player;
+    if (!fs || !fs.length) return null;
+    if (p) {
+      const c = colourOf(p);
+      for (let i = fs.length - 1; i >= 0; i--) if (fs[i].kind === p.specKey && fs[i].colour === c) return fs[i];
+      for (let i = fs.length - 1; i >= 0; i--) if (fs[i].kind === p.specKey) return fs[i];
+    }
+    return fs[fs.length - 1];
+  }
+
+  /** On file: replaces the record for the same car, kept with the others. null clears them all. */
+  set file(rec) {
+    if (!rec) { this.files = []; return; }
+    this.files = this.files.filter((f) => !(f.kind === rec.kind && f.colour === rec.colour));
+    this.files.push(rec);
+    while (this.files.length > FILE_MAX) this.files.shift();
+  }
+
+  /** The record for exactly this car (lookOf), if there is one. */
+  recordFor(look) {
+    if (!look) return null;
+    for (let i = this.files.length - 1; i >= 0; i--) if (this.files[i].kind === look.kind && this.files[i].colour === look.colour) return this.files[i];
+    return null;
   }
 
   /** Is the car you are in the one on file? */
@@ -132,7 +166,9 @@ export class KnownCar {
 
   /** A car put on file by a report (game/steal.js, stolen): what it is, and the level on file kept. */
   onFile(look, reason) {
-    const was = this.file;
+    // At the level on file only if it is the same car: "If you were wanted at 5 stars earlier, then later steal a car and the owner
+    // reports it, the stolen car goes on file at 5 stars -- even though police don't know the thief is you ... start at 1 star" -- yes.
+    const was = this.recordFor(look);
     this.file = { kind: look.kind, colour: look.colour, tier: Math.max(1, was ? was.tier : 1), reason };
   }
 
@@ -178,10 +214,10 @@ export class KnownCar {
     // Only when what they have seen changes: a stolen car reported in the meantime (onFile) stays on file until they see you again.
     const look = this.chaseLook, key = look && `${look.kind}|${look.colour}`;
     if (h.tier >= KNOWN_FROM && look) {
-      const f = this.file;
-      if (!f || (key !== this._filed && (f.kind !== look.kind || f.colour !== look.colour))) {
-        this.file = { kind: look.kind, colour: look.colour, tier: h.tier, reason: 'chase' };
-      } else if (f.kind === look.kind && f.colour === look.colour) { f.tier = Math.max(f.tier, h.tier); f.reason = 'chase'; }
+      // The car they chased: its own record, the others kept.
+      const f = this.recordFor(look);
+      if (!f) this.file = { kind: look.kind, colour: look.colour, tier: h.tier, reason: 'chase' };
+      else { f.tier = Math.max(f.tier, h.tier); f.reason = 'chase'; }
       this._filed = key;
     }
     this.again = Math.max(0, this.again - dt);

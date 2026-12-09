@@ -174,8 +174,10 @@ export class Steal {
   _swap() {
     const g = this.game, j = this.job, c = j.c, t = c.v, old = g.player;
     this.job = null;
-    // A crash you were in is over: you have gone. Its car may be this one.
-    if (g.crashes && g.crashes.scenes.length) g.crashes.reset();
+    // A crash you were in goes on without you: you have gone, in another car. "If you hit a car and then take another car straight
+    // away, the crash vanishes completely ... Keep the hit-and-run report (of your old car) going even after you swap?" -- yes.
+    // Its car may be this one: that one is ended.
+    if (g.crashes && g.crashes.scenes.length) g.crashes.leftBehind(c.v);
     const kind = t.specKey, colour = c.paint;
     const at = { x: t.position.x, y: t.position.y, z: t.position.z };
     const heading = Math.atan2(t.forward.x, t.forward.z);

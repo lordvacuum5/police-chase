@@ -11838,3 +11838,21 @@ Voice VERSION 21. allmaps city, Wexbury, Haldon and the daily (Wexbury): 0 error
   watched from 15 m, they know the new car at once; with nobody about, it is still a car they do not know.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### More on cars they know: two cars on file, report levels, a watched respray, a crash after a swap (2026-12-09)
+
+Four more, each put to the player and said yes:
+
+- **Two cars.** "The police only remember one car ... get back in your own car: your own car is wiped from their records." The
+  file is now a list (KnownCar.files, up to 4, oldest dropped); `file` is the record for the car you are in. Measured: own car
+  on file at 4, taken hatchback chased at 2: both kept, back in your own car it is 4 and recognisable.
+- **Report level.** A stolen or crash report on a car they never chased you in took the old level: wanted at 5 earlier, a stolen
+  car went on file at 5. Now only the same car keeps its level (KnownCar.recordFor). Measured: stolen estate 1, hit-and-run
+  civ SUV 1, a report on your own car on file at 4 stays 4.
+- **Respray.** Resprayed while the car come to look at you can see you: the new colour goes on file beside the old at its level,
+  the look goes on. Measured: watched, stop kept, both colours on file at 3, recognisable; unwatched, as before, not.
+- **Hit and swap.** Taking another car ended every crash. Now each goes on as if you had driven off (Crashes.leftBehind): a car
+  you hit reports a hit and run of your old car. Measured: stopped, reporting, a unit sent, at the scene at 36 s, your old car
+  on file at 1.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

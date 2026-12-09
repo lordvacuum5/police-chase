@@ -121,7 +121,8 @@ export class Crashes {
     if (this.recordTier === 1 && this.hits.length >= RECORD_2) this.recordTier = 2;
     // Already on file: up with it.
     const k = g.known;
-    if (k && k.file && k.file.tier < this.recordTier) { k.file.tier = this.recordTier; k.file.reason = 'hits'; }
+    const f = k && k.recordFor ? k.recordFor(lookOf(g.player)) : null;
+    if (f && f.tier < this.recordTier) { f.tier = this.recordTier; f.reason = 'hits'; }
   }
 
   /** The units out at crashes: on the map and heard (Game.sideUnits). */
@@ -131,6 +132,19 @@ export class Crashes {
 
   reset() {
     for (const s of this.scenes.slice()) this._end(s);
+  }
+
+  /**
+   * You have got out and gone in another car (game/steal.js): each crash goes on as if you had driven off -- a car you hit reports a
+   * hit and run, a parked one or a witness's call finds the driver gone -- with your old car's description. One on the car you took,
+   * or one with them already beside you, is over.
+   */
+  leftBehind(taken) {
+    for (const s of this.scenes.slice()) {
+      if (s.v === taken || s.phase === 'toyou' || s.phase === 'ticket') { this._end(s); continue; }
+      s.gone = true;
+      if (s.kind === 'car' && s.phase === 'stopped') { s.phase = 'reporting'; s.delay = reportDelay(); s.bar = false; }
+    }
   }
 
   _hookParked() {
@@ -366,7 +380,7 @@ export class Crashes {
       if (!this._drive(u, s.at, dt, PULL_UP + 2)) return;
       v.onCall = false;
       const near = Math.min(dist2(p.position.x, p.position.z, s.at.x, s.at.z), dist2(p.position.x, p.position.z, v.position.x, v.position.z));
-      if (near < TICKET_NEAR) {
+      if (near < TICKET_NEAR && !s.gone) {
         s.phase = 'toyou';
         g.say('crashFound', [
           (x) => `${x.cs}, on scene. Driver's still here. Speaking to them.`,
@@ -469,7 +483,8 @@ export class Crashes {
   _file(reason, seen = this._asSeen()) {
     const g = this.game, k = g.known;
     if (!k) return;
-    const was = k.file && k.recognisable ? k.file : null;
+    // The level on file only for the same car (KnownCar.recordFor): a report on a car they never chased you in is one star.
+    const was = k.recordFor ? k.recordFor(seen) : null;
     k.file = { kind: seen.kind, colour: seen.colour, tier: Math.max(this.recordTier, was ? was.tier : 1),
       reason: was && was.tier > 1 && was.reason !== 'hits' ? was.reason : this.recordTier > 1 ? 'hits' : reason };
   }
