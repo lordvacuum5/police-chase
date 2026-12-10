@@ -76,6 +76,8 @@ const STUCK_FOR = 20;
  * with a short wait before the police arrive" (GTA 6: "requires that someone witness the crime"). Not oftener than WITNESS_EVERY s.
  */
 const WITNESS_EVERY = 40;
+/** Seconds after a crash is over before the same car can start another (Crashes._carHit). */
+const AFTER_DONE = 10;
 /** A car on a crash job that sees your car on file within this gap, m, for this long, s, knows it. */
 const LOOK_NEAR = 25;
 const LOOK_FOR = 2.5;
@@ -191,7 +193,9 @@ export class Crashes {
   /** You and a traffic car, just now: a knock, one bounced clear, or a scrape. */
   _carHit(dt) {
     const g = this.game, p = g.player, h = p.lastHit;
-    const taken = (v) => this.scenes.some((s) => s.v === v);
+    // Or one just done with: "you exchange insurance information, but then instantly it will hit you again because it tries to move
+    // off by the millisecond, and it just over and over again repeats." AFTER_DONE s with that car before it can be a crash again.
+    const taken = (v) => this.scenes.some((s) => s.v === v) || g.clock - (v._crashDoneAt ?? -1e9) < AFTER_DONE;
     // A scrape: touching, softly, never one knock hard enough to count (Ashfield, alongside one: a second of contact, at most
     // 2 m/s change in a frame). Touching at SCRAPE_SPEED apart, or for SCRAPE_FOR, is a crash too.
     let scraped = null;
@@ -592,6 +596,7 @@ export class Crashes {
 
   /** A scene over: its traffic car back into traffic, its unit back on the board. */
   _end(s) {
+    if (s.v) s.v._crashDoneAt = this.game.clock;
     const i = this.scenes.indexOf(s);
     if (i >= 0) this.scenes.splice(i, 1);
     if (s.c) {

@@ -11884,3 +11884,23 @@ opengameart-qubodup-crash.ogg. How hard sets the level, how much of it plays, ho
 0.5 peak 0.58, 315 ms; 1 under 1.0, 398 ms. `window.__synthCrash = true` plays the synthesised one; `__oldCrash` the first.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### Calls, rams, the pavement and swapping details (2026-12-10)
+
+- **Speeding past a driver.** "Am I right that even if I just like speed in front of a civilian car, they will call the police? ...
+  that's like too much." It was every time: 30 fast passes (30 m/s, 20 m behind a traffic car) tried 45 calls. Now each driver
+  decides once (DANGER_CALL 0.06): 4 of 30 passes, on top of the 40 s between witness calls.
+- **A police car that rams you.** "They just like ram me, and then it counts as me ramming them ... They should just detect that they
+  initiated the ram ... and they just carry on ... And don't say anything." The velocity of each car just before a hit is kept
+  (Vehicle.hitBefore); a unit not chasing you (no stars, or after someone else) closing 1.5 m/s faster on you than you on it did the
+  ramming: nothing happens, and for 3 s your being knocked sideways is not "driving dangerously" either (the first try still
+  gave a star for that). Measured, a unit into you broadside at 8, 14 and 20 m/s: 0 stars each; you into a standing one at 14: 1.
+- **The pavement.** "They went into pursuit with me because I went on the pavement ... only if they're actually actively searching
+  for me ... Not if I just go on the pavement, or even if they have a criminal profile on me." At no stars, the pavement in front
+  of a unit no longer does anything (5 s on it, seen: 0 stars, no look). Searching after a chase in a car they half know, it still
+  counts as driving like the getaway car. Knocking down street furniture in front of them still does.
+- **Swapping details, then hit again.** "You exchange insurance information, but then instantly it will hit you again because it
+  tries to move off ... and it just over and over again repeats." A car whose crash is over cannot start another for 10 s. Pushed
+  into it the whole time after: the next crash at 10.0 s.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

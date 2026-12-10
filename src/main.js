@@ -229,6 +229,15 @@ const WITNESS_DANGER = 35;
  */
 /** A red light run at no stars is called in this share of the time, whoever saw it (Game._checkRedLight). */
 const RED_CALL = 0.3;
+/**
+ * Speeding or sliding past a driver, no police about: "am I right that even if I just like speed in front of a civilian car, they
+ * will call the police? ... that's like too much." It was every time (45 calls tried in 30 fast passes). Now each driver who sees
+ * it makes up their mind once, and DANGER_CALL of them ring.
+ */
+const DANGER_CALL = 0.06;
+/** A police car closing this many m/s faster on you than you on it drove into you (Game._theyHitYou). */
+const RAM_THEIRS = 1.5;
+const SHOVED_FOR = 3;
 const PAVE_FOR = 0.8;
 const PAVE_PACE = 3;
 const PROP_HIT_RECENT = 2.5;
@@ -4473,7 +4482,7 @@ class Game {
    * A traffic driver who could see `p` within `range` m: a witness. "A crime only counts if someone sees it or a phone call reports
    * it" -- with no police about, a red light or dangerous driving went unseen, whoever was there.
    */
-  _civilianSaw(p, range = WITNESS_RANGE) {
+  _civilianSaw(p, range = WITNESS_RANGE, decide = null) {
     if (!this.traffic || !this.crashes) return false;
     _v2.copy(p.position); _v2.y += 0.8;
     for (const c of this.traffic.cars) {
@@ -4481,7 +4490,7 @@ class Game {
       if (!v || v.dormant || v.removed || v.isSuspect || v === p) continue;
       if (dist2(v.position.x, v.position.z, p.position.x, p.position.z) > range) continue;
       _v.copy(v.position); _v.y += 1.1;
-      if (hasLineOfSight(this.world, _v, _v2, 1.5)) return true;
+      if (hasLineOfSight(this.world, _v, _v2, 1.5) && (!decide || decide(v))) return true;
     }
     return false;
   }
@@ -4513,9 +4522,14 @@ class Game {
     if (!k.seen || !k.spotter || k.spotter.distanceTo(p.position) > WILD_SEEN) return;
     const props = p.propHitAt !== undefined && this.clock - p.propHitAt < PROP_HIT_RECENT;
     if (this.known.stop) return;   // a unit already having its look at you (game/known.js)
-    if (this._paveFor >= PAVE_FOR || props) {
+    // The pavement on its own is nothing to a unit not looking for you: "I was literally just driving along, following the police
+    // that were chasing another vehicle, and they went into pursuit with me because I went on the pavement ... only if they're
+    // actually actively searching for me ... Not if I just go on the pavement, or even if they have a criminal profile on me."
+    // That one case is the search after a chase in a car they half know: there it is driving like the getaway car (Game.wild),
+    // which the Dispatcher's look and known.js's partial look already take. Knocking down street furniture in front of them still counts.
+    if (props && !this._shoved()) {
       // In a car like the one on file, it comes for a look instead (KnownCar.suspect).
-      if (!this.known.suspect(k.spotter)) this.heat.bump(1, 'driving on the pavement');
+      if (!this.known.suspect(k.spotter)) this.heat.bump(1, 'driving dangerously');
     }
   }
 
@@ -4545,7 +4559,7 @@ class Game {
       if (this.runner && me && me.isPolice && !me.isAircraft) {
         d = Math.min(d, dist2(me.position.x, me.position.z, p.position.x, p.position.z));
       }
-      if (d < 120 && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting)) {
+      if (d < 120 && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting) && !this._shoved()) {
         this.heat.bump(1, 'driving dangerously');
       }
     }
@@ -4553,7 +4567,10 @@ class Game {
     if (this.heat.value <= 0 && p === this.player && !p.isPolice && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting)
         && this.clock - (this._witnessLook ?? -1e9) > 1) {
       this._witnessLook = this.clock;
-      if (this._civilianSaw(p, WITNESS_DANGER)) this.crashes.witnessed('dangerous', p.position);
+      // Each driver once (DANGER_CALL): one who let it go does not change their mind a second later.
+      const asked = this._dangerAsked || (this._dangerAsked = new WeakMap());
+      const rings = (v) => { if (!asked.has(v)) asked.set(v, this.rng() < DANGER_CALL); return asked.get(v); };
+      if (this._civilianSaw(p, WITNESS_DANGER, rings)) this.crashes.witnessed('dangerous', p.position);
     }
 
     // Contact with a police car is always worth a look -- once. The impact
@@ -4575,6 +4592,12 @@ class Game {
       // Whatever it was doing: one chasing a civilian is on the suspect's list.
       for (const u of this.dispatcher.units.concat(this.suspects.units())) {
         if (u.distanceTo(p.position) < 6.5) {
+          // It drove into you: "the police car is in a pursuit with another vehicle, and they just like ram me, and then it counts as
+          // me ramming them ... They should just detect that they initiated the ram, or they intentionally swerved into my path ...
+          // and they just carry on ... And don't say anything." Not chasing you (no stars, or after someone else) and closing on you
+          // faster than you on it, just before the hit: nothing at all.
+          // Knocked sideways by it is not your driving either: SHOVED_FOR s of sliding, speed and knocked props let go.
+          if ((this.heat.value <= 0 || this.suspects.units().includes(u)) && this._theyHitYou(u, p)) { this._shovedAt = this.clock; break; }
           // One after a fleeing civilian drops it and turns on you; in a car they did not know (game/steal.js), that is you.
           // "If I've stolen a car, if I just hit a police car, it doesn't care ... it was chasing another vehicle ... I was ramming it."
           if (p === this.player && this.suspects.free) this.suspects.free(u);
@@ -4585,6 +4608,20 @@ class Game {
         }
       }
     }
+  }
+
+  /** Just knocked about by a police car that drove into you (Game._theyHitYou). */
+  _shoved() { return this.clock - (this._shovedAt ?? -1e9) < SHOVED_FOR; }
+
+  /** Was `u`'s car the one doing the hitting: closing on `p` by RAM_THEIRS m/s more than `p` on it, the moment before? */
+  _theyHitYou(u, p) {
+    const uv = u.vehicle;
+    if (!uv || !uv.hitBefore || !p.hitBefore || Math.abs(uv.hitBeforeAt - p.hitBeforeAt) > 200) return false;
+    let dx = p.position.x - uv.position.x, dz = p.position.z - uv.position.z;
+    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    const theirs = uv.hitBefore.x * dx + uv.hitBefore.z * dz;
+    const yours = -(p.hitBefore.x * dx + p.hitBefore.z * dz);
+    return theirs > yours + RAM_THEIRS;
   }
 
   _updateSkids(dt) {
