@@ -11946,3 +11946,10 @@ allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
   me." Shoved sideways at 20 km/h with the wheels near still: no longer pinned.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors. `tests/allmaps.js` has `step(n)` for when the page holds its timers back and allOk stalls.
+
+### The looks at the garage too (2026-12-10)
+
+"You should only be able to either spray paint your car ... or change parts at the garage. For some reason ... you can change the
+cosmetics wherever you are." LOOKS shows where RESPRAY does: stopped in a garage bay, at any stars (Game.canRestyle is now
+canRespray); the shop in the menu as before. Measured, city: at the start place, stopped, neither; in the bay at 2 stars, both.
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

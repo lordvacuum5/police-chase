@@ -458,9 +458,9 @@ export class Hud {
 
   _paintSpray(player) {
     const g = this.game;
-    // The respray only in a garage's bay (Game.canRespray), at any stars; the looks wherever you can restyle (Game.canRestyle).
+    // The respray and the looks only in a garage's bay, at any stars (Game.canRespray, canRestyle).
     const can = !!g.canRespray, dress = !!g.canRestyle;
-    const any = can || (dress && canDress(player) && ownedItems().length > 0);
+    const any = can || dress;
     if (this.sprayEl && this.sprayEl.hidden === any) this.sprayEl.hidden = !any;
     const grp = this.sprayGrp || (this.sprayGrp = document.getElementById('spraygrp'));
     if (grp && grp.hidden === can) grp.hidden = !can;

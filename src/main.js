@@ -1274,19 +1274,15 @@ class Game {
   }
 
   /**
-   * Can you respray or change your looks now? Anywhere, stopped, with nobody after you: "you should be able to respray paint and also
-   * use the cosmetics at any time ... Make it nice and small, not too intrusive, just like the respray paint thing." Not in a chase
-   * (five stars no easier), the daily (its car is the day's), a police car or the helicopter. It was only in the garage bay.
+   * Can you change your looks now? Where you can respray, and only there: "you should only be able to either spray paint your car
+   * ... or change parts at the garage. For some reason ... you can change the cosmetics wherever you are." (It was anywhere,
+   * stopped with no stars.)
    */
-  get canRestyle() {
-    const p = this.player;
-    if (!p || p.isPolice || p.isAircraft || this.daily || this.outcome || this.runner) return false;
-    return p.speed < 0.6 && this.heat.value <= 0;
-  }
+  get canRestyle() { return this.canRespray; }
 
   /**
    * Can you respray now? Only stopped in a garage's bay -- but at any stars: "I shouldn't be able to respray paint my car anywhere.
-   * It should be, I have to be in the garage, but I can be in any like stage of a pursuit." The looks stay anywhere (canRestyle).
+   * It should be, I have to be in the garage, but I can be in any like stage of a pursuit." The looks too (canRestyle).
    */
   get canRespray() {
     const p = this.player;
