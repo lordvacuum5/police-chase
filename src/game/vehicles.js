@@ -930,6 +930,7 @@ for (const k of ['patrol', 'interceptor', 'cruiser', 'unmarked', 'suv', 'van']) 
     wreckAt: 1,
     sceneryShare: 0.5,
     quarryHit: true,
+    fastHit: k !== 'suv' && k !== 'van',
     bumpGrip: AI_POLICE_BUMP_GRIP,
     landGrip: AI_POLICE_LAND_GRIP,
     keelKick: true,

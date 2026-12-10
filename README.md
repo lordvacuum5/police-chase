@@ -11856,3 +11856,21 @@ Four more, each put to the player and said yes:
   on file at 1.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### Police cars die easier to a fast hit; each car its own engine; a new crash sound (2026-12-10)
+
+"I want you to make the police cars even weaker. Not the police van or SUV. But ... if we're going really fast and I hit them, then
+I want them to die. A bit easier. ... I think each car should have an individual sound of the engine ... And also make the crash
+sound much better, because like the sound at the moment when you hit something is terrible."
+
+- **Fast hits.** A hit from the car being chased on a patrol, cruiser, interceptor or unmarked (spec.fastHit) costs more from
+  9 m/s of change, up to 1.8 times at 14. tests/policewreck.js, rams to wreck: 110 km/h patrol, cruiser, interceptor, unmarked
+  2 → 1, SUV 4 → 4; 60 km/h (about 7.8 m/s) unchanged at 4, 4, 3, 3.
+- **Engines.** ENGINE_VOICES in game/audio.js: per car, pulses a revolution (a four 2, the van's five 2.5, a six 3, a V8 4, the
+  Stiletto's V12 6), one of three waveforms (V, inline buzz, diesel clatter), and how bright, raspy, deep, lumpy and whiny it is.
+  A car you took keeps its kind's voice. Checked that each car picks its own; not listened to.
+- **Crash.** All noise now: a low burst with a short drop under it, 8–54 tiny grains of crumpling metal, a clang through narrow
+  inharmonic bands, and on hard hits a glass hiss, falling shards and late debris, into a soft clip. Rendered offline: strength
+  0.15 peak 0.21, 111 ms; 0.5 peak 0.39, 405 ms; 1 peak 0.78, 1.1 s. `window.__oldCrash = true` still plays the first one.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

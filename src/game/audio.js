@@ -268,6 +268,30 @@ function voiceFor(text) {
 const ENGINE_ORDER = 4;
 
 /**
+ * Each car its own engine: "I think each car should have an individual sound of the engine. And also, I mean the cars I drive."
+ * Keyed by spec key (a car you took keeps its kind: hatchback, estate, civsuv). On top of the one recording and the synth:
+ *   order   pulses a revolution (2 a four, 2.5 a five, 3 a six, 4 a V8, 6 a V12): the pitch for the same revs
+ *   wave    'v' hollow and odd-heavy, 'inline' buzzier with the evens, 'diesel' rough and clattery
+ *   bright  how far the filter opens; rasp, the driven path; sub, the bottom end; burble, the idle lump
+ *   beat    cents between the two banks (an old or a diesel lumpier); whine, intake and turbo; vol, overall
+ */
+const ENGINE_VOICES = {
+  runner:      { order: 4,   wave: 'v',      bright: 1.0,  rasp: 1.15, sub: 1.1,  burble: 1.4, beat: 9,  whine: 1.0, vol: 1.0 },
+  supercar:    { order: 6,   wave: 'v',      bright: 1.4,  rasp: 0.8,  sub: 0.55, burble: 0.4, beat: 5,  whine: 1.9, vol: 1.05 },
+  patrol:      { order: 3,   wave: 'v',      bright: 0.9,  rasp: 0.85, sub: 0.8,  burble: 0.8, beat: 7,  whine: 1.0, vol: 0.95 },
+  interceptor: { order: 3,   wave: 'inline', bright: 1.2,  rasp: 1.25, sub: 0.75, burble: 0.6, beat: 6,  whine: 2.2, vol: 1.05 },
+  cruiser:     { order: 4,   wave: 'v',      bright: 0.72, rasp: 1.35, sub: 1.25, burble: 1.9, beat: 15, whine: 0.7, vol: 1.0 },
+  unmarked:    { order: 4,   wave: 'v',      bright: 0.9,  rasp: 0.7,  sub: 1.0,  burble: 0.6, beat: 8,  whine: 1.2, vol: 0.9 },
+  suv:         { order: 4,   wave: 'v',      bright: 0.68, rasp: 0.95, sub: 1.35, burble: 1.2, beat: 11, whine: 0.9, vol: 1.0 },
+  van:         { order: 2.5, wave: 'diesel', bright: 0.6,  rasp: 1.5,  sub: 1.0,  burble: 1.3, beat: 22, whine: 1.4, vol: 0.95 },
+  offroad:     { order: 3,   wave: 'diesel', bright: 0.7,  rasp: 1.4,  sub: 1.1,  burble: 1.4, beat: 18, whine: 1.1, vol: 1.0 },
+  hatchback:   { order: 2,   wave: 'inline', bright: 1.3,  rasp: 1.0,  sub: 0.45, burble: 0.5, beat: 4,  whine: 1.3, vol: 0.85 },
+  estate:      { order: 2,   wave: 'inline', bright: 1.0,  rasp: 0.8,  sub: 0.6,  burble: 0.6, beat: 6,  whine: 1.0, vol: 0.85 },
+  civsuv:      { order: 3,   wave: 'v',      bright: 0.85, rasp: 0.9,  sub: 0.9,  burble: 0.9, beat: 9,  whine: 1.0, vol: 0.9 },
+};
+const VOICE_PLAIN = { order: 0, wave: 'v', bright: 1, rasp: 1, sub: 1, burble: 1, beat: 9, whine: 1, vol: 1 };
+
+/**
  * Overall engine level, intake roar included. Halved on request: the engine
  * was the loudest thing in the mix and sat on top of the radio.
  */
@@ -505,6 +529,14 @@ export class GameAudio {
       imag[h] = odd / Math.pow(h, 1.18);
     }
     const engineWave = ctx.createPeriodicWave(real, imag);
+    // The other two (ENGINE_VOICES): an inline four's buzz, evens nearly as strong as odds and a brighter top; a diesel's
+    // clatter, a jagged series with the 3rd, 5th and 7th knocked up.
+    const mk = (fn) => { const r = new Float32Array(N), im = new Float32Array(N); for (let h = 1; h < N; h++) im[h] = fn(h); return ctx.createPeriodicWave(r, im); };
+    this.engineWaves = {
+      v: engineWave,
+      inline: mk((h) => (h % 2 === 1 ? 1.05 : 0.92) / Math.pow(h, 0.98)),
+      diesel: mk((h) => ((h === 3 || h === 5 || h === 7) ? 1.7 : (h % 2 ? 1.1 : 0.8)) / Math.pow(h, 1.05) * (h % 4 === 0 ? 0.6 : 1)),
+    };
 
     this.engineMix = ctx.createGain();
     this.engineMix.gain.value = 1;
@@ -1521,86 +1553,88 @@ export class GameAudio {
     this._crash(this.ctx, this.master, this.noiseBuffer, clamp01(strength), this.ctx.currentTime);
   }
 
+  /**
+   * The crash, again: "make the crash sound much better, because like the sound at the moment when you hit something is terrible."
+   * The last one was a sine thump, a few noise knocks and five triangle partials, which rang like a bell, and sine pings for
+   * glass, which were bleeps. Now all noise, shaped the way a car folding sounds:
+   *   body    the hit itself: a burst of low noise with a short drop in pitch under it, the mass of the car stopping
+   *   crunch  dozens of tiny grains of noise in random bands, dense at first and thinning out: sheet metal crumpling
+   *   panel   noise through a few narrow inharmonic bands, a metallic clang that is noise, not a note
+   *   glass   on a hard one, a bright hiss and then falling shards, tiny high grains through narrow bands
+   *   debris  on a hard one, a few late knocks: bits landing
+   * All into a soft clip, so a big one is loud without a click.
+   */
   _crash(ctx, out, noise, s, now) {
     const bus = ctx.createGain();
-    bus.gain.value = 1;
-    bus.connect(out);
-
-    // thump
-    const th = ctx.createOscillator();
-    th.type = 'sine';
-    th.frequency.setValueAtTime(95 + s * 30, now);
-    th.frequency.exponentialRampToValueAtTime(38, now + 0.22);
-    const thg = ctx.createGain();
-    thg.gain.setValueAtTime(0.0001, now);
-    thg.gain.exponentialRampToValueAtTime(0.07 + s * 0.15, now + 0.008);
-    thg.gain.exponentialRampToValueAtTime(0.0001, now + 0.18 + s * 0.12);
-    th.connect(thg); thg.connect(bus);
-    th.start(now); th.stop(now + 0.5);
-
-    // crunch: knocks a few milliseconds apart, each a little lower, the first the loudest
-    const knocks = 3 + Math.round(s * 4);
-    let t = now;
-    for (let i = 0; i < knocks; i++) {
+    bus.gain.value = 1.15;
+    const clip = ctx.createWaveShaper();
+    clip.curve = softClipCurve(1.6);
+    bus.connect(clip); clip.connect(out);
+    const R = Math.random;
+    const grain = (at, len, lvl, freq, q, type = 'bandpass') => {
       const src = ctx.createBufferSource();
       src.buffer = noise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = (700 + Math.random() * 900) * (1 - i * 0.06);
-      bp.Q.value = 2.2;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 2600 + s * 1500;
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
       const g = ctx.createGain();
-      const lvl = (0.06 + s * 0.22) * Math.pow(0.72, i) * (0.7 + Math.random() * 0.5);
-      const len = 0.035 + Math.random() * 0.05;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(lvl, t + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      src.connect(bp); bp.connect(lp); lp.connect(g); g.connect(bus);
-      src.start(t, Math.random() * 1.5);
-      src.stop(t + len + 0.02);
-      t += 0.012 + Math.random() * 0.03 * (1 + s);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, lvl), at + Math.min(0.003, len * 0.3));
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      src.connect(f); f.connect(g); g.connect(bus);
+      src.start(at, R() * 1.8);
+      src.stop(at + len + 0.02);
+    };
+
+    // body: low noise, and a short sine drop under it for the weight
+    grain(now, 0.12 + s * 0.22, 0.18 + s * 0.42, 140 + s * 120, 0.7, 'lowpass');
+    const th = ctx.createOscillator();
+    th.type = 'sine';
+    th.frequency.setValueAtTime(75 + s * 25, now);
+    th.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    const thg = ctx.createGain();
+    thg.gain.setValueAtTime(0.0001, now);
+    thg.gain.exponentialRampToValueAtTime(0.08 + s * 0.2, now + 0.006);
+    thg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14 + s * 0.12);
+    th.connect(thg); thg.connect(bus);
+    th.start(now); th.stop(now + 0.4);
+
+    // crunch: grains, dense then thinning
+    const span = 0.07 + s * 0.3;
+    const grains = Math.round(8 + s * 46);
+    for (let i = 0; i < grains; i++) {
+      const u = Math.pow(R(), 1.8);            // bunched towards the start
+      const at = now + u * span;
+      const fade = 1 - u * 0.75;
+      grain(at, 0.004 + R() * 0.014, (0.05 + s * 0.2) * fade * (0.5 + R() * 0.7), 500 + R() * (2200 + s * 2600), 1.5 + R() * 3);
     }
 
-    // metal: a few partials that do not belong to one note, decaying at different rates
-    const ring = 0.25 + s * 0.6;
-    const base = 180 + Math.random() * 90;
-    for (const [mul, lv] of [[1, 1], [2.32, 0.7], [3.71, 0.5], [5.13, 0.35], [6.9, 0.22]]) {
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.value = base * mul * (0.98 + Math.random() * 0.04);
-      const g = ctx.createGain();
-      const lvl = (0.012 + s * 0.05) * lv;
-      const dur = ring / Math.sqrt(mul);
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(lvl, now + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-      o.connect(g); g.connect(bus);
-      o.start(now); o.stop(now + dur + 0.02);
+    // panel: noise through narrow inharmonic bands
+    const base = 240 + R() * 160;
+    const ring = 0.08 + s * 0.28;
+    for (const [mul, lv] of [[1, 1], [1.73, 0.8], [2.61, 0.6], [3.9, 0.4]]) {
+      grain(now + R() * 0.01, ring / Math.sqrt(mul), (0.05 + s * 0.12) * lv, base * mul, 18 + R() * 10);
     }
 
-    // glass, on the harder ones
-    if (s > 0.45) {
-      const bits = Math.round(4 + (s - 0.45) * 22);
+    if (s > 0.4) {
+      // glass: a bright hiss, then shards falling
+      const g0 = (s - 0.4) / 0.6;
+      grain(now + 0.005, 0.05 + g0 * 0.08, 0.05 + g0 * 0.12, 5200, 0.7, 'highpass');
+      const shards = Math.round(6 + g0 * 26);
+      for (let i = 0; i < shards; i++) {
+        const at = now + 0.02 + Math.pow(R(), 0.8) * (0.25 + g0 * 0.45);
+        grain(at, 0.008 + R() * 0.03, 0.015 + R() * 0.05 * g0, 3000 + R() * 6000, 6 + R() * 10);
+      }
+      // debris: a few late knocks
+      const bits = Math.round(2 + g0 * 5);
       for (let i = 0; i < bits; i++) {
-        const at = now + 0.02 + Math.random() * (0.18 + s * 0.25);
-        const o = ctx.createOscillator();
-        o.type = 'sine';
-        o.frequency.value = 3200 + Math.random() * 4200;
-        const g = ctx.createGain();
-        const lvl = 0.012 + Math.random() * 0.02 * s;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(lvl, at + 0.002);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.04 + Math.random() * 0.08);
-        o.connect(g); g.connect(bus);
-        o.start(at); o.stop(at + 0.15);
+        const at = now + 0.25 + R() * (0.4 + g0 * 0.5);
+        grain(at, 0.015 + R() * 0.03, 0.02 + R() * 0.04 * g0, 700 + R() * 1800, 3 + R() * 3);
       }
     }
-    setTimeout(() => bus.disconnect(), 2000);
+    setTimeout(() => { bus.disconnect(); clip.disconnect(); }, 2500);
   }
 
-  /** The crash as it was, for comparing: `window.__oldCrash = true`. */
+  /** The first crash of all, for comparing: `window.__oldCrash = true`. */
   _impactOld(strength) {
     const ctx = this.ctx;
     const now = ctx.currentTime;
@@ -1647,12 +1681,20 @@ export class GameAudio {
     if (this._updateRotor(player, dt)) return;
 
     // ---- engine ----------------------------------------------------------
+    // Its own voice (ENGINE_VOICES), set once a car.
+    const voice = ENGINE_VOICES[player.specKey] || VOICE_PLAIN;
+    if (voice !== this._voice) {
+      this._voice = voice;
+      const w = this.engineWaves[voice.wave] || this.engineWaves.v;
+      this.oscA.setPeriodicWave(w); this.oscB.setPeriodicWave(w); this.oscHarm.setPeriodicWave(w);
+      this.oscB.detune.setTargetAtTime(voice.beat, t, 0.05);
+    }
     const rpm = player.rpm;
     const revs = clamp01(rpm / player.spec.engine.redline);
     const load = player.controls.throttle;
     // Firing frequency: a V8 fires four times a revolution, a V12 six, and
     // the order is most of the difference between a burble and a shriek.
-    const order = player.spec.engine.order || ENGINE_ORDER;
+    const order = voice.order || player.spec.engine.order || ENGINE_ORDER;
     const f0 = clamp((rpm / 60) * order, 20, 950);
 
     // Every oscillator is locked to the firing frequency, so the whole note
@@ -1674,12 +1716,12 @@ export class GameAudio {
       this.sampleSource.playbackRate.setTargetAtTime(rate, t, smooth);
     }
     // Bring the sub in as the sample climbs and thins out.
-    this.subGain.gain.setTargetAtTime(0.22 + revs * 0.95, t, smooth);
+    this.subGain.gain.setTargetAtTime((0.22 + revs * 0.95) * voice.sub, t, smooth);
 
     // Opening the filter with throttle is what makes the engine sound like it
     // is working rather than just spinning faster.
     this.engineFilter.frequency.setTargetAtTime(
-      260 + load * 1900 + revs * 2400, t, smooth,
+      (260 + load * 1900 + revs * 2400) * voice.bright, t, smooth,
     );
     this.engineFilter.Q.setTargetAtTime(1.1 + load * 1.6, t, smooth);
 
@@ -1687,7 +1729,7 @@ export class GameAudio {
     // rounded and quiet; on it, the waveshaper adds the rasp.
     this.preGain.gain.setTargetAtTime(0.5 + load * 3.0, t, smooth);
     this.cleanGain.gain.setTargetAtTime(0.9 - load * 0.42, t, smooth);
-    this.driveGain.gain.setTargetAtTime(0.10 + load * 0.72, t, smooth);
+    this.driveGain.gain.setTargetAtTime((0.10 + load * 0.72) * voice.rasp, t, smooth);
     this.driveFilter.frequency.setTargetAtTime(clamp(f0 * 4.5, 180, 3400), t, smooth);
 
     // The exhaust resonance rides with the note rather than sitting still.
@@ -1696,7 +1738,7 @@ export class GameAudio {
 
     // Burble at idle, gone by the time it is pulling.
     this.lfo.frequency.setTargetAtTime(5.5 + revs * 7, t, 0.2);
-    this.lfoDepth.gain.setTargetAtTime((1 - clamp01(revs * 2.2)) * 0.020, t, 0.2);
+    this.lfoDepth.gain.setTargetAtTime((1 - clamp01(revs * 2.2)) * 0.020 * voice.burble, t, 0.2);
 
     // Duck the note briefly while the clutch is out mid-shift.
     const shifting = player.shiftTimer > 0 ? 0.35 : 1;
@@ -1710,11 +1752,11 @@ export class GameAudio {
     const talking = this.radioFreeAt === Infinity;
     const duckTo = talking ? (this.callDuck || RADIO_DUCK) : 1;
     this.duck = damp(this.duck || 1, duckTo, talking ? 10 : 3, dt);
-    const engVol = (0.085 + load * 0.130 + revs * 0.080) * shifting * ENGINE_VOLUME * this.duck;
+    const engVol = (0.085 + load * 0.130 + revs * 0.080) * shifting * ENGINE_VOLUME * this.duck * voice.vol;
     this.engineGain.gain.setTargetAtTime(engVol, t, smooth);
 
-    this.intakeFilter.frequency.setTargetAtTime(300 + revs * 1500, t, smooth);
-    this.intakeGain.gain.setTargetAtTime(load * revs * 0.05 * ENGINE_VOLUME * this.duck, t, smooth);
+    this.intakeFilter.frequency.setTargetAtTime((300 + revs * 1500) * Math.sqrt(voice.whine), t, smooth);
+    this.intakeGain.gain.setTargetAtTime(load * revs * 0.05 * ENGINE_VOLUME * this.duck * voice.whine, t, smooth);
 
     // ---- tyres -----------------------------------------------------------
     const rolling = player.grounded > 0 && player.speed > 4;

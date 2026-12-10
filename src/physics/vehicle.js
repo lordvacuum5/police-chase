@@ -111,6 +111,12 @@ const FRIENDLY = 0.35;
  * QUARRY_FREE m/s instead of 2.6, and costs QUARRY_HIT times as much. See tests/policewreck.js.
  */
 const QUARRY_FREE = 1.6, QUARRY_HIT = 1.6;
+/**
+ * And the fast ones on a police car (spec.fastHit: not the van or the SUV) cost more again: "if we're going really fast and I hit
+ * them, then I want them to die. A bit easier." From FAST_FROM m/s of change (60 km/h into one standing is about 7.8, unchanged)
+ * up to 1 + FAST_HIT times at FAST_FULL (110 km/h is about 14.5: one ram, was two).
+ */
+const FAST_FROM = 9, FAST_FULL = 14, FAST_HIT = 0.8;
 let QUARRY = null;
 /**
  * Wrecked by a hard one: "If you like smash into one at high speed, you wreck it. I'd like it almost kind of like it kind of slides
@@ -834,7 +840,9 @@ export class Vehicle {
       if (!quarry && !(dv > 2.6)) { this.lastImpact = dv; this.lastImpactAt = performance.now(); return; }
       this.damage = clamp01(
         this.damage
-          + ((dv - (quarry ? QUARRY_FREE : 2.6)) * 0.042 * friendly * share * (quarry ? QUARRY_HIT : 1)) / (this.spec.durability || 1),
+          + ((dv - (quarry ? QUARRY_FREE : 2.6)) * 0.042 * friendly * share
+            * (quarry ? QUARRY_HIT * (this.spec.fastHit ? 1 + FAST_HIT * Math.min(1, Math.max(0, (dv - FAST_FROM) / (FAST_FULL - FAST_FROM))) : 1) : 1))
+            / (this.spec.durability || 1),
       );
       if (hitter && !this._tumbled && this.damage >= (this.spec.wreckAt ?? 0.92) && dv > TUMBLE_FROM) this._tumble(dv, hitter);
     }
