@@ -11921,3 +11921,28 @@ because the police wouldn't notice underglow ... But like roof lights, most stuf
   beside the old and the look goes on, as with a respray.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### Respray at the garage only, at any stars; coasting; hedges; the arrest speed (2026-12-10)
+
+- **Respray: the garage, but in a chase too.** "I shouldn't be able to respray paint my car anywhere. It should be, I have to be in
+  the garage, but I can be in any like stage of a pursuit." The respray shows stopped in a garage bay (Game.canRespray), at any
+  stars; the LOOKS stay wherever you are stopped with none. In a chase it works like an unseen swap: done out of their sight, you
+  are in a car they have not seen (known.js disguised) and a unit has to have a proper look again; done while they can see you
+  (seen, a unit looking, or the helicopter), they know the new colour at once. Measured in the city bay at 3 stars: allowed;
+  at the start place, stopped: not allowed and no RESPRAY button; seen → not disguised, unseen → disguised.
+- **Coasting.** "When I let go and don't touch anything, I think the car rolls for too long ... If it goes downhill, then it
+  should." Off every pedal, the car you drive slows LIFT_DRAG m/s/s faster (Vehicle._liftOff), none of it on a downhill of 6% or
+  more. Not the AI's cars. `tests/coast.js`, Ashfield start, Runner from 60 km/h, a fresh page each: before, 40 km/h at 8.0 s and
+  still over 20 km/h at 186 m (17 s, where it met something); 1.5, stopped in 13.5 s / 103 m (20 km/h at 8.0 s); **2.5**, stopped
+  in 9.8 s / 75 m (40 at 2.6 s, 20 at 5.8 s). Not measured on a slope.
+- **Hedges.** "When I hit a hedge, it makes that sound. I don't think it should almost make any sound." Going into one still
+  shakes the camera but plays a short quiet rustle of leaves (Audio.rustle, peak gain 0.03) instead of the crash.
+- **Tyre lights gone.** "The little symbols ... like the state of your wheels ... I think they're kind of bad. I want you to get
+  rid of that." Off the dashboard; nothing in their place yet.
+- **The arrest speed.** "At higher levels ... you have to be going even more than 3 miles an hour to not get busted ... like 5 miles
+  an hour. I don't like that." It was 10 km/h from two stars (the crawl rule above); it is 3 km/h at every level again
+  (`window.__oldCrawl` for how it was). And it is how fast the car moves, not its wheels: "I'm being pushed by a police car ... at
+  like 20 ... but because I'm going sideways, my wheels are actually going less than 1 mile an hour, so then it counts as busting
+  me." Shoved sideways at 20 km/h with the wheels near still: no longer pinned.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors. `tests/allmaps.js` has `step(n)` for when the page holds its timers back and allOk stalls.

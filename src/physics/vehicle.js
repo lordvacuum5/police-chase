@@ -16,6 +16,8 @@ import { RAPIER, GROUP, groups, raycast, RAY_GROUNDS, RAY_WHEELS, EDGE_FACE } fr
 
 /** Through a hedge: this share of the speed, lost over this many seconds. */
 const HEDGE_LOSS = 0.40;
+/** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
+const LIFT_FREE_GRADE = 0.06;
 const HEDGE_DRAG = 0.8;
 /** How hard going into one feels to the camera and the sound, as an impact in m/s. */
 const HEDGE_THUMP = 5;
@@ -1010,6 +1012,7 @@ export class Vehicle {
     this._landingSettle(dt);
 
     this._hedgeDrag(dt);
+    this._liftOff(dt);
 
     if (this.up.y < 0.25) this.flippedFor += dt;
     else this.flippedFor = 0;
@@ -1065,6 +1068,9 @@ export class Vehicle {
     if (inHedge && !(this._hedgeFor > 0)) {
       this.lastImpact = HEDGE_THUMP;
       this.lastImpactAt = performance.now();
+      // Heard as leaves, not a crash (Game: audio.rustle): "when I hit a hedge, it makes that sound. I don't think it should almost
+      // make any sound."
+      this.hedgeThumpAt = this.lastImpactAt;
     }
     if (inHedge) this._hedgeFor = HEDGE_DRAG;
     if (!(this._hedgeFor > 0)) return;
@@ -1101,6 +1107,23 @@ export class Vehicle {
       });
     }
     return ground && !other;
+  }
+
+  /**
+   * Off every pedal, the player's car slows by `liftDrag` m/s/s more than the engine and the tyres alone slow it: "when I let go and
+   * don't touch anything, I think the car rolls for too long ... If it goes downhill, then it should, but it rolls for so long." So
+   * none of it going down a slope of LIFT_FREE_GRADE or more. Only the car you drive (Game sets it), so the AI's tuning is untouched.
+   */
+  _liftOff(dt) {
+    if (!(this.liftDrag > 0)) return;
+    const c = this.controls;
+    if (c.throttle > 0.05 || c.brake > 0.05 || c.handbrake > 0.05) return;
+    if (!this.wheels.some((w) => w.grounded)) return;
+    const lv = this.body.linvel();
+    const s = Math.hypot(lv.x, lv.y, lv.z);
+    if (s < 0.05) return;
+    const down = Math.max(0, -lv.y / s);
+    this.applySpeedLoss(this.liftDrag * dt * Math.max(0, 1 - down / LIFT_FREE_GRADE));
   }
 
   /**

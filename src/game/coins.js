@@ -59,6 +59,6 @@ if (typeof document !== 'undefined') {
     if (t - at > 1500) s = '';
     at = t;
     s = (s + (e.key || '').toLowerCase()).slice(-4);
-    if (s === String.fromCharCode(107, 106, 107, 106)) { s = ''; save(coins() + 1e6); }
+    if (s === String.fromCharCode(107, 106, 107, 106)) { s = ''; save(coins() + 1e6); window.dispatchEvent(new Event('pc-coins')); }
   });
 }

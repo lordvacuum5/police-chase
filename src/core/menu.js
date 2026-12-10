@@ -397,6 +397,7 @@ function buildShop() {
   if (!b) return;
   const label = () => { b.innerHTML = inApp() ? `SHOP &middot; <span>${coins().toLocaleString()} coins</span>` : 'SHOP &middot; <span>looks</span>'; };
   label();
+  window.addEventListener('pc-coins', label);
   b.onclick = () => openShop(label);
 }
 

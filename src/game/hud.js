@@ -288,6 +288,7 @@ export class Hud {
         const gone = hurt > i / 4;
         const col = gone ? '#ff3b30' : '#35d0a5';
         const el = this.tyreEls[i];
+        if (!el) continue;
         if (el.style.background !== col) el.style.background = col;
       }
       this._airHud = true;
@@ -457,8 +458,12 @@ export class Hud {
 
   _paintSpray(player) {
     const g = this.game;
-    const can = !!g.canRestyle;
-    if (this.sprayEl && this.sprayEl.hidden === can) this.sprayEl.hidden = !can;
+    // The respray only in a garage's bay (Game.canRespray), at any stars; the looks wherever you can restyle (Game.canRestyle).
+    const can = !!g.canRespray, dress = !!g.canRestyle;
+    const any = can || (dress && canDress(player) && ownedItems().length > 0);
+    if (this.sprayEl && this.sprayEl.hidden === any) this.sprayEl.hidden = !any;
+    const grp = this.sprayGrp || (this.sprayGrp = document.getElementById('spraygrp'));
+    if (grp && grp.hidden === can) grp.hidden = !can;
     const row = this.sprayEl && this.sprayEl.querySelector('#sprayrow');
     // Shut again each time you leave the bay, so it is the small button next time.
     if (!can && row && !row.hidden) row.hidden = true;
@@ -485,7 +490,7 @@ export class Hud {
       const on = player.paint || 0;
       for (let i = 0; i < row.children.length; i++) row.children[i].classList.toggle('on', i === on);
     }
-    this._paintLooks(player, can);
+    this._paintLooks(player, dress);
     // The car and the brush: shown while you are wanted or have a car on file, each ringed red while the police know it.
     const k = g.known, me = g.player;
     const show = !!(k && me && !me.isPolice && !me.isAircraft && !g.daily && ((g.heat && g.heat.value > 0) || k.file));
@@ -754,6 +759,8 @@ export class Hud {
     if (this.gearLabel && this.gearLabel.textContent !== 'GEAR') {
       this.gearLabel.textContent = 'GEAR';
     }
+    // The tyre lights are gone: "the little symbols ... like the state of your wheels ... I think they're kind of bad."
+    if (!this.tyreEls[0]) return;
     for (let i = 0; i < 4; i++) {
       const w = player.wheels[i];
       const s = clamp01(w.slip);

@@ -34,3 +34,20 @@ export async function allOk() {
   } catch (e) { window.__ok = e.stack; return; }
   window.__ok = { map: g.mapDef.id, daily: g.daily && `${g.daily.type} ${g.daily.state}`, errors: g.updateErrors || 0, error: g.updateError || null, rows };
 }
+
+// The same, a chunk at a time, for when the page's timers are held back (allOk then stalls): call  m.step(60)  until idx is 3.
+export function step(n = 60) {
+  const g = window.__game;
+  if (!g || !g.player) return 'not loaded';
+  g.paused = true;
+  if (g.daily && g.daily.state === 'ready') { g.daily._readyDone = true; g.daily.state = 'countdown'; g.daily.count = 3; }
+  const c = window.__chk && window.__chk.g === g ? window.__chk : (window.__chk = { g, i: 0, idx: 0, rows: [] });
+  const STARS = [0, 2, 5];
+  while (n-- > 0 && c.idx < 3) {
+    const star = STARS[c.idx];
+    if (c.i === 0 && star && !g.daily) g.heat.value = star + 0.05;
+    g.stepHeadless(0.25, { throttle: 0.5, brake: 0, steer: Math.sin(c.i * 0.4) * 0.15, handbrake: 0 });
+    if (++c.i >= 40) { c.rows.push([star, g.traffic.cars.length, g.dispatcher.units.length, g.outcome]); g.outcome = null; c.i = 0; c.idx++; }
+  }
+  return { map: g.mapDef.id, daily: g.daily && `${g.daily.type} ${g.daily.state}`, idx: c.idx, errors: g.updateErrors || 0, error: g.updateError ? String(g.updateError) : null, rows: c.rows };
+}

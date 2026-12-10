@@ -368,6 +368,8 @@ const ROTOR_SAMPLE = 'resources/sounds/commons-helicopter-over-a-lake.ogg';
  * terrible, so: qubodup's "Crash Collision" (OpenGameArt, CC0, own recordings, made for racing games). A soft knock plays it
  * quiet, short and muffled; a hard one full, a little slower so it is heavier, with a low thump under it (Audio.impact).
  */
+/** The hedge rustle's peak gain: about a tenth of a light knock. */
+const RUSTLE_LEVEL = 0.03;
 const CRASH_SAMPLE = 'resources/sounds/opengameart-qubodup-crash.ogg';
 const ROTOR_FROM = 11.75, ROTOR_TO = 13.75, ROTOR_FADE = 0.18;
 const ROTOR_AT = 1.0;
@@ -1596,6 +1598,23 @@ export class GameAudio {
         osc.stop(ctx.currentTime + 0.3); lfo.stop(ctx.currentTime + 0.3);
       },
     };
+  }
+
+  /** Through a hedge: a short, quiet brush of leaves, barely there (Vehicle._hedgeDrag). */
+  rustle() {
+    if (!this.ready || this.muted || this.ctx.state !== 'running' || !this.noiseBuffer) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.playbackRate.value = 0.7 + Math.random() * 0.3;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2200 + Math.random() * 800; bp.Q.value = 0.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(RUSTLE_LEVEL, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.45);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(now, Math.random() * 0.5); src.stop(now + 0.5);
   }
 
   impact(strength) {

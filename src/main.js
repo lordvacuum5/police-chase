@@ -408,6 +408,9 @@ class RemoteUnit {
   setRole() { /* not ours to give */ }
 }
 
+/** How much faster the player's car slows off every pedal, m/s/s (Vehicle._liftOff). */
+const LIFT_DRAG = 2.5;
+
 class Game {
   constructor() {
     this.rng = makeRng(0xC0FFEE);
@@ -1281,9 +1284,19 @@ class Game {
     return p.speed < 0.6 && this.heat.value <= 0;
   }
 
+  /**
+   * Can you respray now? Only stopped in a garage's bay -- but at any stars: "I shouldn't be able to respray paint my car anywhere.
+   * It should be, I have to be in the garage, but I can be in any like stage of a pursuit." The looks stay anywhere (canRestyle).
+   */
+  get canRespray() {
+    const p = this.player;
+    if (!p || p.isPolice || p.isAircraft || this.daily || this.outcome || this.runner) return false;
+    return p.speed < 0.6 && !!(this.garage && this.garage.inBay(p));
+  }
+
   /** Respray your car: a new colour, and the police no longer know it (game/known.js). */
   respray(idx) {
-    if (!this.canRestyle) return;
+    if (!this.canRespray) return;
     if ((this.player.paint || 0) === idx) return;
     this._restyled(() => this.paintCar(this.player, idx), `RESPRAYED ${SPRAY_COLOURS[idx].name}`);
     if (this.audio && this.audio.spray) this.audio.spray();
@@ -1305,8 +1318,17 @@ class Game {
   _restyled(change, label) {
     const k = this.known, st = k.stop, before = k.file, was = colourOf(this.player);
     const watched = !!(st && st.unit && st.unit.vehicle && before && this.dispatcher._visibleTo(st.unit, this.player));
+    // In a chase, done in front of them (as a swap, game/steal.js): they know the new look, and you are not disguised.
+    const d = this.dispatcher, heli = this.helicopter;
+    const chaseWatched = this.heat.value > 0 && !!(d.knowledge.seen || d.lookBy || (heli && heli.canSee && heli.canSee(this.player)));
     change();
     if (colourOf(this.player) === was) { this.hud.toast(label); return; }
+    if (chaseWatched) {
+      k.resprayed();
+      k.seenAs();
+      this.hud.toast(`${label} · they watched you do it`, 'warn');
+      return;
+    }
     if (watched) {
       k.file = { kind: before.kind, colour: colourOf(this.player), tier: before.tier, reason: before.reason };
       this.hud.toast(`${label} · they watched you do it`, 'warn');
@@ -3252,7 +3274,7 @@ class Game {
     }
     if (i.tapped('KeyP')) this.paused = !this.paused;
     // E in the garage bay: the next colour (Garage.canSpray, Game.respray).
-    if (i.tapped('KeyE') && this.canRestyle) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
+    if (i.tapped('KeyE') && this.canRespray) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
     if (i.tapped('KeyH')) this.hud.toggleHelp();
     // In a replay, C goes round the replay's own views as well: see Replay.cycleView.
     if (i.tapped('KeyC')) {
@@ -4256,6 +4278,9 @@ class Game {
     }
 
     // ---- player input ----
+    // Coasting stops sooner in the car you drive, and only that one (Vehicle._liftOff).
+    if (this._liftCar !== player) { if (this._liftCar) this._liftCar.liftDrag = 0; this._liftCar = player; }
+    player.liftDrag = window.__liftDrag ?? LIFT_DRAG;
     // An aircraft takes a different set of controls and is stepped here
     // rather than by the physics world -- it has no collider and nothing to
     // solve against. See flyheli.js.
@@ -4434,7 +4459,8 @@ class Game {
       this.camera3.impulse(strength);
       if (this.audio && player.lastImpactAt !== this._lastAudioImpact) {
         this._lastAudioImpact = player.lastImpactAt;
-        this.audio.impact(strength);
+        if (player.hedgeThumpAt === player.lastImpactAt) { if (this.audio.rustle) this.audio.rustle(); }
+        else this.audio.impact(strength);
       }
     }
 
