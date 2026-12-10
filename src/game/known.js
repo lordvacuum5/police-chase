@@ -53,6 +53,13 @@ export const KNOWN_FROM = 2;
  * within line of sight of it because I was behind a hedge."
  */
 const STOP_SPOT = 40;
+/**
+ * Not wanted, seen by a patrol within STOP_SPOT: the chance it thinks you may be the car and comes to look. The car on file; the same
+ * kind in another colour or other parts (a respray), which then needs PARTIAL_LOOK times the look. Decided once a unit, for this long, s.
+ */
+const SPOT_FULL = 0.65;
+const SPOT_PARTIAL = 0.25;
+const SPOT_AGAIN = 60;
 /** The good look: within this gap, m, in sight (hedges count), for this long in all, s. */
 const LOOK_CLOSE = 10;
 const LOOK_TIME = 2.5;
@@ -250,14 +257,23 @@ export class KnownCar {
       return;
     }
     if (this.stop) { this._follow(dt); return; }
-    // Half known is not enough for a patrol to come and look; what gets you a chase is the driving (Game._checkWild).
-    if (partial) return;
-    // Not wanted: a patrol car that sees you comes for a look.
+    // Not wanted: a patrol car that sees you may think it is the car, and comes for a look -- sometimes. "Sometimes they recognise
+    // you, but sometimes they won't, because they obviously only recognise a bit of you ... they should say, oh, maybe that's the car,
+    // and then they'll have another closer look." It was every time for the car on file, and never for it resprayed (partial), which
+    // read as "I drove past one and they didn't care". Each unit decides once (SPOT_FULL, SPOT_PARTIAL), again after SPOT_AGAIN s.
     if (this.again > 0) return;
     const k = d.knowledge;
     const u = k.seen && k.spotter;
     if (!u || !u.vehicle || u.human || u.vehicle.disabled || !d.units.includes(u)) return;
     if (u.distanceTo(p.position) > STOP_SPOT || !d._visibleTo(u, p)) return;
+    const now = g.clock || 0, seen = this._spotted || (this._spotted = new WeakMap());
+    const was = seen.get(u);
+    if (was && now - was.at < SPOT_AGAIN && was.partial === partial) { if (!was.yes) return; }
+    else {
+      const yes = (window.__spotRoll ?? Math.random()) < (partial ? SPOT_PARTIAL : SPOT_FULL);
+      seen.set(u, { at: now, yes, partial });
+      if (!yes) return;
+    }
     this._start(u);
   }
 

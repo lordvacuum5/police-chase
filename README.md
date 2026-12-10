@@ -11953,3 +11953,18 @@ allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors. `tests/allmaps.j
 cosmetics wherever you are." LOOKS shows where RESPRAY does: stopped in a garage bay, at any stars (Game.canRestyle is now
 canRespray); the shop in the menu as before. Measured, city: at the start place, stopped, neither; in the bay at 2 stars, both.
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### Maybe that's the car: patrols sometimes come to look (2026-12-10)
+
+"I drove past one and they didn't care. Like, it should be that sometimes they recognise you, but sometimes they won't, because
+they obviously only recognise a bit of you ... they should say, oh, maybe that's the car, and then they'll have another closer
+look." And "I respray painted my car, but they still knew what my car looked like."
+
+Not wanted, a patrol that sees you within 40 m (STOP_SPOT) used to come for a look every time in the car on file, and never in the
+same kind resprayed or with other parts ("half known is not enough"). Now each unit decides once, for 60 s (SPOT_AGAIN): 65%
+(SPOT_FULL) in the car on file, 25% (SPOT_PARTIAL) in the same kind in another colour or parts, and then that look takes twice as
+long (PARTIAL_LOOK). Checked in the city with the roll forced, a unit 15 m behind: car on file, roll 0.1 → it comes to look, 0.9 →
+it does not; resprayed, 0.2 → it comes, 0.3 → it does not. (`window.__spotRoll` forces the roll.) After a respray the car icon by
+the stars stays red, as they still know the model; the brush goes off.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
