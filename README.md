@@ -11874,3 +11874,13 @@ sound much better, because like the sound at the moment when you hit something i
   0.15 peak 0.21, 111 ms; 0.5 peak 0.39, 405 ms; 1 peak 0.78, 1.1 s. `window.__oldCrash = true` still plays the first one.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### The hit sound is a recording (2026-12-10)
+
+"Can you change the hit sound? It's awful. It's even worse." Three synthesised crashes in a row were called terrible, so a hit now
+plays qubodup's "Crash Collision" (OpenGameArt, CC0, own recordings, made for racing games; 0.58 s), resources/sounds/
+opengameart-qubodup-crash.ogg. How hard sets the level, how much of it plays, how bright (a lowpass from 900 Hz up) and the pitch
+(a hard one a little slower, so heavier), with a low thump under the harder ones. Rendered offline: strength 0.1 peak 0.11, 160 ms;
+0.5 peak 0.58, 315 ms; 1 under 1.0, 398 ms. `window.__synthCrash = true` plays the synthesised one; `__oldCrash` the first.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

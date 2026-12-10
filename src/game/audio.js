@@ -362,6 +362,13 @@ const LOOP_FROM = 2.0, LOOP_TO = 15.0, LOOP_FADE = 0.2;
  * below that is pitched and quietened down from it.
  */
 const ROTOR_SAMPLE = 'resources/sounds/commons-helicopter-over-a-lake.ogg';
+
+/**
+ * A hit is a recording now: "Can you change the hit sound? It's awful. It's even worse." Every made-up crash so far was called
+ * terrible, so: qubodup's "Crash Collision" (OpenGameArt, CC0, own recordings, made for racing games). A soft knock plays it
+ * quiet, short and muffled; a hard one full, a little slower so it is heavier, with a low thump under it (Audio.impact).
+ */
+const CRASH_SAMPLE = 'resources/sounds/opengameart-qubodup-crash.ogg';
 const ROTOR_FROM = 11.75, ROTOR_TO = 13.75, ROTOR_FADE = 0.18;
 const ROTOR_AT = 1.0;
 /** How far the rotor note is allowed to be pitched by the rotor's own speed. */
@@ -727,6 +734,7 @@ export class GameAudio {
     this.ready = true;
     this._loadEngineSample();
     this._loadRotorSample();
+    this._loadCrashSample();
     for (const k of Object.keys(SIREN_SAMPLES)) this._loadSirenSample(k);
   }
 
@@ -757,6 +765,49 @@ export class GameAudio {
       if (!this.sirenVoices) this.sirenVoices = {};
       this.sirenVoices[key] = { src, gain, scale: SIREN_LEVEL / (Math.sqrt(sum / (d.length / 4)) || 1) };
     } catch (e) { /* the synthesised siren carries on for that kind of car */ }
+  }
+
+  /** The crash recording (CRASH_SAMPLE); with none, the synthesised one plays. */
+  async _loadCrashSample() {
+    try {
+      const res = await fetch(CRASH_SAMPLE);
+      if (!res.ok) throw new Error('http ' + res.status);
+      this.crashBuffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
+    } catch (e) {
+      this.crashBuffer = null;
+    }
+  }
+
+  /** One hit from the recording: level, length, brightness and pitch from how hard (0..1). */
+  _crashSample(ctx, out, buf, s, now) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = (1.08 - s * 0.2) * (0.95 + Math.random() * 0.1);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900 + s * s * 14000;
+    lp.Q.value = 0.5;
+    const g = ctx.createGain();
+    const lvl = 0.12 + s * 0.6;
+    const len = Math.min(buf.duration, 0.18 + s * buf.duration);
+    g.gain.setValueAtTime(lvl, now);
+    g.gain.setValueAtTime(lvl, now + len * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + len);
+    src.connect(lp); lp.connect(g); g.connect(out);
+    src.start(now);
+    src.stop(now + len + 0.05);
+    if (s > 0.3) {
+      const th = ctx.createOscillator();
+      th.type = 'sine';
+      th.frequency.setValueAtTime(70, now);
+      th.frequency.exponentialRampToValueAtTime(35, now + 0.15);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, now);
+      tg.gain.exponentialRampToValueAtTime(0.05 + s * 0.15, now + 0.006);
+      tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      th.connect(tg); tg.connect(out);
+      th.start(now); th.stop(now + 0.3);
+    }
   }
 
   async _loadRotorSample() {
@@ -1550,6 +1601,7 @@ export class GameAudio {
   impact(strength) {
     if (!this.ready || this.muted || this.ctx.state !== 'running') return;
     if (window.__oldCrash) { this._impactOld(strength); return; }
+    if (this.crashBuffer && !window.__synthCrash) { this._crashSample(this.ctx, this.master, this.crashBuffer, clamp01(strength), this.ctx.currentTime); return; }
     this._crash(this.ctx, this.master, this.noiseBuffer, clamp01(strength), this.ctx.currentTime);
   }
 
