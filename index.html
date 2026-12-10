@@ -751,8 +751,21 @@
      out of the way; pressed, it opens the colours beside it. "It needs to be almost a little button at the
      side, not in anyone's way, that you then press, and then it expands." ---- */
   #spray { position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
-    display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
   #spray[hidden] { display: none; }
+  #spray .sgrp { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
+  #spray .sgrp[hidden] { display: none; }
+  /* ---- looks: what you own, one tap to fit or take off (Game.restyle). As small as the respray. ---- */
+  #looksbtn { pointer-events: auto; cursor: pointer; padding: 8px 10px; border-radius: 8px;
+    background: rgba(14,20,28,.82); border: 1px solid var(--edge); color: #fff;
+    font: 600 11px ui-monospace, Consolas, monospace; letter-spacing: 2px; }
+  #looksrow { display: grid; grid-template-columns: repeat(2, auto); gap: 5px; padding: 8px; max-height: 46vh; overflow-y: auto;
+    background: rgba(14,20,28,.82); border: 1px solid var(--edge); border-radius: 8px; pointer-events: auto; }
+  #looksrow[hidden] { display: none; }
+  #looksrow button { pointer-events: auto; cursor: pointer; padding: 6px 8px; border-radius: 6px; text-align: left;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); color: var(--dim);
+    font: 600 10px ui-monospace, Consolas, monospace; letter-spacing: 1px; white-space: nowrap; }
+  #looksrow button.on { color: #fff; border-color: #fff; background: rgba(255,255,255,.16); }
   #spraybtn { pointer-events: auto; cursor: pointer; padding: 8px 10px; border-radius: 8px;
     background: rgba(14,20,28,.82); border: 1px solid var(--edge); color: #fff;
     font: 600 11px ui-monospace, Consolas, monospace; letter-spacing: 2px; display: flex; align-items: center; gap: 7px; }
@@ -1103,7 +1116,10 @@ body.lockdown::after {
     <div id="repairhead"><span id="repairlabel">REPAIRING</span><span id="repairvalue">0%</span></div>
     <div id="repairtrack"><div id="repairfill"></div></div>
   </div>
-  <div id="spray" hidden><button id="spraybtn" title="Respray (E for the next colour)"><i></i>RESPRAY <small>E</small></button><div id="sprayrow" hidden></div></div>
+  <div id="spray" hidden>
+    <div class="sgrp"><button id="spraybtn" title="Respray (E for the next colour)"><i></i>RESPRAY <small>E</small></button><div id="sprayrow" hidden></div></div>
+    <div class="sgrp" id="looksgrp" hidden><button id="looksbtn" title="Change what is fitted">LOOKS</button><div id="looksrow" hidden></div></div>
+  </div>
   <div id="bust">
     <div id="bustlabel">BUSTED</div>
     <div id="busttrack"><div id="bustfill"></div></div>

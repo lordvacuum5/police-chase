@@ -71,7 +71,7 @@ import { Steal } from './game/steal.js';
 import { Lockdown } from './game/lockdown.js';
 import { Jobs } from './game/jobs.js';
 import { addCoins, escapeCoins, inApp } from './game/coins.js';
-import { dressCar, looksVersion, looksMask } from './game/cosmetics.js';
+import { dressCar, looksVersion, looksMask, canDress, ITEMS, fitted, fit as fitLooks } from './game/cosmetics.js';
 import { IdleCam } from './game/idlecam.js';
 import { addParkedCars } from './game/parked.js';
 import { addVerges } from './game/verges.js';
@@ -1270,25 +1270,50 @@ class Game {
     });
   }
 
-  /** Respray your car at the garage: a new colour, and the police no longer know it (game/known.js). */
+  /**
+   * Can you respray or change your looks now? Anywhere, stopped, with nobody after you: "you should be able to respray paint and also
+   * use the cosmetics at any time ... Make it nice and small, not too intrusive, just like the respray paint thing." Not in a chase
+   * (five stars no easier), the daily (its car is the day's), a police car or the helicopter. It was only in the garage bay.
+   */
+  get canRestyle() {
+    const p = this.player;
+    if (!p || p.isPolice || p.isAircraft || this.daily || this.outcome || this.runner) return false;
+    return p.speed < 0.6 && this.heat.value <= 0;
+  }
+
+  /** Respray your car: a new colour, and the police no longer know it (game/known.js). */
   respray(idx) {
-    if (!this.garage || !this.garage.canSpray) return;
+    if (!this.canRestyle) return;
     if ((this.player.paint || 0) === idx) return;
-    // In front of the car come to look at you, it is no disguise: "you can drive into the garage and respray right in front of it,
-    // and it instantly forgets you. Make a respray it watches not count?" -- yes. The new colour goes on file beside the old, at
-    // its level, and the look goes on.
-    const k = this.known, st = k.stop, before = k.file;
+    this._restyled(() => this.paintCar(this.player, idx), `RESPRAYED ${SPRAY_COLOURS[idx].name}`);
+    if (this.audio && this.audio.spray) this.audio.spray();
+  }
+
+  /** Fit `id` in `slot`, or take it off (null): one you own, on your own car. Underglow they would not notice (cosmetics.js visibleKey). */
+  restyle(slot, id) {
+    if (!this.canRestyle || !canDress(this.player)) return;
+    const item = id ? ITEMS.find((t) => t.id === id) : ITEMS.find((t) => t.id === fitted(slot));
+    this._restyled(() => { fitLooks(slot, id); dressCar(this.player); this._dressedV = looksVersion(); },
+      `${id ? 'FITTED' : 'TOOK OFF'} ${item ? item.name : ''}`.trim());
+  }
+
+  /**
+   * A change to how your car looks: if what the police would see is different, they no longer know it -- unless the car come to look
+   * at you watched: "you can drive into the garage and respray right in front of it, and it instantly forgets you. Make a respray it
+   * watches not count?" -- yes. Then the new look goes on file beside the old, at its level, and the look goes on.
+   */
+  _restyled(change, label) {
+    const k = this.known, st = k.stop, before = k.file, was = colourOf(this.player);
     const watched = !!(st && st.unit && st.unit.vehicle && before && this.dispatcher._visibleTo(st.unit, this.player));
-    this.paintCar(this.player, idx);
+    change();
+    if (colourOf(this.player) === was) { this.hud.toast(label); return; }
     if (watched) {
       k.file = { kind: before.kind, colour: colourOf(this.player), tier: before.tier, reason: before.reason };
-      this.hud.toast(`RESPRAYED ${SPRAY_COLOURS[idx].name} · they watched you do it`, 'warn');
-      if (this.audio && this.audio.spray) this.audio.spray();
+      this.hud.toast(`${label} · they watched you do it`, 'warn');
       return;
     }
-    this.known.resprayed();
-    this.hud.toast(`RESPRAYED ${SPRAY_COLOURS[idx].name}`);
-    if (this.audio && this.audio.spray) this.audio.spray();
+    k.resprayed();
+    this.hud.toast(label);
   }
 
   removeVehicle(v) {
@@ -3227,7 +3252,7 @@ class Game {
     }
     if (i.tapped('KeyP')) this.paused = !this.paused;
     // E in the garage bay: the next colour (Garage.canSpray, Game.respray).
-    if (i.tapped('KeyE') && this.garage && this.garage.canSpray) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
+    if (i.tapped('KeyE') && this.canRestyle) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
     if (i.tapped('KeyH')) this.hud.toggleHelp();
     // In a replay, C goes round the replay's own views as well: see Replay.cycleView.
     if (i.tapped('KeyC')) {

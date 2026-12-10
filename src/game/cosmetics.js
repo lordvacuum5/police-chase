@@ -278,6 +278,22 @@ function part(id, s) {
 }
 
 /** What is fitted, as one number: a bit for each ITEMS entry. What goes over the network (net/session.js packCar). */
+/**
+ * What the police would notice of what is fitted: everything but the underglow. "If you change to a different cosmetic ... then they
+ * won't know what your car looks like either ... underglow shouldn't count because the police wouldn't notice underglow ... But
+ * like roof lights, most stuff counts." Part of the car's colour to them (known.js colourOf, via Vehicle.looksKey).
+ */
+export function visibleKey() {
+  const s = load();
+  return SLOTS.filter((sl) => sl.id !== 'glow').map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id)).sort().join(',');
+}
+
+/** What you own, in shop order. */
+export function ownedItems() { const s = load(); return ITEMS.filter((t) => s.owned.includes(t.id)); }
+
+/** A car that takes your looks: one of your own, not a police car or one you took. */
+export function canDress(v) { return !!(v && OWN_CARS.has(v.specKey) && !v.isPolice && !(v.spec && v.spec.stolen) && !v.remote); }
+
 export function looksMask() {
   const s = load();
   let m = 0;
@@ -296,6 +312,7 @@ export function dressCar(v, mask = null) {
   if (!v || !v.view) return;
   const old = v.view.userData.looks;
   if (old) { v.view.remove(old); old.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); v.view.userData.looks = null; }
+  if (mask === null) v.looksKey = canDress(v) ? visibleKey() : '';
   if (!OWN_CARS.has(v.specKey) || v.isPolice || (v.spec && v.spec.stolen)) return;
   let on;
   if (mask !== null) {

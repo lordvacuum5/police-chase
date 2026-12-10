@@ -11904,3 +11904,20 @@ allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
   into it the whole time after: the next crash at 10.0 s.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### Respray and change your looks anywhere; the looks count (2026-12-10)
+
+"How is it even possible to lose that car symbol? ... you should be able to respray paint and also use the cosmetics at any time.
+Basically, if you change to a different cosmetic ... then they won't know what your car looks like either ... Make it nice and
+small, not too intrusive, just like the respray paint thing ... Only of the cosmetics you own though ... underglow shouldn't count
+because the police wouldn't notice underglow ... But like roof lights, most stuff counts."
+
+- **Anywhere.** The respray and a new LOOKS button under it show whenever you are stopped with no stars, in your own car
+  (Game.canRestyle); it was the garage bay only. Not in a chase (five stars no easier), the daily, a police car or the helicopter.
+- **LOOKS.** Tapped, it opens what you own; tap one to fit it, a fitted one to take it off (Game.restyle). Your own cars only.
+- **They count.** What is fitted, underglow left out, is part of your car's colour to the police (cosmetics visibleKey,
+  Vehicle.looksKey, known.js colourOf). Measured, own car on file: blue underglow on, still known; light pod on, not known; off
+  again, known (it is the car on file). Changed while the car come to look at you can see you: the new look goes on file
+  beside the old and the look goes on, as with a respray.
+
+allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.

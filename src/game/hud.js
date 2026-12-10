@@ -12,6 +12,7 @@ import { TRACK_SECONDS } from '../ai/dispatcher.js';
 import { ENDURANCE as AIR_TANK } from './flyheli.js';
 import { AI_ID, session } from '../net/session.js';
 import { SPRAY_COLOURS } from './garage.js';
+import { canDress, ownedItems, fitted, looksVersion } from './cosmetics.js';
 
 const MAP_PX = 1200;          // offscreen map resolution
 const MAP_SPAN = 470;
@@ -430,9 +431,33 @@ export class Hud {
    * The respray colours while you can use them (Garage.canSpray), and the car icon by the stars while the
    * police know the car you are in (game/known.js): in its colour, or white in its own.
    */
+  /** The looks you own, beside the respray: tap one to fit it, tap a fitted one to take it off (Game.restyle). */
+  _paintLooks(player, can) {
+    const grp = this.looksGrp || (this.looksGrp = document.getElementById('looksgrp'));
+    if (!grp) return;
+    const items = can && canDress(player) ? ownedItems() : [];
+    const show = items.length > 0;
+    if (grp.hidden === show) grp.hidden = !show;
+    const row = grp.querySelector('#looksrow'), btn = grp.querySelector('#looksbtn');
+    if (!show) { if (!row.hidden) row.hidden = true; return; }
+    if (!btn._wired) { btn._wired = true; btn.addEventListener('click', (e) => { e.stopPropagation(); row.hidden = !row.hidden; }); }
+    const ver = looksVersion();
+    if (row._ver === ver && row.children.length === items.length) return;
+    row._ver = ver;
+    row.textContent = '';
+    for (const t of items) {
+      const b = document.createElement('button');
+      const on = fitted(t.slot) === t.id;
+      b.textContent = t.name;
+      if (on) b.className = 'on';
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.game.restyle(t.slot, on ? null : t.id); });
+      row.appendChild(b);
+    }
+  }
+
   _paintSpray(player) {
     const g = this.game;
-    const can = !!(g.garage && g.garage.canSpray);
+    const can = !!g.canRestyle;
     if (this.sprayEl && this.sprayEl.hidden === can) this.sprayEl.hidden = !can;
     const row = this.sprayEl && this.sprayEl.querySelector('#sprayrow');
     // Shut again each time you leave the bay, so it is the small button next time.
@@ -460,6 +485,7 @@ export class Hud {
       const on = player.paint || 0;
       for (let i = 0; i < row.children.length; i++) row.children[i].classList.toggle('on', i === on);
     }
+    this._paintLooks(player, can);
     // The car and the brush: shown while you are wanted or have a car on file, each ringed red while the police know it.
     const k = g.known, me = g.player;
     const show = !!(k && me && !me.isPolice && !me.isAircraft && !g.daily && ((g.heat && g.heat.value > 0) || k.file));

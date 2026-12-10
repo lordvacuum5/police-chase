@@ -28,7 +28,8 @@ import { dist2 } from '../util/math.js';
  */
 export function colourOf(v) {
   if (!v) return null;
-  return v.paint ? `s${v.paint}` : `o${v.ownColour ?? v.specKey}`;
+  // With what is fitted that they would see (cosmetics.js visibleKey): different parts, a different car to them, as a respray.
+  return (v.paint ? `s${v.paint}` : `o${v.ownColour ?? v.specKey}`) + (v.looksKey ? `+${v.looksKey}` : '');
 }
 
 /** What a car looks like to the police: its kind and its colour. */
