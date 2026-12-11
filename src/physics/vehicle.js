@@ -26,6 +26,16 @@ const SPLUTTER_RATE = 0.25;
 const SPLUTTER_FOR = [0.25, 0.6];
 const SIDE_PULL = 0.012;
 const SIDE_WOBBLE = 0.02;
+/**
+ * Badly hurt all over, the car you drive: from WRECK_FROM of its damage (the red on the bar) to all of it, the top speed comes down to
+ * WRECK_TOP of top gear's, the engine cuts out up to WRECK_SPLUTTER times a second, and the steering wanders WRECK_WOBBLE rad. "When
+ * you're 100% damage, or when you start getting into the red zone ... it needs to be a bit harder to drive, because my dad, and he's
+ * really bad at driving, got to level 6 ... he just kept going, even over spike strips."
+ */
+const WRECK_FROM = 0.7;
+const WRECK_TOP = 0.5;
+const WRECK_SPLUTTER = 0.7;
+const WRECK_WOBBLE = 0.05;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
 const LIFT_FREE_GRADE = 0.06;
 const HEDGE_DRAG = 0.8;
@@ -1132,9 +1142,9 @@ export class Vehicle {
   _splutter(dt) {
     if (this._splutterFor > 0) { this._splutterFor -= dt; return; }
     if (!this.zoned || window.__oldDamage) return;
-    const front = this.zoneDamage('front');
-    if (front < 0.08 || this.controls.throttle < 0.3) return;
-    if (Math.random() < dt * SPLUTTER_RATE * smoothstep(0.08, 0.6, front)) {
+    const front = this.zoneDamage('front'), wreck = this.wreckage;
+    if ((front < 0.08 && wreck <= 0) || this.controls.throttle < 0.3) return;
+    if (Math.random() < dt * Math.max(SPLUTTER_RATE * smoothstep(0.08, 0.6, front), WRECK_SPLUTTER * wreck)) {
       this._splutterFor = SPLUTTER_FOR[0] + Math.random() * (SPLUTTER_FOR[1] - SPLUTTER_FOR[0]);
       this.splutterAt = performance.now();
     }
@@ -1223,6 +1233,11 @@ export class Vehicle {
     if (!z || !(this.damage > 0)) return 0;
     const sum = z.front + z.rear + z.left + z.right;
     return sum > 0 ? this.damage * (z[name] || 0) / sum : 0;
+  }
+
+  /** How far into the red the car you drive is, 0 to 1 (WRECK_FROM to all of it). `window.__noWreck` turns it off. */
+  get wreckage() {
+    return this.zoned && !window.__noWreck ? smoothstep(WRECK_FROM, 1, this.damage) : 0;
   }
 
   /** The damaged sides, signed: + the left is worse, - the right. For the pull (steering). */
@@ -1338,11 +1353,11 @@ export class Vehicle {
     let target = this.controls.steer * limit;
     // A damaged side: pulls that way and wobbles at speed (zoneDamage). The car you drive only.
     if (this.zoned && !window.__oldDamage && this.zones) {
-      const side = this.sideDamage, both = this.zoneDamage('left') + this.zoneDamage('right');
-      if (both > 0.01) {
+      const side = this.sideDamage, both = this.zoneDamage('left') + this.zoneDamage('right'), wreck = this.wreckage;
+      if (both > 0.01 || wreck > 0) {
         const t = this._wobbleT = (this._wobbleT || 0) + dt;
         const at = smoothstep(4, 20, this.speed);
-        target += at * (side * SIDE_PULL + both * SIDE_WOBBLE * Math.sin(t * 5.3 + 1.7 * Math.sin(t * 1.9)));
+        target += at * (side * SIDE_PULL + (both * SIDE_WOBBLE + wreck * WRECK_WOBBLE) * Math.sin(t * 5.3 + 1.7 * Math.sin(t * 1.9)));
       }
     }
     // A computer's command steps: half of lock or more in one frame, where hands would take
@@ -1514,11 +1529,12 @@ export class Vehicle {
       // The top speed: a share of what top gear makes at the redline, FRONT_TOP[0] of it barely crushed to FRONT_TOP[1] at
       // worst. Not a lowered limiter: the gearbox never reached it to change up, and the car stayed in a low gear. Not more
       // drag: doubled, it took 2 km/h off; the cars here never reach the top that drag sets.
-      const front = this.zoneDamage('front');
-      if (front > 0.03) {
+      const front = this.zoneDamage('front'), wreck = this.wreckage;
+      if (front > 0.03 || wreck > 0) {
         const sp = this.spec, vTop = eng.redline * TAU / 60 / (sp.gears[sp.gears.length - 1] * sp.finalDrive) * sp.wheelRadius;
         const ft = window.__frontTop || FRONT_TOP;
-        if (this.speed > vTop * lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front))) engineTorque = Math.min(engineTorque, 0);
+        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, WRECK_TOP, wreck));
+        if (this.speed > vTop * share) engineTorque = Math.min(engineTorque, 0);
       }
       if (this._splutterFor > 0 && engineTorque > 0) engineTorque = 0;
     } else engineTorque *= lerp(1, this.spec.wreckPower ?? 0.10, smoothstep(0.28, 1.0, this.damage));

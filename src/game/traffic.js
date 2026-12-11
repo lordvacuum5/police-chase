@@ -695,6 +695,11 @@ export class Traffic {
         if (u.vehicle && !u.vehicle.disabled && coming(u.vehicle)) return true;
       }
     }
+    // The ambulance and the fire engines on a call (game/emergency.js): "none of the traffic seem to care that they have flashing
+    // lights."
+    if (g.emergency) {
+      for (const o of g.emergency.sounding()) if (o !== v && coming(o)) return true;
+    }
     // A police player's car, when its siren is on (Q / SIRENS) -- whatever
     // anybody's wanted level, so the open world's traffic gets out of the way
     // of a car on a call too.

@@ -463,6 +463,19 @@ export class Commentary {
     }
   }
 
+  /**
+   * True when the police car `o` was the one driving into you. The velocities are a frame after the hit, so the ones from before it
+   * are used (Vehicle.hitBefore, kept by takeImpact).
+   */
+  _theyRammed(p, o) {
+    const dx = o.position.x - p.position.x, dz = o.position.z - p.position.z, l = Math.hypot(dx, dz) || 1;
+    const now = performance.now(), before = (v) => (v.hitBefore && now - v.hitBeforeAt < 300 ? v.hitBefore : v._prevVel || v.linvel);
+    const pv = before(p), ov = before(o);
+    const mine = (pv.x * dx + pv.z * dz) / l;
+    const theirs = -(ov.x * dx + ov.z * dz) / l;
+    return theirs > mine + 1;
+  }
+
   /** The suspect hitting things -- scenery, or the police. */
   _crashes(p) {
     // Only the suspect's hits are the suspect's doing. "If I ram a police car
@@ -477,8 +490,12 @@ export class Commentary {
     if (p.lastImpact < 5.5) return;
 
     const d = this.game.dispatcher;
-    const rammed = d.units.find((u) => u.distanceTo(p.position) < 6.5);
+    let rammed = null, rd = 6.5;
+    for (const u of d.units) { const k = u.distanceTo(p.position); if (k < rd) { rd = k; rammed = u; } }
     if (rammed) {
+      // Who went into whom: each car's speed towards the other just before. Theirs the greater, it was them ramming you, and they do
+      // not call it in as you ramming them: "it kept on saying subject just rammed us ... and it was actually them ramming us".
+      if (this._theyRammed(p, rammed.vehicle)) return;
       let said;
       if (rammed.vehicle.damage > 0.5) {
         said = this._say('rammed-bad', [

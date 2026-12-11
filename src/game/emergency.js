@@ -20,19 +20,33 @@
 // Cheap on purpose: two to four vehicles, one fire at a time drawn with one instanced mesh of flames, one of scorched ground,
 // and two point clouds (smoke, water), whose buffers are made once.
 import * as THREE from 'three';
-import { Driver } from '../ai/driver.js';
+import { Driver, SKILL } from '../ai/driver.js';
 import { dist2 } from '../util/math.js';
+import { addCone } from '../physics/world.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
 export const EMS_HIT = 15;
 /** You knocking the ambulance or a fire engine this hard, m/s: reported (Crashes.serviceHit). As a crash with a traffic car. */
 const SERVICE_HIT = 2.5;
+/** A member of the public hurt is called in this long after, s; by a unit only if one is this near with a clear line, m. */
+const EMS_DELAY = [6, 15];
+const EMS_SEEN = 100;
 /** The ambulance: stops this far short, m; waits there, s; drives at most this fast, m/s. */
 const ARRIVE = 9;
 const EMS_WAIT = 12;
 const PACE = 24;
 /** How often it looks for a new way there, s. */
 const REPATH = 10;
+/** On a call, the corner taken as a police car in a hurry takes it (Officer CUT_CORNER), m. */
+const CALL_CORNER = 30;
+/** After coming off its route, this long at a crawl, s. */
+const LOST_CRAWL = 2.5;
+/** A fire this near a road has it closed: a police car and cones CORDON_OUT m either side, put down out of sight. */
+const CORDON_NEAR = 26, CORDON_OUT = 55;
+/** A cordon's car pulls aside for a responder coming through within this, m. */
+const CORDON_MAKE_WAY = 70;
+/** The most each goes on a call, m/s (PACE was for both: 86 km/h in a fire engine). */
+const TOP = { ambulance: 21, fireengine: 16 };
 /** Hardly moving this long, s, out of sight (STUCK_SEEN in sight): put back on its way (Responder._unstick). */
 const STUCK_FOR = 6;
 const STUCK_SEEN = 25;
@@ -87,6 +101,10 @@ export class Emergency {
     this.nextAmbient = 60 + Math.random() * 90;
     this.ambient = null;
     this.calls = 0;
+    this.pending = [];
+    /** Police closing the road at a fire: { edge, along, sgn } waiting for a moment nobody is looking; then the cordons themselves. */
+    this.cordonPlan = [];
+    this.cordons = [];
     const lm = game.landmarks;
     if (!lm || window.__noEmergency) return;
     if (lm.hospital && lm.hospital.site) {
@@ -167,22 +185,158 @@ export class Emergency {
       if (!(h.dv > (window.__emsHit || EMS_HIT))) continue;
       const unit = v.isPolice ? g.dispatcher.units.find((u) => u.vehicle === v)
         || (g.sideUnits ? g.sideUnits().find((u) => u.vehicle === v) : null) : null;
+      // Called in a little later, not the moment it happens: "the police were searching for me ... and they weren't even near the
+      // civilian car, and they instantly said, a civilian has been injured". EMS_DELAY s on (the injured officer's own call sooner),
+      // by a unit that is there and can see it, or else Control has it from the public.
+      const at = { x: v.position.x, y: v.position.y, z: v.position.z };
       if (v.isPolice) {
         // Put out of it by a big smash: one that was all but wrecked already and only knocked is left where it is.
-        if (v.disabled) this.callEMS(v.position, 'officer', unit);
-      } else if (near) {
-        this.callEMS(v.position, 'public', this._nearestUnit(v.position));
+        if (v.disabled && !this.pending.some((c) => c.v === v)) this.pending.push({ at, v, who: 'officer', unit, t: 2 + Math.random() * 3 });
+      } else if (near && !this.pending.length) {
+        this.pending.push({ at, v, who: 'public', t: EMS_DELAY[0] + Math.random() * (EMS_DELAY[1] - EMS_DELAY[0]) });
       }
     }
   }
 
-  /** The nearest police car able to see it, within 120 m, to say so; or nobody (Control says it). */
+  // ------------------------------------------------------------------ the road closed at a fire
+
+  /**
+   * "With a forest fire, I think police units should rush there before the fire engines get there, and kind of almost section that bit
+   * off with cones ... if the fire is on a road or very near a road, then just spawn 2 police roadblocks. As long as the player can't
+   * see them being spawned." A police car across the middle of the road and a line of cones either side of it, CORDON_OUT m each way
+   * along the road from the fire, facing out. "And make sure the police move out the way for the fire engines": the car pulls in to
+   * the kerb on the fire side while one comes through (_cordonUpdate), and back.
+   */
+  _planCordon(f) {
+    const s = this._sprayRoad(f.x, f.z);
+    if (!s || s.dist > CORDON_NEAR) return;
+    const e = s.edge;
+    for (const sgn of [-1, 1]) {
+      const along = Math.max(8, Math.min(e.length - 8, s.along + sgn * CORDON_OUT));
+      if (Math.abs(along - s.along) < 22) continue;
+      this.cordonPlan.push({ edge: e, along, sgn, wait: 90 });
+    }
+  }
+
+  _cordonUpdate(dt) {
+    const g = this.game;
+    this._cordonCheck = (this._cordonCheck || 0) - dt;
+    if (this._cordonCheck <= 0) {
+      this._cordonCheck = 0.5;
+      for (const c of this.cordonPlan.slice()) {
+        c.wait -= 0.5;
+        const p = g.graph.pointAt(c.edge, c.along);
+        if (c.wait <= 0 || !this.fire) { this.cordonPlan.splice(this.cordonPlan.indexOf(c), 1); continue; }
+        if (g.seenByAnyone({ x: p.x, y: 0, z: p.z })) continue;
+        this.cordonPlan.splice(this.cordonPlan.indexOf(c), 1);
+        const k = this._buildCordon(c, p);
+        if (k) this.cordons.push(k);
+      }
+      // Taken away once the fire is out and nobody is looking.
+      for (const k of this.cordons.slice()) {
+        if (this.fire || g.seenByAnyone({ x: k.x, y: 0, z: k.z })) continue;
+        this._removeCordon(k);
+      }
+    }
+    for (const k of this.cordons) this._cordonCar(k, dt);
+    for (const k of this.cordons) {
+      for (const c of k.cones) {
+        const t = c.body.translation(), r = c.body.rotation();
+        c.mesh.position.set(t.x, t.y, t.z);
+        c.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      }
+    }
+  }
+
+  /** The car and the cones, at `p` on the road (`c.sgn`: which way from the fire it lies). */
+  _buildCordon(c, p) {
+    const g = this.game, e = c.edge, w = e.width;
+    // Out: away from the fire along the road. Across: the road's left, looking out.
+    const ox = p.tx * c.sgn, oz = p.tz * c.sgn, nx = -oz, nz = ox;
+    const gy = (x, z) => (g.roadY ? g.roadY(x, z, e) : g.groundAt(x, z));
+    const heading = Math.atan2(ox, oz) + Math.PI * 0.4;
+    const v = g.createVehicle('patrol', 'patrol', { x: p.x, y: gy(p.x, p.z) + 0.95, z: p.z }, heading, { police: true, spawn: true });
+    if (!v) return null;
+    v.lampPhase = Math.random();
+    v.onCall = true;
+    v.setVelocity({ x: 0, y: 0, z: 0 });
+    v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+    const k = {
+      x: p.x, z: p.z, v, cones: [], state: 'block', driver: new Driver(v, SKILL.regular),
+      block: { x: p.x, z: p.z, heading },
+      // Aside: in to the kerb on the fire's side of the cones, along the road.
+      aside: { x: p.x - ox * 9 + nx * (w * 0.5 - 1.7), z: p.z - oz * 9 + nz * (w * 0.5 - 1.7) },
+      clearFor: 0,
+    };
+    // Cones a few metres out, kerb to kerb but for the middle the car covers.
+    if (!this._coneGeo) this._coneGeo = new THREE.ConeGeometry(0.3, 0.75, 7);
+    const mat = g.coneMaterial();
+    const half = w * 0.5 - 0.5;
+    const cone = (out, u) => {
+      const cx = p.x + ox * out + nx * u, cz = p.z + oz * out + nz * u;
+      const mesh = new THREE.Mesh(this._coneGeo, mat);
+      mesh.castShadow = true;
+      g.scene.add(mesh);
+      k.cones.push({ mesh, body: addCone(g.world, cx, gy(cx, cz) + 0.02, cz, 0.3, 0.75) });
+    };
+    // A line across a metre apart, the car's width left open; and from each kerb a taper in towards it, so it reads from a way off.
+    const n = Math.max(1, Math.round(half * 2));
+    for (let i = 0; i <= n; i++) { const u = -half + (2 * half * i) / n; if (Math.abs(u) > 2.2) cone(5, u); }
+    for (const side of [-1, 1]) for (let i = 1; i <= 4; i++) cone(5 + i * 4, side * (half - ((5 - i) / 5) * Math.max(0, half - 2.6)));
+    return k;
+  }
+
+  /** Out of the way while a responder comes through; back across the road once it has. */
+  _cordonCar(k, dt) {
+    const v = k.v;
+    if (!v || v.removed || v.disabled) return;
+    const coming = [this.ambulance, ...this.engines].some((r) => {
+      if (!r || !r.v || r.v.removed || (r.state !== 'going' && r.state !== 'back')) return false;
+      if (dist2(r.v.position.x, r.v.position.z, k.x, k.z) > CORDON_MAKE_WAY) return false;
+      const d = r.driver, pts = d.path || [];
+      for (let i = d.pathIndex; i < Math.min(pts.length, d.pathIndex + 40); i++) if (dist2(pts[i].x, pts[i].z, k.x, k.z) < 8) return true;
+      return false;
+    });
+    k.clearFor = coming ? 0 : k.clearFor + dt;
+    if (coming) k.state = 'aside';
+    else if (k.state === 'aside' && k.clearFor > 4) k.state = 'back';
+    const to = k.state === 'aside' ? k.aside : k.state === 'back' ? k.block : null;
+    if (!to) return;
+    const gap = dist2(v.position.x, v.position.z, to.x, to.z);
+    if (gap < 1.5) {
+      v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+      if (k.state === 'back') k.state = 'block';
+      return;
+    }
+    v.setControls(k.driver.driveTo({ x: to.x, z: to.z }, Math.min(4, 1 + gap * 0.4), dt));
+  }
+
+  _removeCordon(k) {
+    const g = this.game;
+    if (k.v && !k.v.removed) { k.v.removed = true; g.removeVehicle(k.v); }
+    for (const c of k.cones) { g.scene.remove(c.mesh); g.world.removeRigidBody(c.body); }
+    this.cordons.splice(this.cordons.indexOf(k), 1);
+  }
+
+  /** The calls waiting to come in. */
+  _calls(dt) {
+    for (const c of this.pending.slice()) {
+      c.t -= dt;
+      if (c.t > 0) continue;
+      this.pending.splice(this.pending.indexOf(c), 1);
+      if (c.who === 'officer') this.callEMS(c.at, 'officer', c.unit && c.unit.vehicle && !c.unit.vehicle.removed ? c.unit : null);
+      else this.callEMS(c.at, 'public', this._nearestUnit(c.at));
+    }
+  }
+
+  /** The nearest police car there, within EMS_SEEN m with a clear line to it, to say so; or nobody (Control says it). */
   _nearestUnit(at) {
-    let best = null, bd = 120;
-    for (const u of this.game.dispatcher.units) {
-      if (!u.vehicle || u.vehicle.disabled || u.vehicle.removed) continue;
+    const g = this.game;
+    let best = null, bd = EMS_SEEN;
+    for (const u of [...g.dispatcher.units, ...(g.sideUnits ? g.sideUnits() : [])]) {
+      if (!u.vehicle || u.vehicle.disabled || u.vehicle.removed || u.human) continue;
       const d = dist2(u.vehicle.position.x, u.vehicle.position.z, at.x, at.z);
-      if (d < bd) { bd = d; best = u; }
+      if (d < bd && (!g._sees || g._sees(u.vehicle.position, at))) { bd = d; best = u; }
     }
     return best;
   }
@@ -299,6 +453,7 @@ export class Emergency {
       ], { road }, true, { every: 30, final: true });
       const n = f.big || dist2(f.x, f.z, this.station.site.cx, this.station.site.cz) > FAR_FIRE ? 3 : 1;
       this._sendEngines(n);
+      if (!window.__noCordon) this._planCordon(f);
     }
     if (!burning) {
       if (f.called) {
@@ -425,12 +580,22 @@ export class Emergency {
   update(dt) {
     if (!this.game.player) return;
     this._watchHits();
+    this._calls(dt);
+    this._cordonUpdate(dt);
     if (this.ambulance) this.ambulance.update(dt, this);
     for (const e of this.engines) e.update(dt, this);
     // Extra engines gone home are put away.
     this._fireUpdate(dt);
     this._ambientUpdate(dt);
     this._drawFx(dt);
+  }
+
+  /** How many of the game's vehicles are these (not counted against the police's limit: Game.carCount). */
+  count() {
+    let n = 0;
+    for (const r of [this.ambulance, ...this.engines]) if (r && r.v && !r.v.removed) n++;
+    for (const k of this.cordons) if (k.v && !k.v.removed) n++;
+    return n;
   }
 
   /** Cars with their sirens going, for the sound (GameAudio.update). */
@@ -499,6 +664,30 @@ export class Emergency {
       for (const o of [this.flames, this.scorch, this.glow]) o.count = 0;
     } catch (err) { /* compiled when first drawn, as before */ }
     this._waterP = Array.from({ length: 360 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+  }
+
+  /** Each engine's roof cannon turned to the square it is spraying, and home to the front when not. */
+  _aimCannons(dt) {
+    const k = Math.min(1, dt * 3);
+    for (const e of this.engines) {
+      const c = e.cannon;
+      if (!c || !e.v || e.v.removed) continue;
+      let yaw = 0, pitch = -0.12;
+      if (e.spraying && e.target) {
+        c.yaw.getWorldPosition(_tip);
+        _d.set(e.target.x - _tip.x, 0, e.target.z - _tip.z);
+        const h = _d.length();
+        c.root.getWorldQuaternion(_q).invert();
+        _d.applyQuaternion(_q);
+        yaw = Math.atan2(_d.x, _d.z);
+        // Up the more the further: the water's arc (_drawFx) peaks well above the barrel.
+        pitch = -Math.min(0.75, 0.25 + h / 90);
+      }
+      let dy = yaw - c.yaw.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      c.yaw.rotation.y += dy * k;
+      c.pitch.rotation.x += (pitch - c.pitch.rotation.x) * k;
+    }
   }
 
   _drawFx(dt) {
@@ -584,6 +773,7 @@ export class Emergency {
     }
     writePoints(this.smoke, sp);
 
+    this._aimCannons(dt);
     // Water from each engine spraying.
     const wp = this._waterP;
     const jets = this.engines.filter((e) => e.spraying && e.target && e.v && !e.v.removed);
@@ -596,8 +786,12 @@ export class Emergency {
       } else if (wEmit > Math.random() && jets.length) {
         wEmit -= 1;
         const e = jets[Math.floor(Math.random() * jets.length)], v = e.v, c = e.target;
-        const fx = v.forward.x, fz = v.forward.z;
-        o.x = v.position.x + fx * 2.5; o.y = v.position.y + 3.2; o.z = v.position.z + fz * 2.5;
+        if (e.cannon) {
+          e.cannon.tip.getWorldPosition(_tip);
+          o.x = _tip.x; o.y = _tip.y; o.z = _tip.z;
+        } else {
+          o.x = v.position.x + v.forward.x * 2.5; o.y = v.position.y + 3.2; o.z = v.position.z + v.forward.z * 2.5;
+        }
         // A ballistic arc to the square: up, and across in the time it takes to come down.
         const dx = c.x + (Math.random() - 0.5) * 3 - o.x, dz = c.z + (Math.random() - 0.5) * 3 - o.z;
         const tf = 1.4 + Math.min(1.2, Math.hypot(dx, dz) / 40);
@@ -611,6 +805,78 @@ export class Emergency {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const _tip = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _d = new THREE.Vector3();
+
+let cannonParts = null;
+/**
+ * A monitor on the fire engine's roof, which the water comes out of: "where it sprays the water jet from the actual fire engine,
+ * there's no actual water jet cannon. Can you just add one on top of the model that looks really realistic". A chrome base and swivel,
+ * a red body, a gooseneck up to a tapered steel barrel, a brass nozzle. Turned to the fire (Emergency._aimCannons). The model is a
+ * glTF of unknown units and orientation, so its roof and front are measured from its own outline.
+ */
+function addCannon(v) {
+  const view = v.view;
+  if (!view) return null;
+  if (!cannonParts) {
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.9, roughness: 0.28 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c2f, metalness: 0.6, roughness: 0.5 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xb3161b, metalness: 0.35, roughness: 0.42 });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc8963c, metalness: 0.95, roughness: 0.3 });
+    cannonParts = { chrome, dark, red, brass,
+      plate: new THREE.CylinderGeometry(0.34, 0.38, 0.06, 20),
+      base: new THREE.CylinderGeometry(0.2, 0.24, 0.22, 18),
+      swivel: new THREE.CylinderGeometry(0.17, 0.17, 0.12, 18),
+      body: new THREE.SphereGeometry(0.16, 16, 12),
+      neck: new THREE.TorusGeometry(0.16, 0.075, 10, 16, Math.PI / 2),
+      barrel: new THREE.CylinderGeometry(0.065, 0.085, 0.95, 16),
+      ring: new THREE.CylinderGeometry(0.095, 0.095, 0.05, 16),
+      nozzle: new THREE.CylinderGeometry(0.05, 0.08, 0.22, 16),
+      handle: new THREE.CylinderGeometry(0.018, 0.018, 0.34, 8),
+    };
+  }
+  const P = cannonParts;
+  // The model's outline in its own frame.
+  const saved = view.matrixWorld.clone();
+  view.matrixWorld.identity();
+  for (const c of view.children) c.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const c of view.children) box.expandByObject(c);
+  view.matrixWorld.copy(saved);
+  view.updateMatrixWorld(true);
+  if (box.isEmpty()) return null;
+  // Its front: the car's forward, in the model's frame.
+  const q = view.quaternion.clone().invert();
+  const f = new THREE.Vector3(v.forward.x, 0, v.forward.z).applyQuaternion(q);
+  f.y = 0; f.normalize();
+  const s = view.scale.x || 1;
+  const len = Math.abs(f.x) > Math.abs(f.z) ? box.max.x - box.min.x : box.max.z - box.min.z;
+  const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+  const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m; };
+  const root = new THREE.Group();
+  // A little forward of the middle, on the roof.
+  root.position.set(cx + f.x * len * 0.12, box.max.y, cz + f.z * len * 0.12);
+  root.rotation.y = Math.atan2(f.x, f.z);
+  root.scale.setScalar(1 / s);
+  const plate = mesh(P.plate, P.dark); plate.position.y = 0.03; root.add(plate);
+  const base = mesh(P.base, P.chrome); base.position.y = 0.17; root.add(base);
+  const yaw = new THREE.Group(); yaw.position.y = 0.28; root.add(yaw);
+  const swivel = mesh(P.swivel, P.chrome); swivel.position.y = 0.06; yaw.add(swivel);
+  const body = mesh(P.body, P.red); body.position.y = 0.2; yaw.add(body);
+  // The gooseneck: a quarter bend from upright to forward, then the barrel on a pitch hinge.
+  const neck = mesh(P.neck, P.red); neck.position.set(0, 0.2, 0.16); neck.rotation.set(0, Math.PI / 2, 0); yaw.add(neck);
+  const pitch = new THREE.Group(); pitch.position.set(0, 0.36, 0.16); yaw.add(pitch);
+  const barrel = mesh(P.barrel, P.chrome); barrel.rotation.x = Math.PI / 2; barrel.position.z = 0.47; pitch.add(barrel);
+  const ring = mesh(P.ring, P.red); ring.rotation.x = Math.PI / 2; ring.position.z = 0.06; pitch.add(ring);
+  const ring2 = mesh(P.ring, P.dark); ring2.rotation.x = Math.PI / 2; ring2.position.z = 0.9; pitch.add(ring2);
+  const nozzle = mesh(P.nozzle, P.brass); nozzle.rotation.x = -Math.PI / 2; nozzle.position.z = 1.04; pitch.add(nozzle);
+  const handle = mesh(P.handle, P.dark); handle.rotation.z = Math.PI / 2; handle.position.set(0, 0.02, 0.32); pitch.add(handle);
+  const tip = new THREE.Object3D(); tip.position.z = 1.16; pitch.add(tip);
+  pitch.rotation.x = -0.12;
+  view.add(root);
+  return { root, yaw, pitch, tip };
+}
 
 /** The point `along` m down an edge's polyline. */
 function pointAlong(e, along) {
@@ -647,7 +913,12 @@ class Responder {
     if (!this.v) return;
     this.v.isService = kind;
     this.v.serviceUnit = this;
-    this.driver = new Driver(this.v);
+    // Driven as a police car on a call is ("make it the same as the police, but just less fast, maybe a bit less crazy"): a steadier
+    // driver than traffic's, down the middle of the road with the turn started early and taken wide (Officer._routeTo), on the
+    // road always (no allowOffRoad).
+    this.oldDrive = !!window.__oldResponderDrive;
+    this.driver = new Driver(this.v, this.oldDrive ? SKILL.regular : SKILL.advanced);
+    if (kind === 'fireengine') this.cannon = addCannon(this.v);
     this._park();
   }
 
@@ -685,10 +956,16 @@ class Responder {
   /** Towards `to` along the roads (as Crashes._drive), true when within `stop` m. */
   _drive(to, dt, stop, cap = PACE) {
     const g = this.game, v = this.v, d = this.driver;
+    if (!this.oldDrive) cap = Math.min(cap, TOP[this.kind] || PACE);
     const gap = dist2(v.position.x, v.position.z, to.x, to.z) - v.spec.dims.l * 0.5;
     if (gap < stop) { this._hold(); return true; }
     d.avoid(g.vehicles, dt, null);
-    if (d.needsRepath) { d.needsRepath = false; d.setPath([]); }
+    // Off its route (a turn missed): slow to a crawl for a moment and ask again. At speed every new route depended on which way it
+    // happened to be pointing mid-swing, came every 0.6 s, and the turn-round (Driver._turnRound, RoadGraph's U-turn) is only
+    // offered under 3 m/s: a fire engine on full lock round a Wexbury junction for half a minute, "just kind of going around in
+    // circles". Measured at Albion Road / Chapel Street (tests/emergency.js corner()).
+    if (d.needsRepath) { d.needsRepath = false; d.setPath([]); if (!window.__noLost) this.lost = LOST_CRAWL; }
+    if (this.lost > 0) { this.lost -= dt; cap = Math.min(cap, 2.5); if (v.speed > 3.5) this.repath = Math.min(this.repath, 0.3); }
     if (gap < 40) {
       v.setControls(d.driveTo({ x: to.x, z: to.z }, Math.max(3, Math.min(12, gap * 0.35)), dt));
       return false;
@@ -701,7 +978,9 @@ class Responder {
       const e = to.edge;
       const n = e ? g.graph.nodes[to.along < e.length * 0.5 ? e.a : e.b] : g.graph.nearestNode(to.x, to.z);
       g.graph.queryY = v.position.y - 0.9;
-      const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, 3.0, Infinity, v.speed, 9, BIG_ROADS);
+      const call = v.sirenOn && !this.oldDrive;
+      const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, call ? 0 : 3.0, Infinity, v.speed,
+        call ? (window.__callCorner || CALL_CORNER) : 9, BIG_ROADS);
       g.graph.queryY = null;
       if (pts && pts.length > 1) d.setPath(this._onTo(pts, n, to));
     }
@@ -753,7 +1032,8 @@ class Responder {
   _unstick(dt) {
     const g = this.game, v = this.v, d = this.driver;
     const driving = (this.state === 'going' || this.state === 'back') && d.hasPath;
-    if (!driving || v.speed > 2.5) { this.stuckFor = 0; return; }
+    // Crawling on purpose after a missed turn (LOST_CRAWL) is not stuck.
+    if (!driving || v.speed > (this.lost > 0 ? 0.8 : 2.5)) { this.stuckFor = 0; return; }
     this.stuckFor = (this.stuckFor || 0) + dt;
     if (this.stuckFor < STUCK_FOR || (this.stuckFor < STUCK_SEEN && g.seenByAnyone(v.position))) return;
     this.stuckFor = 0;

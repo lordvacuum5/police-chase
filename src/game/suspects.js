@@ -246,7 +246,9 @@ export class Suspects {
    */
   offence(c, why, witness = null) {
     const g = this.game;
-    if (!c || !c.v || c.v.removed || c.v.isSuspect) return null;
+    // Never the ambulance (game/emergency.js): "there was an ambulance just driving around ... and it ran a red light, and then the
+    // police went after it."
+    if (!c || !c.v || c.v.removed || c.v.isSuspect || c.v.isService) return null;
     if (this.list.filter((s) => s.state === 'run').length >= MAX_SUSPECTS) return null;
     if (g.outcome) return null;
     g.traffic.release(c);

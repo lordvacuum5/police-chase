@@ -12202,3 +12202,63 @@ on the way home through the lanes. emergency.js per frame with that fire: 0.5 ms
 
 "It says how far to the repair station. Has a little plus. It should be a little spanner symbol like it is on the map, because it
 makes it look like health." The dash shows the map's garage icon, a white spanner on green.
+
+## Emergency services, round two: out of the way, on the road, a cannon, and a road closed (2026-12-12)
+
+What the player said after a night of it, and what changed.
+
+*"I hit a civilian car really hard, and then the police were searching for me ... they weren't even near the civilian car, and they
+instantly said, a civilian has been injured."* The EMS call now comes 6-15 s after the crash (an injured officer's own call 2-5 s).
+A unit says it only if one is within 100 m of the crash with a clear line to it; otherwise Control has it as a report from the public.
+
+*"None of the traffic seem to care that they have flashing lights."* Traffic now pulls over for an ambulance or fire engine on a call
+coming at it, exactly as for a police car (Traffic._sirenNear).
+
+*"There was an ambulance just driving around ... and it ran a red light, and then the police went after it."* A service vehicle can
+never be made a suspect (Suspects.offence).
+
+*"To level 5 ... there were 6 police cars on him for the entire duration."* The ambulance and the three fire engines were counted
+against the police's vehicle limit: four places, and on a slow machine whose limit had stepped down to 14 that left a five-star chase
+about six cars. They (and the cordon cars below) no longer count (Game.carCount).
+
+*"It kept on saying subject just rammed us ... and it was actually them ramming us."* A unit only says you rammed it when you were
+the one driving in: each car's speed towards the other just before the hit (Vehicle.hitBefore). Theirs the greater, it says nothing.
+
+*"The routing system of the fire engines ... make it the same as the police, but just less fast, maybe a bit less crazy. And also
+the back of the fire engine kept sliding out. And kept just kind of going around in circles."*
+- On a call they now route as a police car in a hurry does: down the middle of the road, the corner started early and taken wide
+  (corner cut 30 m, Officer's CUT_CORNER), a steadier driver (SKILL.advanced). Never off the road. Top speed 16 m/s (58 km/h) for a
+  fire engine, 21 m/s for the ambulance (both were 24).
+- More grip at the back (fire engine rear 1.04 -> 1.35, ambulance 1.04 -> 1.22) and the fire engine a little less torque.
+- The circles were real and are found: at a sharp Wexbury junction (Albion Road / Chapel Street, about 135 degrees) the engine swung
+  wide, came off its route, and was handed a new one every 0.6 s, each depending on which way it happened to be pointing mid-swing; on
+  full lock, it never got under the 3 m/s at which the router offers a U-turn or the driver turns round. tests/emergency.js corner():
+  25 s of laps round the junction with the corner cut 30 m, and the same with 12 m (so not the corner cut). Now, off its route, it
+  crawls (2.5 m/s) for 2.5 s and asks again: round and away east inside 25 s. The stuck test ignores the crawl, or it teleported it.
+- tests/emergency.js drive(), Wexbury station to a node 600 m away (1,088 m by road), game time, a reload between: as before 88 s,
+  put back once (teleported off the station apron), 11.8 s off the road; now 101 s, never put back, 11.7 s off the road. Slower, as
+  asked: the top speed. No sliding in either (sideways speed over 2.5 m/s: 0 s).
+- Seen in passing on Haldon: an engine that left its bay the wrong way turned round after about a minute -- the crawl is what let it.
+
+*"Where it sprays the water jet from the actual fire engine, there's no actual water jet cannon."* A roof monitor on each engine: a
+chrome base and swivel, red body and gooseneck, a tapered steel barrel and a brass nozzle, placed from the model's own outline (its
+roof and front measured, since the glTF's units and facing are its own). It turns to the square being sprayed, raised further the
+further it is, and back to the front after. The water comes out of its tip.
+
+*"With a forest fire, I think police units should rush there before the fire engines get there, and kind of almost section that bit
+off with cones ... if the fire is on a road or very near a road, then just spawn 2 police roadblocks. As long as the player can't see
+them being spawned ... and make sure the police move out the way for the fire engines."* A fire whose start is within 26 m of a road
+has that road closed 55 m either side once it is reported: a police car across the middle, lights on, a line of cones a metre apart
+kerb to kerb and a taper in. Each waits until nobody can see the spot (Game.seenByAnyone), up to 90 s. When an ambulance or engine
+is coming through within 70 m, the car pulls in to the kerb on the fire's side and goes back 4 s after. Taken away once the fire is
+out and nobody is looking.
+
+*"When you're 100% damage, or when you start getting into the red zone ... it needs to be a bit harder to drive, because my dad ...
+got to level 6."* Past 70% (the red on the bar) to 100%, the car you drive: top speed down to half of top gear's, the engine cutting
+out up to 0.7 times a second, the steering wandering up to 0.05 rad. Not measured against a driver yet. `window.__noWreck` turns it off.
+
+*"I think the interceptor police cars are a little bit too easy to wreck, only a little bit."* Their durability multiplier 0.7 ->
+0.78 (it was 0.85 before an earlier request took it down).
+
+Checked: allmaps on city, Wexbury, Haldon and the daily, 0 errors. A Haldon fire by the B-road: both cordons put down out of sight
+within 11 s of the report, both cars pulled aside as the engines came through.

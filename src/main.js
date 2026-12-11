@@ -1134,7 +1134,11 @@ class Game {
   }
 
   carCount() {
-    return this.vehicles.length - (this.traffic ? this.traffic.cars.length : 0);
+    // Nor the ambulance and the fire engines parked at their stations (game/emergency.js): four of the board's places, and on a
+    // slow machine whose limit had come down to 14 that left a five-star chase about six cars. "To level 5 ... there were 6 police
+    // cars on him for the entire duration."
+    const service = this.emergency ? this.emergency.count() : 0;
+    return this.vehicles.length - (this.traffic ? this.traffic.cars.length : 0) - service;
   }
 
   /** Is there room for a car of `spec` at this position and heading? See createVehicle. */
