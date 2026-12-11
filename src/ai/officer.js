@@ -444,8 +444,12 @@ const _origin2 = new THREE.Vector3();
 
 /** Longest a searching unit keeps trying to reach one spot, seconds. */
 const SPOT_PATIENCE = 28;
-/** Top speed on the road between search spots, m/s: about 80 km/h. */
-const SEARCH_PACE = 22;
+/**
+ * Top speed on the road between search spots, m/s: about 110 km/h, "maybe not at full speed, but relatively fast". It was 22 (80 km/h),
+ * SEARCH_PACE_WAS, which window.__slowSearch brings back with the rest of the old search (Dispatcher.searchReach).
+ */
+const SEARCH_PACE = 30;
+const SEARCH_PACE_WAS = 22;
 /** Level six's searching pace, m/s (game/lockdown.js). */
 const LOCK_SEARCH_PACE = 48;
 /** Top speed off it, m/s: about 36 km/h. A garden is not a place to be quick. */
@@ -1252,7 +1256,7 @@ export class Officer {
     // not for a gateway half way along a straight.
     const toTurn = this.distanceTo(spot.entry);
     // Level six: "at full speed just zoom around the map, just searching for you as fast as possible."
-    const top = this.game.heat.lockdown ? LOCK_SEARCH_PACE : SEARCH_PACE;
+    const top = this.game.heat.lockdown ? LOCK_SEARCH_PACE : window.__slowSearch ? SEARCH_PACE_WAS : SEARCH_PACE;
     const pace = spot.offRoad ? clamp(12 + (toTurn - 20) * 0.25, 12, top) : top;
     // Already on that stretch: straight on to its far end.
     if (!spot.along && road && road.edge === spot.edge) spot.along = true;

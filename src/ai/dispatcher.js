@@ -36,11 +36,16 @@ const LOCK_SIGHT = 1.8;
 const SEARCH_REACH_MAX = 600;
 const LOCK_REACH_GROW = 8;
 const LOCK_REACH_MAX = 1600;
+/** The split-up search: grows this fast, m/s, to this far, m; searchers at least this far apart, m. window.__slowSearch: as it was. */
+const SEARCH_GROW = 12;
+const SEARCH_FAR = 1400;
+const SEARCH_APART = 150;
+const SEARCH_SLOW = () => typeof window !== 'undefined' && !!window.__slowSearch;
 const OLD_SEARCH = () => typeof window !== 'undefined' && !!window.__oldSearch;
 const LOCK_RHINO_EVERY = 12;
 /** Five stars and up, in a chase: a unit this far back, m, and out of sight this long, s, is put back in ahead; one every BEHIND_GAP s. */
 const BEHIND_FAR = 400;
-/** Searching: a unit this near where they last had you is not retired for being far from everyone, m. */
+/** Searching: a unit this near where they last had you (or within the search's reach and 150 m) is not retired for being far, m. */
 const SEARCH_KEEP = 450;
 /** Searching, with you this far from where they last had you, m: new units are put at the search (Game.spawnPoliceAt). */
 const SEARCH_SPAWN_FAR = 350;
@@ -248,11 +253,17 @@ export class Dispatcher {
     // The rig's way to the old search (tests/searchspread.js): 320 m at most, searchers turned back past SEARCH_FROM.
     if (OLD_SEARCH()) return Math.min(320, Math.max(90, 80 + t * 4));
     if (this.lockdown) return Math.min(LOCK_REACH_MAX, 120 + t * LOCK_REACH_GROW);
+    // "They should almost just kind of completely split off into loads of different roads and just zoom off ... and kind of just go
+    // all over the map, even off-road." Out faster and further: SEARCH_GROW m/s to SEARCH_FAR (was 4 m/s to SEARCH_REACH_MAX).
+    if (!SEARCH_SLOW()) return Math.min(SEARCH_FAR, Math.max(150, 120 + t * SEARCH_GROW));
     return Math.min(SEARCH_REACH_MAX, Math.max(90, 80 + t * 4));
   }
 
-  /** Searchers this far apart at least, m: about what each of them can see. */
-  get searchSpacing() { return this.lockdown && !OLD_SEARCH() ? 70 * LOCK_SIGHT : 70; }
+  /** Searchers this far apart at least, m: about what each of them can see; further apart since they split up (SEARCH_APART). */
+  get searchSpacing() {
+    const base = SEARCH_SLOW() ? 70 : SEARCH_APART;
+    return this.lockdown && !OLD_SEARCH() ? base * LOCK_SIGHT : base;
+  }
 
   /** Level six (game/lockdown.js). */
   get lockdown() { return !!(this.game.heat && this.game.heat.lockdown); }
@@ -708,6 +719,8 @@ export class Dispatcher {
     this.behindTimer = (this.behindTimer || 0) - dt;
     const contact = this.knowledge.seen || this.knowledge.timeSinceSeen < this.trackSeconds;
     const searching = this.tier > 0 && !contact && !window.__oldSearchSpawn, kp = this.knowledge.position;
+    // As far as the search reaches by now, and a margin: they spread out to look (searchReach).
+    const keep = searching ? Math.max(SEARCH_KEEP, this.searchReach + 150) : 0;
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       if (u.human) continue;                // somebody else is driving it
@@ -719,7 +732,7 @@ export class Dispatcher {
       // Level six: "literally no police cars despawn". Only a wreck goes.
       // Nor one at the search, however far you have got from it: "I was like super far away from the area ... the only police cars
       // spawned on the closest road to me ... all the police cars at the area they were searching had just despawned."
-      const atSearch = searching && dist2(u.vehicle.position.x, u.vehicle.position.z, kp.x, kp.z) < SEARCH_KEEP;
+      const atSearch = searching && dist2(u.vehicle.position.x, u.vehicle.position.z, kp.x, kp.z) < keep;
       const far = d > 900 && !this.lockdown && !atSearch;
 
       // Not by its speed: one rocking to and fro against a wall goes over 1 m/s each way and never counted (tests/citychase.js, Wexbury:

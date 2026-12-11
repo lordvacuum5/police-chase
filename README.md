@@ -11998,3 +11998,19 @@ allmaps city, Wexbury, Haldon and the daily (city): 0 errors.
   `window.__oldPoliceHit` for how it was.
 
 allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### The search splits up and goes fast (2026-12-11)
+
+"I think they should almost just kind of completely split off into loads of different roads and just zoom off. Maybe not at full
+speed, but relatively fast. And kind of just go all over the map, even off-road." Below the lockdown the search now widens 12 m/s
+to 1,400 m (SEARCH_GROW, SEARCH_FAR; was 4 m/s to 600), searchers keep at least 150 m apart (SEARCH_APART; was 70, the lockdown
+1.8 times that as before), and drive between spots at 30 m/s, about 110 km/h (SEARCH_PACE; was 22). Off-road spots are still picked
+three times in four. And the units kept at a far-off search (above) are now those within the search's reach and 150 m, not a flat
+450 m: past it, a five-star search was still all retired.
+
+`tests/searchspread.js` (now blind to the hidden car for good: a unit put on near it saw it, the chase moved there and the whole
+search was retired, which read as no units), Wexbury, five stars, a fresh page each, 60 s after losing you: before (`window.
+__slowSearch`) median 150 m from where they lost you, 90th percentile 244, 12 100 m squares with a unit in; after, median 388,
+90th 647, 13 squares.
+
+allmaps city, Wexbury, Haldon and the daily: 0 errors.

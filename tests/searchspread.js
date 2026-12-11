@@ -31,6 +31,13 @@ export function start(level = 6, old = false) {
   k.position.set(window.__ss.lost.x, 0, window.__ss.lost.z);
   k.velocity.set(0, 0, 0);
   if (g.lockdown) g.lockdown.reportIn = 1e9;
+  // Blind to the hidden car for good (2026-12-11): a unit put on near it saw it, the chase moved there and the far rule retired the
+  // whole search, which read as n 0. Nobody can find it now; the search is all that is measured.
+  const d = g.dispatcher;
+  if (!d._blindWrap) {
+    d._blindWrap = d._updateKnowledge;
+    d._updateKnowledge = (dt) => { k.seen = false; k.spotter = null; k.timeSinceSeen += dt; d.inContact = false; };
+  }
   return { units: g.dispatcher.units.length, lost: window.__ss.lost, hidden: { x: fx, z: fz } };
 }
 
