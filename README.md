@@ -12014,3 +12014,13 @@ __slowSearch`) median 150 m from where they lost you, 90th percentile 244, 12 10
 90th 647, 13 squares.
 
 allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### A pursuit far from you, as the police: measured, nothing found (2026-12-11)
+
+"If I'm the police car in single player and I'm just like the other side of the map and there's a pursuit. I think there might be
+spawning issues there." `tests/farpursuit.js`: police side, a suspect set off, then you put 1.2-1.6 km away; its own units
+counted every 10-15 s, and every spawn asked for near it. City, level 4: 9-10 units on it, 7-10 of them within 300 m, 13 spawns
+210-283 m from it, none refused, until it gave up and pulled over at 50 s. Haldon, level 5: 11 then 14 units, 7 spawns 353-522 m
+from it (further than in town: the band is the same, the roads are sparser), none refused, caught at 50 s. No fix made; what is
+left to look at is two pursuits at once at high levels, where 14 units each and the patrol round you can meet the board's limit
+on cars (Game.carCount), and spawns are then refused by design.
