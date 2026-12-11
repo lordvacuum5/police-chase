@@ -11979,3 +11979,22 @@ the police player while the suspect stayed at one. Now they put the suspect the 
 1, a real 5 pressed: stars 5, own heat 0, no helicopter, and 10 s later all 14 units on it at level 5. No helicopter for a
 suspect at five: there never was one.
 allmaps city, Wexbury, Haldon and the daily (city): 0 errors.
+
+### Units stay at the search when you are far away; a car you hit as the police pulls over (2026-12-11)
+
+- **The search, far from you.** "When I was really far away from the police ... the only police cars would spawn like on the
+  closest road to me, not near the area that they were searching ... all the police cars at the extra area they were searching
+  had just despawned." Any unit over 900 m from every player was retired, so a search you had left far behind was emptied, and
+  the spawner always put new cars round you. Now, searching, a unit within 450 m (SEARCH_KEEP) of where they lost you is not
+  retired for being far, and with you over 350 m (SEARCH_SPAWN_FAR) from it new units go on a road 40-300 m from that point,
+  out of sight and no nearer you than before (Game.spawnPoliceAt). `tests/farsearch.js`, city, 3 stars, you put 1,427 m from
+  where they lost you, a fresh page each: before, at 10 s all 5 searching units gone (5 retired) and none at the search, by
+  30 s 3 near you; after, 6 at the search, 0 near you, 0 retired at 10, 20 and 30 s. `window.__oldSearchSpawn` for how it was.
+- **A car you hit as the police.** "If I hit a vehicle when I'm a police car, they don't put their hazards on. They should still
+  put their hazards on and pull over ... I don't need to exchange insurance information." A quarter of traffic cars in a crash
+  with the police player made off as a hit and run, whoever hit whom. Now only one that drove into you may; one you drove into
+  pulls over, hazards on (Suspects._youHitThem: the closing speeds just before, as for a unit ramming you). `tests/policehit.js`,
+  city, police side, driving into a stopped car, a fresh page each: before 18 pulled over, 2 ran (of 20); after 20 of 20.
+  `window.__oldPoliceHit` for how it was.
+
+allmaps city, Wexbury, Haldon and the daily: 0 errors.

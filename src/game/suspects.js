@@ -810,13 +810,28 @@ export class Suspects {
     p._suspectHitAt = p.lastImpactAt;
     other._playerHitAt = other.lastImpactAt;
     const c = g.traffic.recordOf(other);
-    const s = g.rng() < HIT_RUN_CHANCE ? this.offence(c, 'hit', null) : null;
+    // Only a car that drove into you may make off. One you drove into pulls over, hazards on: "if I hit a vehicle when I'm a police
+    // car, they don't put their hazards on. They should still put their hazards on and pull over" (no details to swap). Who did it
+    // as for a unit ramming you (Game._theyHitYou): the closing speed of each just before the hit.
+    const mine = this._youHitThem(p, other);
+    const s = !mine && g.rng() < HIT_RUN_CHANCE ? this.offence(c, 'hit', null) : null;
     // Most of them, and any past the two that can run at once: onto the verge
     // and stopped, hazards on, the way a driver who has just hit a police car
     // actually behaves.
     if (!s) return this._pullOver(c);
     s.heat = Math.min(MAX_HEAT, s.heat + HIT_HEAT);
     return true;
+  }
+
+  /** Did police player `p` drive into traffic car `v`, rather than it into them? Closing speeds just before the hit (Vehicle.hitBefore). */
+  _youHitThem(p, v) {
+    if (window.__oldPoliceHit) return false;
+    if (!p.hitBefore || !v.hitBefore) return false;
+    let dx = v.position.x - p.position.x, dz = v.position.z - p.position.z;
+    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    const yours = p.hitBefore.x * dx + p.hitBefore.z * dz;
+    const theirs = -(v.hitBefore.x * dx + v.hitBefore.z * dz);
+    return yours >= theirs;
   }
 
   /**

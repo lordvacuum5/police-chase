@@ -40,6 +40,10 @@ const OLD_SEARCH = () => typeof window !== 'undefined' && !!window.__oldSearch;
 const LOCK_RHINO_EVERY = 12;
 /** Five stars and up, in a chase: a unit this far back, m, and out of sight this long, s, is put back in ahead; one every BEHIND_GAP s. */
 const BEHIND_FAR = 400;
+/** Searching: a unit this near where they last had you is not retired for being far from everyone, m. */
+const SEARCH_KEEP = 450;
+/** Searching, with you this far from where they last had you, m: new units are put at the search (Game.spawnPoliceAt). */
+const SEARCH_SPAWN_FAR = 350;
 const BEHIND_FOR = 4;
 const BEHIND_GAP = 0.25;
 /** And put in where you can see, only this far off or more, m (Game.spawnPoliceAhead's seenPast). */
@@ -643,7 +647,11 @@ export class Dispatcher {
       // 23 of its 50 that sat over 600 m away. tests/edgechase.js.
       const ahead = this.tier >= 5 && this.knowledge.seen && this.game.carCount() < this.game.vehicleLimit - 4
         && !window.__noRespawn ? this.game.spawnPoliceAhead(target, this.tier, { seenPast: AHEAD_SEEN_PAST }) : null;
-      const u = ahead || this.game.spawnPoliceNear(target.position, this.tier);
+      // Searching, and you are far from where they think you are: the new car comes to the search, not to you (Game.spawnPoliceAt).
+      const k = this.knowledge, lost = this.tier > 0 && !k.seen && k.timeSinceSeen >= this.trackSeconds && !window.__oldSearchSpawn;
+      const there = !ahead && lost && dist2(k.position.x, k.position.z, target.position.x, target.position.z) > SEARCH_SPAWN_FAR
+        ? this.game.spawnPoliceAt(k.position, this.tier) : null;
+      const u = ahead || there || this.game.spawnPoliceNear(target.position, this.tier);
       if (u) {
         this.units.push(u);
         // A car joining the ambient patrol is not responding to anything --
@@ -699,6 +707,7 @@ export class Dispatcher {
     // still counts as active would quietly starve the pursuit of cars.
     this.behindTimer = (this.behindTimer || 0) - dt;
     const contact = this.knowledge.seen || this.knowledge.timeSinceSeen < this.trackSeconds;
+    const searching = this.tier > 0 && !contact && !window.__oldSearchSpawn, kp = this.knowledge.position;
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       if (u.human) continue;                // somebody else is driving it
@@ -708,7 +717,10 @@ export class Dispatcher {
       // police player, and they watched it vanish.
       const d = this.game.watcherDistance(u.vehicle.position);
       // Level six: "literally no police cars despawn". Only a wreck goes.
-      const far = d > 900 && !this.lockdown;
+      // Nor one at the search, however far you have got from it: "I was like super far away from the area ... the only police cars
+      // spawned on the closest road to me ... all the police cars at the area they were searching had just despawned."
+      const atSearch = searching && dist2(u.vehicle.position.x, u.vehicle.position.z, kp.x, kp.z) < SEARCH_KEEP;
+      const far = d > 900 && !this.lockdown && !atSearch;
 
       // Not by its speed: one rocking to and fro against a wall goes over 1 m/s each way and never counted (tests/citychase.js, Wexbury:
       // one reversing at 3 km/h for minutes, 461 m off). By how far it has got: under STRAND_MOVED m since it was last measured.

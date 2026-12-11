@@ -1837,6 +1837,38 @@ class Game {
     return this._selfUnit;
   }
 
+  /**
+   * A police car near `point` -- where a search is -- rather than near you: on a road 40-300 m from it, out of everyone's sight, and
+   * no nearer you than spawnPoliceNear would put one. Null if there is nowhere. (Dispatcher._manageRoster, searching.)
+   */
+  spawnPoliceAt(point, tier) {
+    if (this.daily || this.carCount() >= this.vehicleLimit - 4) return null;
+    const g = this.graph;
+    const minYou = (tier === 0 ? 130 : 210) + (this.player ? this.player.speed * SPAWN_WARN * 0.5 : 0);
+    const near = [];
+    for (const n of g.nodes) {
+      if (!n || !n.edges || n.edges.filter((id) => !g.edges[id].cut).length < 2) continue;
+      const d = dist2(n.x, n.z, point.x, point.z);
+      if (d >= 40 && d <= 300 && this.watcherDistance(n) >= minYou) near.push(n);
+    }
+    let place = null;
+    for (let i = 0; !place && near.length && i < 24; i++) {
+      const n = near.splice(Math.floor(this.rng() * near.length), 1)[0];
+      place = this._placeOnRoad(n);
+      if (place && this.seenByAnyone(place.position)) place = null;
+    }
+    if (!place) return null;
+    const kind = policeKindFor(tier, this.rng(), this.vehicles, !!(this.heat && this.heat.lockdown));
+    const skill = kind === 'unmarked' ? SKILL.pursuit
+      : kind === 'interceptor' || kind === 'suv' || kind === 'cruiser' ? (this.rng() < 0.35 ? SKILL.pursuit : SKILL.advanced)
+        : kind === 'van' ? SKILL.advanced
+          : (this.rng() < 0.15 ? SKILL.rookie : SKILL.regular);
+    const v = this.createVehicle(kind, kind, place.position, place.heading, { police: true, unmarked: kind === 'unmarked', spawn: true });
+    if (!v) return null;
+    v.lampPhase = this.rng();
+    return new Officer(this, v, { skill, kind });
+  }
+
   spawnPoliceNear(target, tier) {
     if (this.daily) return null;
     // Four slots held back for a roadblock. The pursuit will happily fill the
