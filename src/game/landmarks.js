@@ -34,7 +34,8 @@ class Landmark {
     this.kind = kind;
     this.L = L;
     this.D = D;
-    this.site = fixed ? Landmark._fixed(game, fixed) : searchLot(game, { L, D, score }) || searchLot(game, { L, D, score, anyFall: true });
+    this.site = fixed ? Landmark._fixed(game, fixed) : searchLot(game, { L, D, score, hedges: true, dense: true })
+      || searchLot(game, { L, D, score, anyFall: true, hedges: true, dense: true });
     if (this.site) this.site.heading = Math.atan2(-this.site.az, this.site.ax);
   }
 

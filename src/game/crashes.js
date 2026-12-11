@@ -223,9 +223,22 @@ export class Crashes {
       const v = c.v;
       if (v.dormant || v.removed || v.isSuspect || taken(v) || !v.lastHit || Math.abs(v.lastHit.at - h.at) > 300) continue;
       const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
-      if (gap < GLANCE_GAP && gap < best) { best = gap; hit = v; }
+      if (gap < GLANCE_GAP && gap < best && !this._otherNearer(v, gap)) { best = gap; hit = v; }
     }
     if (hit) this._startCar(hit);
+  }
+
+  /**
+   * Another car nearer to `v` than yours (`gap`, between the cars): its doing, not yours. "I think the fire engines might have hit a
+   * civilian car and then the police thought it was me."
+   */
+  _otherNearer(v, gap) {
+    for (const o of this.game.vehicles) {
+      if (o === v || o === this.game.player || o.removed || o.isAircraft || o.dormant) continue;
+      const og = dist2(v.position.x, v.position.z, o.position.x, o.position.z) - (v.spec.dims.l + o.spec.dims.l) * 0.5;
+      if (og < gap - 0.3 && og < GLANCE_GAP) return true;
+    }
+    return false;
   }
 
   _startCar(hit) {

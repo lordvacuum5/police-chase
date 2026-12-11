@@ -205,9 +205,8 @@
   #nav { margin-top: 9px; text-align: center; }
   #compass { font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #fff; }
   #garagedist { margin-top: 3px; font-size: 9px; color: var(--dim); white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 3px; }
-  #garagedist i { width: 9px; height: 9px; display: inline-block; background: #35d0a5; border-radius: 2px;
-    -webkit-mask: linear-gradient(#000 0 0) center / 3px 100% no-repeat, linear-gradient(#000 0 0) center / 100% 3px no-repeat;
-            mask: linear-gradient(#000 0 0) center / 3px 100% no-repeat, linear-gradient(#000 0 0) center / 100% 3px no-repeat; }
+  /* The map's garage icon, a spanner on green: a plus "makes it look like health". */
+  #garagedist svg { width: 11px; height: 11px; flex: none; }
   #garagedist[hidden] { display: none; }
   #tyres { display: grid; grid-template-columns: 10px 10px; gap: 3px; margin-top: 10px; justify-content: center; }
   .tyre { width: 10px; height: 14px; border-radius: 2px; background: #2b3038; }
@@ -1070,7 +1069,7 @@ body.lockdown::after {
       <div id="gear">N</div>
       <div id="gearlabel">GEAR</div>
       <!-- Where you are facing, and how far the nearest garage is (Hud._nav). -->
-      <div id="nav"><div id="compass">N</div><div id="garagedist" title="Nearest garage"><i></i><span>0 m</span></div></div>
+      <div id="nav"><div id="compass">N</div><div id="garagedist" title="Nearest garage"><svg viewBox="-14 -14 28 28" aria-hidden="true"><rect x="-13" y="-13" width="26" height="26" rx="6" fill="#2f9d5c" stroke="#e9f7ee" stroke-width="2.5"/><g transform="rotate(-45)" fill="#fff"><rect x="-2.2" y="-3" width="4.4" height="13"/><circle cx="0" cy="-5.5" r="5.2"/><rect x="-2" y="-12" width="4" height="6.5" fill="#2f9d5c"/></g></svg><span>0 m</span></div></div>
       <div id="dmgwrap">
         <div id="dmglabel">DAMAGE</div>
         <div id="dmgbar"><div id="dmgfill"></div></div>

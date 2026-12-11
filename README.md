@@ -12163,3 +12163,42 @@ car known; paint only, rack only half known; both not known.
 there, waiting for the fire engine." Stopped within 70 m of the station for 8 s with the engine home (not within a minute of the last
 fire going out): a fire 450-1100 m from the station, reported 4 s on. Measured on Wexbury: a fire 1036 m away, three engines out (over
 700 m). Extra engines no longer appear in a bay with a car in it.
+
+### Three engines at the station, on the roads, in a line; a better fire; Haldon's station moved; not your crash (2026-12-11)
+
+"The 3 fire engines just spawned straight in front of me. Maybe just keep the 3 fire engines just there. You don't need to spawn the
+other 2 in." Three engines are parked, one in front of each bay, all the time; one goes, or all three for a big or far fire, ENGINE_GAP
+(6 s) apart. None is made or put away.
+
+"The fire engines kept on crashing into each other": they leave 6 s apart, an engine with another of them in its lane ahead within 16 m
+goes no faster than it and stops 5 m short, and each picks a spot to spray from at least 14 m from the others'.
+
+"One of them just hit a tree and got stuck in a tree. Because obviously they're quite big": they no longer leave the road. A square
+catches only within 34 m of a road an engine can stand on (not a farm track or an alley), so every burning square is in reach (42 m)
+of one; the fire's site is picked the same way. They stop on the road nearest a burning square and spray from there. A first go had all
+three aiming for Drovers Lane, a track, and the route ending at the junction short of the spot: tracks are out, and the route now
+carries on along the road to the spot.
+
+"It just like suddenly teleported inside another one": the stuck-engine fallback now puts it only where Game._footprintFree finds room
+on its route (it was any point 3 ahead).
+
+"The fire doesn't look very good": each flame is one card turned to the camera (two crossed cards showed their edges, flat X shapes),
+five a square at varied sizes, three blurred tongues each from white-yellow to a red tip; orange light on the ground under each burning
+square; embers going up; thicker, darker smoke. Doused, the flames shrink with the heat.
+
+Haldon's fire station was on the B3212 beside the railway, with a hedge across its apron: "There's a hedge in the way ... there's a
+flagpole going over the train tracks." The hospital and fire station's lot search (searchLot `hedges`, `dense`) now keeps off hedges and
+checks the railway all over the lot and its apron, not just its corners. Haldon's fire station is now on the A396 at (-533, 95); its
+hospital, Wexbury's and Ashfield City's places and every garage are where they were.
+
+"I think the fire engines might have hit a civilian car and then the police thought it was me": two ways that could happen. A civilian
+car jolted at the moment yours was, within 2.5 m, was yours even with a fire engine against it; now not if another car is nearer to it
+(Crashes._otherNearer). And the "member of the public injured" call needed only your car within 12 m of a big hit; now your car has to
+have been jolted at the same moment, close, with nothing nearer.
+Measured on Haldon, a big fire of 34 squares 767 m from the station: three engines, two spraying from separate spots 3 minutes on (the
+third a minute behind), the fire out 80 s after the first got there, all three parked again; one was put back on its route three times
+on the way home through the lanes. emergency.js per frame with that fire: 0.5 ms median; route finding 2.9 ms at most, engine updates
+2.1 ms at most. A 55 ms frame the first time the fire came into view was its new materials compiling; they are compiled at load now.
+
+"It says how far to the repair station. Has a little plus. It should be a little spanner symbol like it is on the map, because it
+makes it look like health." The dash shows the map's garage icon, a white spanner on green.

@@ -645,7 +645,9 @@ export function searchLot(game, o) {
     const solids = new Map();
     game.world.forEachCollider((c) => {
       const member = c.collisionGroups() >>> 16;
-      if (!(member & (GROUP.BUILDING | GROUP.PROP))) return;
+      // The hospital and fire station also keep off hedges (o.hedges): "There's a hedge in the way" of Haldon's fire engines. Not
+      // the garages, which stay where they were.
+      if (!(member & (GROUP.BUILDING | GROUP.PROP | (o.hedges ? GROUP.HEDGE : 0)))) return;
       const t = c.translation();
       let r = 3;
       try {
@@ -668,6 +670,15 @@ export function searchLot(game, o) {
       if (wet) {
         for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
           if (wet(cx + ax * u * LOT_L * 0.5 + nx * v * LOT_D * 0.5, cz + az * u * LOT_L * 0.5 + nz * v * LOT_D * 0.5)) return false;
+        }
+        // And all over it, its apron and 4 m round (o.dense): the corners missed Haldon's railway crossing the fire station's corner,
+        // "there's a flagpole going over the train tracks".
+        if (o.dense) {
+          for (let u = -LOT_L * 0.5 - 4; u <= LOT_L * 0.5 + 4; u += 3) {
+            for (let v = -LOT_D * 0.5 - GAP - 4; v <= LOT_D * 0.5 + 4; v += 3) {
+              if (wet(cx + ax * u + nx * v, cz + az * u + nz * v)) return false;
+            }
+          }
         }
       }
       const reach = Math.hypot(LOT_L, LOT_D) * 0.5 + GAP + 4;

@@ -27,8 +27,6 @@ import { dist2 } from '../util/math.js';
 export const EMS_HIT = 15;
 /** You knocking the ambulance or a fire engine this hard, m/s: reported (Crashes.serviceHit). As a crash with a traffic car. */
 const SERVICE_HIT = 2.5;
-/** Your car within this of the one hit, m: yours. */
-const EMS_YOURS = 12;
 /** The ambulance: stops this far short, m; waits there, s; drives at most this fast, m/s. */
 const ARRIVE = 9;
 const EMS_WAIT = 12;
@@ -60,13 +58,19 @@ const CATCH = 1 / 6;
 const FAR_FIRE = 700;
 /** An engine sprays what is within this, m; puts out this much of a square a second. */
 const REACH = 42;
+/** A square catches only this near a road's middle, m: in reach of an engine on it. */
+const FIRE_ROAD = 34;
+/** Engines sent together leave this far apart, s; keep this far behind one another, m; spray from spots this far apart, m. */
+const ENGINE_GAP = 6;
+const FOLLOW = 16;
+const SPOT_APART = 14;
 const DOUSE = 0.22;
 /** Nobody there in this long, s: it burns itself out slowly. */
 const BURN_OUT_AFTER = 300;
 /** The ambulance in the traffic: one at a time, no sooner than this apart, s. */
 const AMB_EVERY = [150, 330];
 
-const FLAMES_PER = 3;
+const FLAMES_PER = 5;
 /**
  * The roads they take: down an alley only if there is truly no other way. Wexbury's fire engine was routed down Pump Alley (7 m)
  * and spent a minute and a half wedged at the mouth of it.
@@ -92,7 +96,9 @@ export class Emergency {
     if (lm.fire && lm.fire.site) {
       const f = lm.fire;
       this.station = f;
-      this.engines.push(new Responder(game, 'fireengine', spot(f, -6, -6)));
+      // Three, one in front of each bay: "just keep the 3 fire engines just there. You don't need to spawn the other 2 in." Made at the
+      // station when called, they appeared in front of a player waiting there.
+      for (const u of [-6, -12, 0]) this.engines.push(new Responder(game, 'fireengine', spot(f, u, -6)));
     }
     this._buildFx();
   }
@@ -154,7 +160,9 @@ export class Emergency {
       if (!h || h.at === v._emsSeen || v === p || v.remote) continue;
       v._emsSeen = h.at;
       if (h.ground || h.edge) continue;
-      const near = dist2(v.position.x, v.position.z, p.position.x, p.position.z) < EMS_YOURS;
+      // Yours: your car jolted at the same moment, close by, and nothing else closer (a fire engine into a car beside you is not you).
+      const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+      const near = gap < 3 && !!p.lastHit && Math.abs(p.lastHit.at - h.at) < 300 && !(g.crashes && g.crashes._otherNearer(v, gap));
       if (v.isService) continue;
       if (!(h.dv > (window.__emsHit || EMS_HIT))) continue;
       const unit = v.isPolice ? g.dispatcher.units.find((u) => u.vehicle === v)
@@ -206,8 +214,12 @@ export class Emergency {
   _burnable(x, z) {
     const g = this.game, map = g.world.__map;
     if (map && map.clearAt && map.clearAt(x, z)) return false;
-    const s = g.graph.nearestEdge(x, z, 30);
-    if (s && s.dist < s.edge.width * 0.5 + 4) return false;
+    // Off the road, but within a hose's reach of one: the engines stay on the roads ("one of them just hit a tree and got stuck in a
+    // tree. Because obviously they're quite big"), so a square they could not reach from one does not catch.
+    const any = g.graph.nearestEdge(x, z, 30);
+    if (any && any.dist < any.edge.width * 0.5 + 4) return false;
+    const s = this._sprayRoad(x, z);
+    if (!s || s.dist > FIRE_ROAD) return false;
     if (g.garage && g.garage.covers(x, z, 4)) return false;
     if (g.landmarks && g.landmarks.covers(x, z, 4)) return false;
     return true;
@@ -304,27 +316,70 @@ export class Emergency {
     }
   }
 
-  /** `n` engines to the fire: the one at the station, and the rest made there, as soon as there is room. */
+  /** `n` engines to the fire, from those at home, ENGINE_GAP s apart so they leave in a line rather than into each other. */
   _sendEngines(n) {
-    const f = this.fire, st = this.station;
-    const bays = [spot(st, -6, -6), spot(st, -12, -6), spot(st, 0, -6)];
-    for (let k = 0; k < n; k++) {
-      let e = this.engines.find((x) => x.state === 'home');
-      if (!e) {
-        // Not on top of you, if you are parked in that bay.
-        const bay = bays.find((b, i) => i >= k % bays.length && this._bayFree(b)) || bays.find((b) => this._bayFree(b));
-        if (!bay) continue;
-        e = new Responder(this.game, 'fireengine', bay, true, bays[0]);
-        if (!e.v) continue;
-        this.engines.push(e);
-      }
-      e.send({ x: f.x, z: f.z }, 0, true, k * 4);
+    const f = this.fire;
+    let k = 0;
+    for (const e of this.engines) {
+      if (k >= n) break;
+      if (e.state !== 'home' || !e.v || e.v.removed) continue;
+      e.send({ x: f.x, z: f.z }, 0, true, k * ENGINE_GAP);
+      k++;
     }
   }
 
-  /** No car within 3.5 m of a bay's middle (the bays are 6 m apart). */
-  _bayFree(b) {
-    return !this.game.vehicles.some((v) => !v.removed && !v.isAircraft && dist2(v.position.x, v.position.z, b.x, b.z) < 3.5);
+  /**
+   * Where `r` should stop to spray: the point on the road nearest a burning square, nearest first, at least SPOT_APART from where the
+   * other engines are or are going.
+   */
+  sprayFrom(r, from) {
+    const f = this.fire, g = this.game;
+    if (!f) return null;
+    const cells = [...f.cells.values()].filter((c) => c.burning)
+      .sort((a, b) => dist2(a.x, a.z, from.x, from.z) - dist2(b.x, b.z, from.x, from.z));
+    const taken = (at) => this.engines.some((o) => o !== r && o.state !== 'home' && o.v && (
+      (o.aim && dist2(o.aim.x, o.aim.z, at.x, at.z) < SPOT_APART) || dist2(o.v.position.x, o.v.position.z, at.x, at.z) < SPOT_APART));
+    let first = null;
+    for (const c of cells) {
+      const s = this._sprayRoad(c.x, c.z);
+      if (!s) continue;
+      const at = { x: s.x, z: s.z, edge: s.edge, along: s.along };
+      first = first || at;
+      if (!taken(at)) return at;
+    }
+    if (!first) return null;
+    // Every square's nearest spot taken (a fire along one short stretch): along the road from the nearest, either way, while the hose
+    // still reaches something. Two of Haldon's three stopped on the same spot.
+    const e = first.edge;
+    for (let k = 1; k <= 4; k++) {
+      for (const sgn of [1, -1]) {
+        const along = first.along + sgn * k * SPOT_APART;
+        if (along < 2 || along > e.length - 2) continue;
+        const pt = pointAlong(e, along);
+        const at = { x: pt.x, z: pt.z, edge: e, along };
+        if (!taken(at) && this.nearestBurning(at.x, at.z, REACH - 4)) return at;
+      }
+    }
+    return first;
+  }
+
+  /**
+   * The nearest road an engine can stand on to reach (x, z): not a farm track or an alley (Haldon's three all went for a spot on
+   * Drovers Lane, a track, and milled about at the end of it). Null if none within FIRE_ROAD + 10.
+   */
+  _sprayRoad(x, z) {
+    const g = this.game, R = FIRE_ROAD + 10;
+    let best = null;
+    for (const e of g.graph.edgesNear(x, z, R)) {
+      if (e.dead || e.cut || e.kind === 'track' || e.kind === 'alley' || e.width < 6) continue;
+      for (const seg of e.segs) {
+        const dx = seg.b.x - seg.a.x, dz = seg.b.z - seg.a.z, L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - seg.a.x) * dx + (z - seg.a.z) * dz) / L2));
+        const px = seg.a.x + dx * t, pz = seg.a.z + dz * t, d = Math.hypot(px - x, pz - z);
+        if (d < R && (!best || d < best.dist)) best = { edge: e, x: px, z: pz, dist: d, along: seg.start + t * seg.len };
+      }
+    }
+    return best;
   }
 
   /** The burning square nearest a point within `reach`, or null. */
@@ -373,7 +428,6 @@ export class Emergency {
     if (this.ambulance) this.ambulance.update(dt, this);
     for (const e of this.engines) e.update(dt, this);
     // Extra engines gone home are put away.
-    this.engines = this.engines.filter((e) => !(e.extra && e.done));
     this._fireUpdate(dt);
     this._ambientUpdate(dt);
     this._drawFx(dt);
@@ -391,12 +445,10 @@ export class Emergency {
   _buildFx() {
     const scene = this.game.scene;
     const cap = FIRE_BIG[1] + 4;
-    // Flames: two crossed quads, additive, one instance per flame.
-    const a = new THREE.PlaneGeometry(1, 1);
-    a.translate(0, 0.5, 0);
-    const b = a.clone();
-    b.rotateY(Math.PI / 2);
-    const geo = mergeTwo(a, b);
+    // Flames: one card each, turned to the camera every frame, additive. Two crossed cards showed their edges and read as flat X
+    // shapes: "the fire doesn't look very good".
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.translate(0, 0.5, 0);
     const flameMat = new THREE.MeshBasicMaterial({
       map: flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
     });
@@ -417,12 +469,35 @@ export class Emergency {
     this.scorch.frustumCulled = false;
     this.scorch.count = 0;
     scene.add(this.scorch);
+    // The ground lit orange under what is burning.
+    const gg = new THREE.PlaneGeometry(CELL * 2.6, CELL * 2.6);
+    gg.rotateX(-Math.PI / 2);
+    this.glow = new THREE.InstancedMesh(gg, new THREE.MeshBasicMaterial({
+      map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+    }), cap);
+    this.glow.renderOrder = 2;
+    this.glow.frustumCulled = false;
+    this.glow.count = 0;
+    this.glow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.glow);
+    // Embers going up off it.
+    this.embers = points(scene, 220, dotTexture(), 0xffa040, 0.35, 1, THREE.AdditiveBlending);
+    this.embers.material.toneMapped = false;
+    this.embers.renderOrder = 4;
+    this._emberP = Array.from({ length: 220 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
     // Smoke and water: points, their positions in buffers made once.
-    this.smoke = points(scene, 160, smokeTexture(), 0x4a4643, 9, 0.38, THREE.NormalBlending);
+    this.smoke = points(scene, 160, smokeTexture(), 0x3a3633, 14, 0.42, THREE.NormalBlending);
     this.water = points(scene, 360, dotTexture(), 0xcfe8ff, 0.7, 0.85, THREE.NormalBlending);
     this.smoke.renderOrder = 5;
     this.water.renderOrder = 4;
     this._smokeP = Array.from({ length: 160 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+    // Their shaders made now, while loading, not the first time a fire is in view (a 55 ms frame).
+    try {
+      for (const o of [this.flames, this.scorch, this.glow]) o.count = 1;
+      this.game.renderer.compile(scene, this.game.camera);
+      for (const o of [this.flames, this.scorch, this.glow]) o.count = 0;
+    } catch (err) { /* compiled when first drawn, as before */ }
     this._waterP = Array.from({ length: 360 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
   }
 
@@ -430,7 +505,10 @@ export class Emergency {
     if (!this.flames) return;
     const f = this.fire || null, t = this.game.clock;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    let n = 0, ns = 0;
+    let n = 0, ns = 0, ng = 0;
+    // Facing the camera, turned about the upright only.
+    const cam = this.game.camera;
+    const yaw = cam ? Math.atan2(cam.position.x - (f ? f.x : 0), cam.position.z - (f ? f.z : 0)) : 0;
     const cells = f ? f.cells.values() : (this._lastFire && this.game.clock < (this._scorchedUntil || 0) ? this._lastFire.cells.values() : []);
     const burningCells = [];
     for (const c of cells) {
@@ -444,17 +522,45 @@ export class Emergency {
       }
       if (!c.burning) continue;
       burningCells.push(c);
+      // Doused, it dies down: the flames shrink with the heat.
+      const heat = Math.max(0.15, c.heat);
+      q.setFromAxisAngle(_up, yaw);
       for (let k = 0; k < FLAMES_PER; k++) {
-        const ph = c.phase + k * 2.1;
-        const h = (1.6 + 3.4 * c.heat) * (0.82 + 0.25 * Math.sin(t * 9 + ph) + 0.12 * Math.sin(t * 23 + ph * 3));
-        const w = (1.4 + 2.4 * c.heat) * (0.9 + 0.1 * Math.sin(t * 7 + ph));
-        p.set(c.x + Math.cos(ph * 1.7) * CELL * 0.3, c.y, c.z + Math.sin(ph * 1.3) * CELL * 0.3);
-        q.setFromAxisAngle(_up, ph);
-        s.set(w, h, w);
+        const ph = c.phase + k * 2.39;
+        const big = k === 0 ? 1.35 : 0.7 + 0.5 * ((ph * 3.7) % 1);
+        const h = big * (1.4 + 4.2 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
+        const w = big * (1.2 + 2.2 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
+        const r = k === 0 ? 0 : CELL * 0.42;
+        p.set(c.x + Math.cos(ph * 1.7) * r, c.y - 0.1, c.z + Math.sin(ph * 1.7) * r);
+        s.set(w, h, 1);
         m.compose(p, q, s);
         this.flames.setMatrixAt(n++, m);
       }
+      const gk = (0.6 + 0.5 * heat) * (0.92 + 0.08 * Math.sin(t * 11 + c.phase));
+      p.set(c.x, c.y + 0.1, c.z);
+      s.set(gk, 1, gk);
+      m.compose(p, q.identity(), s);
+      this.glow.setMatrixAt(ng++, m);
     }
+    this.glow.count = ng;
+    this.glow.instanceMatrix.needsUpdate = true;
+    // Embers: up fast, drifting, out in a second or two.
+    const ep = this._emberP;
+    let eEmit = burningCells.length ? Math.min(80, burningCells.length * 5) * dt : 0;
+    for (const o of ep) {
+      if (o.life > 0) {
+        o.life -= dt;
+        o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+        o.vx += (Math.random() - 0.5) * 6 * dt; o.vz += (Math.random() - 0.5) * 6 * dt;
+      } else if (eEmit > Math.random()) {
+        eEmit -= 1;
+        const c = burningCells[Math.floor(Math.random() * burningCells.length)];
+        o.life = 0.8 + Math.random() * 1.4;
+        o.x = c.x + (Math.random() - 0.5) * CELL; o.y = c.y + 1 + Math.random() * 2; o.z = c.z + (Math.random() - 0.5) * CELL;
+        o.vx = (Math.random() - 0.5) * 1.5; o.vy = 3 + Math.random() * 4; o.vz = (Math.random() - 0.5) * 1.5;
+      }
+    }
+    writePoints(this.embers, ep);
     this.flames.count = n;
     this.flames.instanceMatrix.needsUpdate = true;
     this.scorch.count = ns;
@@ -506,6 +612,18 @@ export class Emergency {
 
 const _up = new THREE.Vector3(0, 1, 0);
 
+/** The point `along` m down an edge's polyline. */
+function pointAlong(e, along) {
+  for (const s of e.segs) {
+    if (along <= s.start + s.len) {
+      const t = Math.max(0, Math.min(1, (along - s.start) / (s.len || 1)));
+      return { x: s.a.x + (s.b.x - s.a.x) * t, z: s.a.z + (s.b.z - s.a.z) * t };
+    }
+  }
+  const s = e.segs[e.segs.length - 1];
+  return { x: s.b.x, z: s.b.z };
+}
+
 /** A parking place in a landmark's lot: the point, and nose to the road. */
 function spot(lm, u, v) {
   const w = lm.toWorld(u, v);
@@ -514,19 +632,18 @@ function spot(lm, u, v) {
 
 /**
  * One ambulance or fire engine: home (parked), going (lights and siren), there (lights; a fire engine sprays), back (none),
- * home again. `extra`: an engine made for one fire, put away when it gets back (`done`).
+ * home again.
  */
 class Responder {
-  constructor(game, kind, home, extra = false, returnTo = null) {
+  constructor(game, kind, home) {
     this.game = game;
     this.kind = kind;
     this.home = home;
-    this.extra = extra;
-    this.returnTo = returnTo || home;
+    this.returnTo = home;
     this.state = 'home';
     this.done = false;
     const y = game.groundAt ? game.groundAt(home.x, home.z) : 0;
-    this.v = game.createVehicle(kind, kind, { x: home.x, y: y + 1.2, z: home.z }, home.heading, extra ? { spawn: true } : {});
+    this.v = game.createVehicle(kind, kind, { x: home.x, y: y + 1.2, z: home.z }, home.heading, {});
     if (!this.v) return;
     this.v.isService = kind;
     this.v.serviceUnit = this;
@@ -552,7 +669,6 @@ class Responder {
     this.v.serviceLit = true;
     this.repath = 0;
     this.aim = null;
-    this.direct = false;
     this.driver.setPath([]);
   }
 
@@ -582,14 +698,51 @@ class Responder {
       // Not every 3 s as Crashes._drive does: a long fire engine a little past a turn was given the way back round, then the way
       // on, and sat at a Wexbury junction for 25 s deciding. The driver asks again itself when it is off its path (needsRepath).
       this.repath = REPATH;
-      const n = g.graph.nearestNode(to.x, to.z);
+      const e = to.edge;
+      const n = e ? g.graph.nodes[to.along < e.length * 0.5 ? e.a : e.b] : g.graph.nearestNode(to.x, to.z);
       g.graph.queryY = v.position.y - 0.9;
       const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, 3.0, Infinity, v.speed, 9, BIG_ROADS);
       g.graph.queryY = null;
-      if (pts && pts.length > 1) d.setPath(pts);
+      if (pts && pts.length > 1) d.setPath(this._onTo(pts, n, to));
     }
-    v.setControls(d.hasPath ? d.followPath(dt, cap) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
+    v.setControls(d.hasPath ? d.followPath(dt, this._follow(cap)) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
     return false;
+  }
+
+  /**
+   * The route runs to a junction; a spot part way along a road (Emergency.sprayFrom gives its edge) is driven on to along that road,
+   * from whichever end the route arrives at.
+   */
+  _onTo(pts, n, to) {
+    const e = to.edge;
+    if (!e || (e.a !== n.id && e.b !== n.id)) return pts;
+    const line = e.a === n.id ? e.points : e.points.slice().reverse();
+    const stop = e.a === n.id ? to.along : e.length - to.along;
+    const out = pts.slice();
+    let run = 0;
+    for (let i = 1; i < line.length; i++) {
+      run += Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z);
+      if (run >= stop) break;
+      out.push({ x: line[i].x, z: line[i].z });
+    }
+    out.push({ x: to.x, z: to.z });
+    return out;
+  }
+
+  /** Another of them just ahead in the same lane: no faster than it, and stopped if close. In a line, not into its back. */
+  _follow(cap) {
+    const v = this.v, em = this.game.emergency;
+    if (!em) return cap;
+    for (const o of [em.ambulance, ...em.engines]) {
+      const ov = o && o !== this && o.v;
+      if (!ov || ov.removed) continue;
+      const dx = ov.position.x - v.position.x, dz = ov.position.z - v.position.z;
+      const ahead = dx * v.forward.x + dz * v.forward.z, side = Math.abs(dx * v.forward.z - dz * v.forward.x);
+      const gap = ahead - (v.spec.dims.l + ov.spec.dims.l) * 0.5;
+      if (ahead <= 0 || side > 3.2 || gap > FOLLOW) continue;
+      cap = Math.min(cap, gap < 5 ? 0 : Math.max(0, ov.speed - 1 + (gap - 5) * 0.4));
+    }
+    return cap;
   }
 
   /**
@@ -599,16 +752,26 @@ class Responder {
    */
   _unstick(dt) {
     const g = this.game, v = this.v, d = this.driver;
-    const driving = (this.state === 'going' || this.state === 'back') && d.hasPath && !this.direct;
+    const driving = (this.state === 'going' || this.state === 'back') && d.hasPath;
     if (!driving || v.speed > 2.5) { this.stuckFor = 0; return; }
     this.stuckFor = (this.stuckFor || 0) + dt;
     if (this.stuckFor < STUCK_FOR || (this.stuckFor < STUCK_SEEN && g.seenByAnyone(v.position))) return;
     this.stuckFor = 0;
-    const pts = d.path, i = Math.min(pts.length - 2, d.pathIndex + 3);
-    if (i < 0) return;
-    const a = pts[i], b = pts[i + 1];
-    const y = g.groundAt ? g.groundAt(a.x, a.z) : v.position.y;
-    v.teleport({ x: a.x, y: y + 1.0, z: a.z }, Math.atan2(b.x - a.x, b.z - a.z));
+    // Somewhere clear on it: put down inside another engine, "they got it stuck, and it was a bit of a mess".
+    const pts = d.path;
+    let put = null;
+    for (let i = d.pathIndex + 3; i < Math.min(pts.length - 1, d.pathIndex + 30) && !put; i++) {
+      const a = pts[i], b = pts[i + 1], heading = Math.atan2(b.x - a.x, b.z - a.z);
+      const y = g.groundAt ? g.groundAt(a.x, a.z) : v.position.y;
+      const pos = { x: a.x, y: y + 1.0, z: a.z };
+      // (Not counting itself: for the moment of asking, out of the list Game._footprintFree reads.)
+      v.removed = true;
+      const free = g._footprintFree(v.spec, pos, heading);
+      v.removed = false;
+      if (free) put = { pos, heading };
+    }
+    if (!put) return;
+    v.teleport(put.pos, put.heading);
     v.setVelocity({ x: 0, y: 0, z: 0 });
     if (v.gear < 0) v.gear = 1;
     d.reverseTimer = 0;
@@ -632,23 +795,20 @@ class Responder {
     this._unstick(dt);
     if (this.state === 'going') {
       if (this.fire) {
-        // To the road nearest the nearest burning square, then off it if the fire is further than the hose reaches.
+        // To a spot on the road in reach of the fire, and never off it. One the other engines have not taken, so they do not pile into
+        // each other ("the fire engines kept on crashing into each other").
         const c = em.nearestBurning(v.position.x, v.position.z);
         if (!c) { this.goHome(); return; }
-        const inReach = dist2(c.x, c.z, v.position.x, v.position.z) < REACH;
-        if (inReach && v.speed < 4) { this.state = 'there'; this._hold(); return; }
-        // Where to go, picked once a trip: the road nearest the fire's burning edge as it was. Picked again every frame, as the fire
-        // spread and the engine moved, it swapped between roads either side of it and the engine went round in circles.
-        if (!this.aim || !em.nearestBurning(this.aim.x, this.aim.z, REACH * 1.5)) {
-          const snap = g.graph.nearestEdge(c.x, c.z, 200);
-          // At the road and still out of reach: across the grass to it.
-          // The road nearest it, however far: the node nearest a square out in a field was a dead end 180 m off at Wexbury.
-          this.aimRoad = !this.direct && !!snap;
-          this.aim = this.aimRoad ? { x: snap.x, z: snap.z } : { x: c.x, z: c.z };
+        const inReach = !!em.nearestBurning(v.position.x, v.position.z, REACH - 4);
+        if (inReach && v.speed < 4 && this.aim && dist2(v.position.x, v.position.z, this.aim.x, this.aim.z) < 25) { this.state = 'there'; this._hold(); return; }
+        if (!this.aim || !em.nearestBurning(this.aim.x, this.aim.z, REACH - 4)) {
+          this.aim = em.sprayFrom(this, v.position);
           this.repath = 0;
+          if (!this.aim) { this.goHome(); return; }
         }
-        if (inReach && !this.aimRoad) { this.state = 'there'; this._hold(); return; }
-        if (this._drive(this.aim, dt, this.aimRoad ? 4 : REACH * 0.6, PACE * 0.85) && !inReach) { this.aim = null; this.direct = true; }
+        if (this._drive(this.aim, dt, 4, PACE * 0.85)) {
+          if (inReach) { this.state = 'there'; this._hold(); } else this.aim = null;
+        }
         return;
       }
       if (this._drive(this.to, dt, ARRIVE)) { this.state = 'there'; this.t = 0; v.sirenOn = false; }
@@ -669,6 +829,7 @@ class Responder {
           }
         } else if (em.nearestBurning(v.position.x, v.position.z)) {
           this.state = 'going';
+          this.aim = null;
           v.sirenOn = false;
         } else this.goHome();
         return;
@@ -682,11 +843,6 @@ class Responder {
       const there = this._drive(h, dt, 3, PACE * 0.7);
       const close = dist2(v.position.x, v.position.z, h.x, h.z) < HOME_SNAP + v.spec.dims.l * 0.5;
       if ((there || close) && v.speed < 2) {
-        if (this.extra) {
-          // Made for this fire: put away, once out of sight.
-          if (!g.seenByAnyone(v.position)) { g.removeVehicle(v); this.done = true; }
-          return;
-        }
         const y = g.groundAt ? g.groundAt(h.x, h.z) : v.position.y;
         v.teleport({ x: h.x, y: y + 1.0, z: h.z }, h.heading);
         v.setVelocity({ x: 0, y: 0, z: 0 });
@@ -698,23 +854,6 @@ class Responder {
 }
 
 // ------------------------------------------------------------------ pieces
-
-function mergeTwo(a, b) {
-  const g = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv']) {
-    const x = a.attributes[name], y = b.attributes[name];
-    const arr = new Float32Array(x.array.length + y.array.length);
-    arr.set(x.array, 0);
-    arr.set(y.array, x.array.length);
-    g.setAttribute(name, new THREE.BufferAttribute(arr, x.itemSize));
-  }
-  const ia = a.index.array, ib = b.index.array, off = a.attributes.position.count;
-  const idx = new Uint16Array(ia.length + ib.length);
-  idx.set(ia, 0);
-  for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + off;
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
-}
 
 function points(scene, n, map, colour, size, opacity, blending) {
   const geo = new THREE.BufferGeometry();
@@ -745,22 +884,41 @@ function canvasTex(w, h, draw) {
   return t;
 }
 
+/** A flame: three tongues, white-yellow at the root, orange, a red tip fading out. */
 function flameTexture() {
-  return canvasTex(64, 128, (g, w, h) => {
-    const grd = g.createRadialGradient(w / 2, h * 0.8, 2, w / 2, h * 0.62, h * 0.55);
-    grd.addColorStop(0, 'rgba(255,250,200,1)');
-    grd.addColorStop(0.25, 'rgba(255,200,60,0.95)');
-    grd.addColorStop(0.55, 'rgba(255,110,20,0.7)');
-    grd.addColorStop(0.85, 'rgba(200,40,10,0.25)');
-    grd.addColorStop(1, 'rgba(120,20,0,0)');
+  return canvasTex(128, 256, (g, w, h) => {
+    const tongue = (cx, top, half, a) => {
+      const grd = g.createLinearGradient(0, h, 0, top);
+      grd.addColorStop(0, `rgba(255,245,200,${a})`);
+      grd.addColorStop(0.2, `rgba(255,205,80,${a})`);
+      grd.addColorStop(0.55, `rgba(255,120,25,${a * 0.85})`);
+      grd.addColorStop(0.85, `rgba(200,45,10,${a * 0.35})`);
+      grd.addColorStop(1, 'rgba(120,20,0,0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.moveTo(cx, top);
+      g.bezierCurveTo(cx + half * 0.3, top + h * 0.25, cx + half * 1.1, h * 0.62, cx + half * 0.75, h * 0.92);
+      g.quadraticCurveTo(cx, h * 1.02, cx - half * 0.75, h * 0.92);
+      g.bezierCurveTo(cx - half * 1.1, h * 0.62, cx - half * 0.3, top + h * 0.25, cx, top);
+      g.fill();
+    };
+    g.filter = 'blur(3px)';
+    tongue(w * 0.32, h * 0.22, w * 0.2, 0.7);
+    tongue(w * 0.7, h * 0.3, w * 0.18, 0.7);
+    tongue(w * 0.5, h * 0.02, w * 0.3, 0.95);
+    g.filter = 'none';
+  });
+}
+
+/** Orange light on the ground, brightest in the middle. */
+function glowTexture() {
+  return canvasTex(64, 64, (g, w) => {
+    const grd = g.createRadialGradient(w / 2, w / 2, 1, w / 2, w / 2, w / 2);
+    grd.addColorStop(0, 'rgba(255,140,40,0.55)');
+    grd.addColorStop(0.5, 'rgba(255,90,20,0.22)');
+    grd.addColorStop(1, 'rgba(255,60,10,0)');
     g.fillStyle = grd;
-    // A tongue: narrow at the top.
-    g.beginPath();
-    g.moveTo(w * 0.5, 0);
-    g.quadraticCurveTo(w * 0.95, h * 0.55, w * 0.78, h);
-    g.lineTo(w * 0.22, h);
-    g.quadraticCurveTo(w * 0.05, h * 0.55, w * 0.5, 0);
-    g.fill();
+    g.fillRect(0, 0, w, w);
   });
 }
 
