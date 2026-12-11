@@ -25,6 +25,8 @@ import { dist2 } from '../util/math.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
 export const EMS_HIT = 15;
+/** You knocking the ambulance or a fire engine this hard, m/s: reported (Crashes.serviceHit). As a crash with a traffic car. */
+const SERVICE_HIT = 2.5;
 /** Your car within this of the one hit, m: yours. */
 const EMS_YOURS = 12;
 /** The ambulance: stops this far short, m; waits there, s; drives at most this fast, m/s. */
@@ -42,6 +44,12 @@ const HOME_SNAP = 7;
 const FIRE_FIRST = 240;
 const FIRE_EVERY = [420, 720];
 const FIRE_FROM = [250, 800];
+/** Stopped this near the fire station, m, this long, s: a fire, this far from it, m (Emergency._fireUpdate). */
+const STATION_NEAR = 70;
+const STATION_WAIT = 8;
+const STATION_FIRE = [450, 1100];
+/** Not again for this long after the last one went out, s. */
+const STATION_AGAIN = 60;
 /** Its squares, m; how many it grows to (small, big); how fast a square catches and spreads. */
 const CELL = 7;
 const FIRE_SMALL = [10, 18];
@@ -124,12 +132,31 @@ export class Emergency {
   _watchHits() {
     const g = this.game, p = g.player;
     if (!p || p.isAircraft || g.daily) return;
+    // You into the ambulance or a fire engine, a knock or more by your own car's jolt (theirs is small: 4-6.5 t): the police come to
+    // look (Crashes.serviceHit).
+    const ph = p.lastHit;
+    if (ph && ph.at !== this._playerHit) {
+      this._playerHit = ph.at;
+      if (!ph.ground && !ph.edge && ph.dv > SERVICE_HIT && g.crashes) {
+        for (const r of [this.ambulance, ...this.engines]) {
+          const v = r && r.v;
+          if (!v || v.removed) continue;
+          const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
+          // Yours, not its: parked or stopped at the call, or you the faster. Waiting on the station's apron as they pulled out, the
+          // engine nudging you was you hitting a fire engine.
+          const still = r.state === 'home' || r.state === 'there' || r.delay > 0;
+          if (gap < 2.5 && (still || p.speed > v.speed + 2)) { g.crashes.serviceHit(v); break; }
+        }
+      }
+    }
     for (const v of g.vehicles) {
       const h = v.lastHit;
-      if (!h || h.at === v._emsSeen || v === p || v.isService || v.remote) continue;
+      if (!h || h.at === v._emsSeen || v === p || v.remote) continue;
       v._emsSeen = h.at;
-      if (h.ground || h.edge || !(h.dv > (window.__emsHit || EMS_HIT))) continue;
+      if (h.ground || h.edge) continue;
       const near = dist2(v.position.x, v.position.z, p.position.x, p.position.z) < EMS_YOURS;
+      if (v.isService) continue;
+      if (!(h.dv > (window.__emsHit || EMS_HIT))) continue;
       const unit = v.isPolice ? g.dispatcher.units.find((u) => u.vehicle === v)
         || (g.sideUnits ? g.sideUnits().find((u) => u.vehicle === v) : null) : null;
       if (v.isPolice) {
@@ -154,9 +181,9 @@ export class Emergency {
 
   // ------------------------------------------------------------------ fires
 
-  /** Somewhere among trees, off the roads, FIRE_FROM from you. */
-  _fireSite() {
-    const g = this.game, p = g.player;
+  /** Somewhere among trees, off the roads, `range` from `from` (you). */
+  _fireSite(from = this.game.player.position, range = FIRE_FROM) {
+    const g = this.game;
     if (!this._trees) {
       this._trees = [];
       g.world.forEachCollider((c) => {
@@ -167,8 +194,8 @@ export class Emergency {
       const t = this._trees.length ? this._trees[Math.floor(Math.random() * this._trees.length)]
         : { x: (Math.random() * 2 - 1) * 900, z: (Math.random() * 2 - 1) * 900 };
       const x = t.x + (Math.random() - 0.5) * 10, z = t.z + (Math.random() - 0.5) * 10;
-      const d = dist2(x, z, p.position.x, p.position.z);
-      if (d < FIRE_FROM[0] || d > FIRE_FROM[1]) continue;
+      const d = dist2(x, z, from.x, from.z);
+      if (d < range[0] || d > range[1]) continue;
       if (!this._burnable(x, z)) continue;
       return { x, z };
     }
@@ -216,6 +243,20 @@ export class Emergency {
     const g = this.game, f = this.fire;
     if (!f) {
       this.nextFire -= dt;
+      // Waiting at the fire station for them to come out: "if I'm in front of the fire station or near it, then the fire should just
+      // start then ... across the map or something somewhere else ... I was trying to wait in there, waiting for the fire engine."
+      // Stopped within STATION_NEAR of it for STATION_WAIT s, with the engine home: a fire now, STATION_FIRE from the station.
+      const st = this.station && this.station.site, p = g.player, home = this.engines.every((e) => e.state === 'home');
+      const waiting = st && home && g.clock - (this._outAt ?? -1e9) > STATION_AGAIN && p.speed < 3 && dist2(p.position.x, p.position.z, st.cx, st.cz) < STATION_NEAR;
+      this.waitedAt = waiting ? (this.waitedAt || 0) + dt : 0;
+      if (this.waitedAt >= STATION_WAIT && !g.daily && !g.outcome) {
+        this.waitedAt = 0;
+        if (this.startFire(this._fireSite({ x: st.cx, z: st.cz }, STATION_FIRE))) {
+          this.fire.reportAt = 4;
+          this.nextFire = FIRE_EVERY[0] + Math.random() * (FIRE_EVERY[1] - FIRE_EVERY[0]);
+        }
+        return;
+      }
       if (this.nextFire <= 0 && !g.daily && !g.outcome) {
         this.nextFire = FIRE_EVERY[0] + Math.random() * (FIRE_EVERY[1] - FIRE_EVERY[0]);
         this.startFire();
@@ -259,6 +300,7 @@ export class Emergency {
       f.out = true;
       this.fire = null;
       this._lastFire = f;
+      this._outAt = g.clock;
     }
   }
 
@@ -269,12 +311,20 @@ export class Emergency {
     for (let k = 0; k < n; k++) {
       let e = this.engines.find((x) => x.state === 'home');
       if (!e) {
-        e = new Responder(this.game, 'fireengine', bays[k % bays.length], true, bays[0]);
+        // Not on top of you, if you are parked in that bay.
+        const bay = bays.find((b, i) => i >= k % bays.length && this._bayFree(b)) || bays.find((b) => this._bayFree(b));
+        if (!bay) continue;
+        e = new Responder(this.game, 'fireengine', bay, true, bays[0]);
         if (!e.v) continue;
         this.engines.push(e);
       }
       e.send({ x: f.x, z: f.z }, 0, true, k * 4);
     }
+  }
+
+  /** No car within 3.5 m of a bay's middle (the bays are 6 m apart). */
+  _bayFree(b) {
+    return !this.game.vehicles.some((v) => !v.removed && !v.isAircraft && dist2(v.position.x, v.position.z, b.x, b.z) < 3.5);
   }
 
   /** The burning square nearest a point within `reach`, or null. */

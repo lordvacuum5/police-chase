@@ -573,6 +573,10 @@ export const SPECS = {
     mass: 4000,
     frontWeight: 0.55,
     dims: { w: 2.4, h: 2.6, l: 7.0 },
+    // The model's middle is behind the centre of mass (more weight on the front axle): its box measured 0.61 m back of it.
+    // Centred, the box stuck out that far in front of the bonnet: "when I went in front of the fire engine ... the game thinks
+    // it's much longer than it actually is."
+    colliderZ: -0.61,
     colliderY: 0.72,
     wheelbase: 4.2,
     trackFront: 1.75,
@@ -620,6 +624,10 @@ export const SPECS = {
     mass: 6500,
     frontWeight: 0.55,
     dims: { w: 2.5, h: 2.8, l: 10.0 },
+    // The model's middle is behind the centre of mass (more weight on the front axle): its box measured 0.91 m back of it.
+    // Centred, the box stuck out that far in front of the bonnet: "when I went in front of the fire engine ... the game thinks
+    // it's much longer than it actually is."
+    colliderZ: -0.91,
     colliderY: 0.72,
     wheelbase: 5.2,
     trackFront: 2.05,

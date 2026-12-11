@@ -326,6 +326,20 @@ export class Crashes {
   }
 
   /**
+   * You hit the ambulance or a fire engine (game/emergency.js), parked or out on a call: "if I hit the fire engine, the police should
+   * go and have a look because they don't seem to care at the moment." As a parked car: reported, a car sent, a ticket if you are
+   * there, on file as a hit and run if you are not.
+   */
+  serviceHit(v) {
+    if (!this._allowed() || this.scenes.some((s) => s.car === v)) return;
+    this._count(v);
+    if (this.scenes.length >= MAX_SCENES) return;
+    const at = { x: v.position.x, y: v.position.y, z: v.position.z };
+    this.scenes.push({ kind: 'service', what: v.isService, car: v, at, t: 0, unit: null, phase: 'reporting', delay: reportDelay(), got: 0,
+      blip: 0, wait: 0, seen: this._asSeen() });
+  }
+
+  /**
    * Somebody saw `what` ('redlight' or 'dangerous') at `at` and is phoning it in. Whether anybody did is the caller's (Game's
    * witnesses). Your car as it is now goes with the report.
    */
@@ -365,6 +379,17 @@ export class Crashes {
       this._attending(u);
       return;
     }
+    if (s.kind === 'service') {
+      g.say(`crashService-${s.what}`, s.what === 'ambulance' ? [
+        (x) => `Control, any units, a vehicle has collided with an ambulance ${x.road}. Any unit to attend.`,
+        (x) => `Control, report of a car hitting an ambulance ${x.road}. Unit to attend.`,
+      ] : [
+        (x) => `Control, any units, a vehicle has collided with a fire engine ${x.road}. Any unit to attend.`,
+        (x) => `Control, report of a car hitting a fire engine ${x.road}. Unit to attend.`,
+      ], { road: g.roadName(at) }, false, { every: 15 });
+      this._attending(u);
+      return;
+    }
     g.say('crashParked', [
       (x) => `Control, any units, a car alarm going off ${x.road}. Damage to a parked vehicle.`,
       (x) => `Control, report of a parked car hit ${x.road}. Any unit to attend.`,
@@ -392,7 +417,7 @@ export class Crashes {
         ], { cs: u.callsign }, false, { every: 15 });
       } else {
         // Gone, and only now: on file.
-        this._file(s.kind === 'witness' ? s.what : 'parked', s.seen);
+        this._file(s.kind === 'witness' ? s.what : s.kind === 'service' ? 'hitrun' : 'parked', s.seen);
         s.phase = 'wait';
         g.say('crashGone', [
           (x) => `${x.cs}, on scene. Driver's left. I've got a description of the vehicle.`,
@@ -411,7 +436,7 @@ export class Crashes {
     if (s.phase === 'toyou') {
       // Up beside you, slowly; never into you (it stops short). Gone off before it reaches you: on file, as if gone.
       if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > TICKET_NEAR * 2) {
-        this._file(s.kind === 'witness' ? s.what : 'parked', s.seen);
+        this._file(s.kind === 'witness' ? s.what : s.kind === 'service' ? 'hitrun' : 'parked', s.seen);
         this._end(s);
         return;
       }

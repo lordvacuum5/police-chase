@@ -12138,3 +12138,28 @@ after the arrest the units stand down and drive off on patrol. Measured: six uni
 
 On the map: "you don't need to actually have to write it ... the symbols have been enough". The names under the hospital, fire station
 and garages on the opened-up map are gone.
+
+### The fire engine's real length, hitting one, a respray and a roof rack, waiting at the fire station (2026-12-11)
+
+"When I went in front of the fire engine ... the game thinks it's much longer than it actually is." Its box was centred on the
+centre of mass, which sits ahead of the model's middle (more weight on the front axle): measured, the model runs -5.91 to +4.09 m
+along it, the box ran -5.0 to +5.0, so it stuck out 0.9 m past the front bumper. The ambulance's 0.6 m. Both moved back (colliderZ
+-0.91, -0.61) and checked: the box now -5.91 to +4.09.
+
+"If I hit the fire engine, the police should go and have a look because they don't seem to care." A knock on the ambulance or a fire
+engine (your car's jolt over 2.5 m/s, as a crash with a traffic car; theirs is small at 4-6.5 t), parked or stopped at a call or with
+you the faster, is reported as a parked car is: "a vehicle has collided with a fire engine on ...", a unit sent, a ticket if you are
+there, on file as a hit and run if not. The first try counted the engine pulling out of the station into the player waiting on the
+apron as the player hitting it; now it has to be standing still or slower. Measured: into the parked ambulance at 4.4 m/s, reported
+and a unit on its way.
+
+"I hit a civilian car. Then, before the police got there or got my description, I respray painted my car and changed [it] to a roof
+rack, and the police still recognised my car ... the witness saw me without a roof rack." The report did carry the car as it was at
+the hit; but any car of the same make was "half known" (a 50% chance a unit comes to look), however much of it had changed. Now one
+change, the paint or the parts that show, is half known as before; both is another car to them (KnownCar.halfKnown). Checked: same
+car known; paint only, rack only half known; both not known.
+
+"If I'm in front of the fire station or near it, then the fire should just start then, and across the map ... I was trying to wait in
+there, waiting for the fire engine." Stopped within 70 m of the station for 8 s with the engine home (not within a minute of the last
+fire going out): a fire 450-1100 m from the station, reported 4 s on. Measured on Wexbury: a fire 1036 m away, three engines out (over
+700 m). Extra engines no longer appear in a bay with a car in it.

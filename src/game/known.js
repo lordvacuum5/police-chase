@@ -156,6 +156,18 @@ export class KnownCar {
     return !!(f && p && p.specKey === f.kind && colourOf(p) === f.colour);
   }
 
+  /**
+   * The car on file with one thing changed, the paint or the parts that show: half known (SPOT_PARTIAL). Both changed is another car
+   * to them: "I hit a civilian car. Then, before the police got there or got my description, I respray painted my car and changed
+   * the [looks] to a roof rack, and the police still recognised my car ... the witness saw me without a roof rack."
+   */
+  get halfKnown() {
+    const f = this.file, p = this.game.player;
+    if (!f || !p || p.specKey !== f.kind || this.recognisable) return false;
+    const [paint, parts = ''] = colourOf(p).split('+'), [paintWas, partsWas = ''] = f.colour.split('+');
+    return paint === paintWas || parts === partsWas || !!window.__oldHalfKnown;
+  }
+
   /** What the police think you are in: in a chase what they have seen, else what is on file. */
   get belief() {
     const h = this.game.heat;
@@ -196,7 +208,7 @@ export class KnownCar {
   suspect(u) {
     const g = this.game, p = g.player, f = this.file, d = g.dispatcher;
     if (this.stop) return true;
-    if (!f || !p || p.specKey !== f.kind || g.heat.value > 0 || !u || u.human || !u.vehicle || u.vehicle.disabled || !d.units.includes(u)) return false;
+    if (!f || !p || !(this.recognisable || this.halfKnown) || g.heat.value > 0 || !u || u.human || !u.vehicle || u.vehicle.disabled || !d.units.includes(u)) return false;
     this._start(u);
     return true;
   }
@@ -240,7 +252,7 @@ export class KnownCar {
     // recognise the colour ... It took quite a lot to like make them actually go in pursuit." Driven quietly it passes; driven like
     // the getaway car (Game.wild) with them watching for PARTIAL_WILD_FOR s in a chase, it is the car on file; quietly, but with a
     // unit on your tail all the while, it is too in the end.
-    const partial = !this.recognisable && !!this.file && p.specKey === this.file.kind;
+    const partial = this.halfKnown;
     if (!this.recognisable && !partial) { if (this.stop) this._release(); return; }
 
     if (h.value > 0) {
