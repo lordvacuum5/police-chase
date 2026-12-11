@@ -752,6 +752,30 @@ export class Hud {
     this.roadEl.classList.toggle('off', !name);
   }
 
+  /**
+   * Where the tyre lights were: the way you are facing, and the nearest garage's distance. "I do like the idea of a compass ... just
+   * telling you northeast ... I can tell where the repair station is ... on the map, but maybe I can't tell how far away it is."
+   * North is -z, as on the minimap.
+   */
+  _nav(player) {
+    if (!this.compassEl) { this.compassEl = document.getElementById('compass'); this.garageEl = document.getElementById('garagedist'); }
+    if (!this.compassEl) return;
+    const f = player.forward;
+    const deg = ((Math.atan2(f.x, -f.z) * 180 / Math.PI) + 360) % 360;
+    const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+    if (this.compassEl.textContent !== dir) this.compassEl.textContent = dir;
+    const gs = this.game.garage && this.game.garage.markers;
+    let best = Infinity;
+    if (gs) for (const m of gs) best = Math.min(best, Math.hypot(m.x - player.position.x, m.z - player.position.z));
+    const show = best < Infinity;
+    if (this.garageEl.hidden === show) this.garageEl.hidden = !show;
+    if (show) {
+      const txt = best >= 1000 ? `${(best / 1000).toFixed(1)} km` : `${Math.round(best / 10) * 10} m`;
+      const sp = this.garageEl.lastElementChild;
+      if (sp.textContent !== txt) sp.textContent = txt;
+    }
+  }
+
   /** Gear and the four tyre lights: the car's half of that corner of the HUD. */
   _carGearAndTyres(player) {
     const g = player.gear === -1 ? 'R' : player.gear === 0 ? 'N' : String(player.gear);
@@ -759,6 +783,7 @@ export class Hud {
     if (this.gearLabel && this.gearLabel.textContent !== 'GEAR') {
       this.gearLabel.textContent = 'GEAR';
     }
+    this._nav(player);
     // The tyre lights are gone: "the little symbols ... like the state of your wheels ... I think they're kind of bad."
     if (!this.tyreEls[0]) return;
     for (let i = 0; i < 4; i++) {

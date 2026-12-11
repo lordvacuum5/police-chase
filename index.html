@@ -202,6 +202,13 @@
   #gearbox { text-align: center; padding-bottom: 6px; }
   #gear { font-size: 34px; line-height: 1; font-weight: 600; }
   #gearlabel { font-size: 9px; color: var(--dim); letter-spacing: 2px; margin-top: 2px; }
+  #nav { margin-top: 9px; text-align: center; }
+  #compass { font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #fff; }
+  #garagedist { margin-top: 3px; font-size: 9px; color: var(--dim); white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 3px; }
+  #garagedist i { width: 9px; height: 9px; display: inline-block; background: #35d0a5; border-radius: 2px;
+    -webkit-mask: linear-gradient(#000 0 0) center / 3px 100% no-repeat, linear-gradient(#000 0 0) center / 100% 3px no-repeat;
+            mask: linear-gradient(#000 0 0) center / 3px 100% no-repeat, linear-gradient(#000 0 0) center / 100% 3px no-repeat; }
+  #garagedist[hidden] { display: none; }
   #tyres { display: grid; grid-template-columns: 10px 10px; gap: 3px; margin-top: 10px; justify-content: center; }
   .tyre { width: 10px; height: 14px; border-radius: 2px; background: #2b3038; }
 
@@ -955,6 +962,7 @@
   body.touch #gearbox { padding-bottom: 2px; }
   body.touch #gearlabel { display: none; }
   body.touch #tyres { display: none; }
+  body.touch #nav { margin-top: 4px; }
   body.touch #dmgwrap { margin-top: 6px; width: 48px; }
   body.touch #floodwrap { margin-top: 5px; width: 48px; }
   body.touch #track { top: 58px; }
@@ -1061,6 +1069,8 @@ body.lockdown::after {
     <div id="gearbox">
       <div id="gear">N</div>
       <div id="gearlabel">GEAR</div>
+      <!-- Where you are facing, and how far the nearest garage is (Hud._nav). -->
+      <div id="nav"><div id="compass">N</div><div id="garagedist" title="Nearest garage"><i></i><span>0 m</span></div></div>
       <div id="dmgwrap">
         <div id="dmglabel">DAMAGE</div>
         <div id="dmgbar"><div id="dmgfill"></div></div>

@@ -12035,3 +12035,23 @@ close you sat. Now 50% for the same kind in another colour or parts (SPOT_PARTIA
 15 m (SPOT_CLOSE) a unit that said no thinks again every 8 s (SPOT_CLOSE_AGAIN). Checked in the city, resprayed, a unit held 11 m
 behind: the roll forced to no, then to yes from 2 s on: no look until 8 s, then it came to look.
 allmaps city, Wexbury, Haldon and the daily (city): 0 errors.
+
+### Damage by where it is, and a compass where the tyre lights were (2026-12-11)
+
+"If you have damage to one of the sides of your car, then the steering is a bit off ... a bit wobbly ... if you head on, and the
+front of your car is kind of crushed, then ... the engine should be sort of a bit more spluttery ... slowed down top speed ...
+occasionally it splutters a bit. Because I still want it to be punishment for the damage." On the car you drive, damage no longer
+takes power away overall (`window.__oldDamage` for how it was). Each hit's share goes to the front, back or a side by which way it
+pushed the car (Vehicle.zoneDamage); the garage mends them all. A crushed front holds the top speed to 75% down to 45% of what top
+gear makes at the redline (FRONT_TOP), and cuts the engine out for 0.25-0.6 s up to 0.25 times a second (SPLUTTER_*). A damaged
+side pulls the steering towards it and wobbles it, above 15 km/h (SIDE_PULL 0.012, SIDE_WOBBLE 0.02 rad at full damage). Tried
+first: the limiter lowered (the gearbox never reached it to change up: 35 km/h top at 60% front) and doubled drag (2 km/h off:
+these cars never reach the top that drag sets); the pull at 0.05 rad was 34 degrees off line in 4 s at 30%.
+
+`tests/zonedamage.js`, Haldon's longest road, kept on it: full throttle 25 s, no damage, top 149 km/h; 30% front 137, 3 splutters;
+60% front 102, 4 splutters, 88 at 10 s; 60% on a side 127, none. The old model at 60%: 45 km/h at 10 s, 123 top. Wheel held
+straight at 60 km/h for 4 s: no damage 0 degrees; 30% left 6 degrees, 4 m off line; 60% left 15 degrees, 10 m; 60% right 5 degrees.
+
+"I do like the idea of a compass ... just telling you northeast ... I can tell where the repair station is ... on the map, but maybe
+I can't tell how far away it is." Under the gear: the way you face (N, NE ... ) and the nearest garage's distance.
+allmaps city, Wexbury, Haldon and the daily: 0 errors.

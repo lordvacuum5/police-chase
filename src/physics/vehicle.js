@@ -16,6 +16,16 @@ import { RAPIER, GROUP, groups, raycast, RAY_GROUNDS, RAY_WHEELS, EDGE_FACE } fr
 
 /** Through a hedge: this share of the speed, lost over this many seconds. */
 const HEDGE_LOSS = 0.40;
+/**
+ * Damage by where it is, for the car you drive (Vehicle.zoneDamage). A crushed front: the top speed held to FRONT_TOP of top gear's
+ * redline speed, and the engine cutting out SPLUTTER_RATE times a second at worst, for SPLUTTER_FOR s. A damaged side: the steering pulled
+ * SIDE_PULL rad towards it and wobbling SIDE_WOBBLE rad, each at full damage.
+ */
+const FRONT_TOP = [0.75, 0.45];
+const SPLUTTER_RATE = 0.25;
+const SPLUTTER_FOR = [0.25, 0.6];
+const SIDE_PULL = 0.012;
+const SIDE_WOBBLE = 0.02;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
 const LIFT_FREE_GRADE = 0.06;
 const HEDGE_DRAG = 0.8;
@@ -842,6 +852,7 @@ export class Vehicle {
         if (!car && this.spec.sceneryShare) share = this.spec.sceneryShare;
       }
       if (!quarry && !(dv > 2.6)) { this.lastImpact = dv; this.lastImpactAt = performance.now(); return; }
+      const before = this.damage;
       this.damage = clamp01(
         this.damage
           + ((dv - (quarry ? QUARRY_FREE : 2.6)) * 0.042 * friendly * share
@@ -849,6 +860,7 @@ export class Vehicle {
             / (this.spec.durability || 1),
       );
       if (hitter && !this._tumbled && this.damage >= (this.spec.wreckAt ?? 0.92) && dv > TUMBLE_FROM) this._tumble(dv, hitter);
+      this._zoneHit(this.damage - before);
     }
     this.lastImpact = dv;
     this.lastImpactAt = performance.now();
@@ -1006,13 +1018,17 @@ export class Vehicle {
     // and the ordinary bumping of a pack of cars all sit under it. Raised
     // along with `durability` so bodywork survives a chase that involves
     // contact, which this one always does.
+    // Which way it pushed the car, for where the damage goes (zoneDamage, _zoneHit).
+    this._hitDir = dv > 2.6 ? { x: dx, z: dz } : null;
     this.takeImpact(dv > IMPACT_FROM && this._onlyGround() ? dv * GROUND_SHARE : dv);
+    this._hitDir = null;
     this._prevVel.copy(_v1);
     // After the impact is read, and telling it, so its own slowing is not charged as a hit.
     this._landingSettle(dt);
 
     this._hedgeDrag(dt);
     this._liftOff(dt);
+    this._splutter(dt);
 
     if (this.up.y < 0.25) this.flippedFor += dt;
     else this.flippedFor = 0;
@@ -1110,6 +1126,21 @@ export class Vehicle {
   }
 
   /**
+   * A crushed front: the engine cuts out for SPLUTTER_FOR s now and then, more often the worse it is (zoneDamage). "Occasionally it
+   * like splutters a bit."
+   */
+  _splutter(dt) {
+    if (this._splutterFor > 0) { this._splutterFor -= dt; return; }
+    if (!this.zoned || window.__oldDamage) return;
+    const front = this.zoneDamage('front');
+    if (front < 0.08 || this.controls.throttle < 0.3) return;
+    if (Math.random() < dt * SPLUTTER_RATE * smoothstep(0.08, 0.6, front)) {
+      this._splutterFor = SPLUTTER_FOR[0] + Math.random() * (SPLUTTER_FOR[1] - SPLUTTER_FOR[0]);
+      this.splutterAt = performance.now();
+    }
+  }
+
+  /**
    * Off every pedal, the player's car slows by `liftDrag` m/s/s more than the engine and the tyres alone slow it: "when I let go and
    * don't touch anything, I think the car rolls for too long ... If it goes downhill, then it should, but it rolls for so long." So
    * none of it going down a slope of LIFT_FREE_GRADE or more. Only the car you drive (Game sets it), so the AI's tuning is untouched.
@@ -1167,6 +1198,35 @@ export class Vehicle {
     this.body.setAngvel({ x: w.x + dz * roll, y: w.y + yaw, z: w.z - dx * roll }, true);
     this.body.setLinvel({ x: v.x, y: Math.max(v.y, 0) + mix(TUMBLE_LIFT) * (0.4 + 0.6 * side), z: v.z }, true);
   }
+
+  /**
+   * Where the damage is. "If you have damage to one of the sides of your car, then the steering is a bit off ... a bit wobbly ... if
+   * you head on, and the front of your car is kind of crushed, then ... the engine should be sort of a bit more spluttery ... slowed
+   * down top speed ... occasionally it splutters a bit. Because I still want it to be punishment for the damage." Each hit's share
+   * of damage goes to the front, the back or a side, by which way it pushed the car; what each zone is worth is its share of all
+   * of it times `damage`, so the garage mending `damage` mends them all alike.
+   */
+  _zoneHit(added) {
+    const h = this._hitDir;
+    if (!(added > 0) || !h) return;
+    const z = this.zones || (this.zones = { front: 0, rear: 0, left: 0, right: 0 });
+    // The car was pushed along -h's opposite: a hit on the nose pushes it back, so the blow came from where -dv points.
+    const f = -(h.x * this.forward.x + h.z * this.forward.z), l = -(h.x * this.left.x + h.z * this.left.z);
+    const sum = Math.abs(f) + Math.abs(l) || 1;
+    z[f >= 0 ? 'front' : 'rear'] += added * Math.abs(f) / sum;
+    z[l >= 0 ? 'left' : 'right'] += added * Math.abs(l) / sum;
+  }
+
+  /** How damaged a zone is, 0..1 of the car: its share of all the damage, times the damage. */
+  zoneDamage(name) {
+    const z = this.zones;
+    if (!z || !(this.damage > 0)) return 0;
+    const sum = z.front + z.rear + z.left + z.right;
+    return sum > 0 ? this.damage * (z[name] || 0) / sum : 0;
+  }
+
+  /** The damaged sides, signed: + the left is worse, - the right. For the pull (steering). */
+  get sideDamage() { return this.zoneDamage('left') - this.zoneDamage('right'); }
 
   /** Add damage directly, through the same durability and shield rules. */
   applyDamage(amount) {
@@ -1276,6 +1336,15 @@ export class Vehicle {
     this.steerLimit = limit;
 
     let target = this.controls.steer * limit;
+    // A damaged side: pulls that way and wobbles at speed (zoneDamage). The car you drive only.
+    if (this.zoned && !window.__oldDamage && this.zones) {
+      const side = this.sideDamage, both = this.zoneDamage('left') + this.zoneDamage('right');
+      if (both > 0.01) {
+        const t = this._wobbleT = (this._wobbleT || 0) + dt;
+        const at = smoothstep(4, 20, this.speed);
+        target += at * (side * SIDE_PULL + both * SIDE_WOBBLE * Math.sin(t * 5.3 + 1.7 * Math.sin(t * 1.9)));
+      }
+    }
     // A computer's command steps: half of lock or more in one frame, where hands would take
     // their time. On these tyres the car answers at once, and it shows. "It almost just looks
     // like they almost just jolt ... it's just like a couple of degrees." Eased at speed; not
@@ -1439,7 +1508,20 @@ export class Vehicle {
     // hurt. Damage is much harder to pick up now, so when you do have it the
     // car should be genuinely crippled rather than mildly down on power: a
     // wreck at full damage keeps a tenth of its torque, not a third.
-    engineTorque *= lerp(1, this.spec.wreckPower ?? 0.10, smoothstep(0.28, 1.0, this.damage));
+    // The car you drive (Game sets `zoned`): no power lost overall; a crushed front holds the top speed down and cuts
+    // out now and then (_splutter). Everyone else as before.
+    if (this.zoned && !window.__oldDamage) {
+      // The top speed: a share of what top gear makes at the redline, FRONT_TOP[0] of it barely crushed to FRONT_TOP[1] at
+      // worst. Not a lowered limiter: the gearbox never reached it to change up, and the car stayed in a low gear. Not more
+      // drag: doubled, it took 2 km/h off; the cars here never reach the top that drag sets.
+      const front = this.zoneDamage('front');
+      if (front > 0.03) {
+        const sp = this.spec, vTop = eng.redline * TAU / 60 / (sp.gears[sp.gears.length - 1] * sp.finalDrive) * sp.wheelRadius;
+        const ft = window.__frontTop || FRONT_TOP;
+        if (this.speed > vTop * lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front))) engineTorque = Math.min(engineTorque, 0);
+      }
+      if (this._splutterFor > 0 && engineTorque > 0) engineTorque = 0;
+    } else engineTorque *= lerp(1, this.spec.wreckPower ?? 0.10, smoothstep(0.28, 1.0, this.damage));
     // The clutch kick releases a torque spike as it re-engages.
     if (this.kickTimer > 0 && this.clutch > 0.3) engineTorque *= 1.55;
     if (this.rpm > eng.redline * 1.01) engineTorque = Math.min(engineTorque, 0);
@@ -2100,6 +2182,7 @@ export class Vehicle {
 
   repair() {
     this.damage = 0;
+    this.zones = null;
     this.flood = 0;
     this.repairs = (this.repairs || 0) + 1;     // game/dents.js knocks the dents out on this
     this.disabled = false;

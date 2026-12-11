@@ -4314,7 +4314,9 @@ class Game {
 
     // ---- player input ----
     // Coasting stops sooner in the car you drive, and only that one (Vehicle._liftOff).
-    if (this._liftCar !== player) { if (this._liftCar) this._liftCar.liftDrag = 0; this._liftCar = player; }
+    if (this._liftCar !== player) { if (this._liftCar) { this._liftCar.liftDrag = 0; this._liftCar.zoned = false; } this._liftCar = player; }
+    // And its damage by where it is (Vehicle.zoneDamage): the steering, the top speed, the splutter.
+    player.zoned = true;
     player.liftDrag = window.__liftDrag ?? LIFT_DRAG;
     // An aircraft takes a different set of controls and is stepped here
     // rather than by the physics world -- it has no collider and nothing to
