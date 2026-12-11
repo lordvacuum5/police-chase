@@ -45,6 +45,8 @@ def spoken(t, us=False):
     t = re.sub(r'\b([ABM])(\d+)\b', road, t)
     t = re.sub(r'\bIndia 99\b', 'India nine nine', t, flags=re.I)
     t = re.sub(r'\bSt Mary\b', 'Saint Mary', t)
+    # The clips are lower case (lines.clip), and "ems" was a word.
+    t = re.sub(r'\bems\b', 'E M S', t, flags=re.I)
     t = t.replace('coupe', 'coop' if us else 'coo-pay').replace('iOS', 'eye oh ess')
     return t
 

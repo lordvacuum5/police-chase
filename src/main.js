@@ -65,6 +65,8 @@ import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { Landmarks } from './game/landmarks.js';
+import { Emergency } from './game/emergency.js';
+import { Honks } from './game/honks.js';
 import { KnownCar, colourOf } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
@@ -410,6 +412,8 @@ class RemoteUnit {
 }
 
 /** How much faster the player's car slows off every pedal, m/s/s (Vehicle._liftOff). */
+/** After an arrest, s, the units stand down and go back on their beats (Game.onBusted). */
+const BUSTED_STAND = 2.5;
 const LIFT_DRAG = 2.5;
 
 class Game {
@@ -428,6 +432,7 @@ class Game {
     this.quality = 2;          // 2 = shadows on, 1 = no shadows, 0 = reduced resolution
     this.geometryCache = new Map();
     this.outcome = null;
+    this._standDownAt = undefined;
     // Published for the dispatcher, which thins the roster harder as the board
     // fills up (see _manageRoster).
     this.vehicleLimit = MAX_VEHICLES;
@@ -584,6 +589,9 @@ class Game {
     // The hospital and the fire station (game/landmarks.js): after the garages, which keep their places, and before the
     // verges and props, which keep off them.
     this.landmarks = new Landmarks(this);
+    // The ambulance and the fire engine parked outside them, and what calls them out (game/emergency.js).
+    this.emergency = new Emergency(this);
+    this.honks = new Honks(this);
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
     this._gatherFogCull();
@@ -631,7 +639,8 @@ class Game {
     // When it has run out: the arrest's screen back, or the game carrying on.
     // Watched on its own after an arrest, it goes back under the BUSTED screen when it ends.
     this.replay.onEnd = () => {
-      if (this.outcome) { this.hud.overlay.classList.add('show'); this.replay.play(true); }
+      // Not round again behind it any more (Game.onBusted): the world, carrying on.
+      if (this.outcome) this.hud.overlay.classList.add('show');
     };
     // The right button is for looking round (Input.sampleLook), not for the browser's menu.
     if (typeof window !== 'undefined') window.addEventListener('contextmenu', (e) => { if (e.target && e.target.tagName === 'CANVAS') e.preventDefault(); });
@@ -2742,7 +2751,11 @@ class Game {
     ].join(' &nbsp;·&nbsp; '));
     if (!drowned) this.commentary.onBusted();
     this._news('busted');
-    this.replay.play(true);
+    // No replay going round behind the screen: "I want it not to keep on showing the replay. I want all the police cars to be
+    // busted to go back to their normal duties." The street as it is, and after BUSTED_STAND s they stand down (Game._update)
+    // and drive off on their beats. V still plays it.
+    if (window.__oldBustReplay) this.replay.play(true);
+    else this._standDownAt = this.clock + BUSTED_STAND;
     if (!drowned) this.radio('Control, received. All units, stand down.', true, { final: true });
     else if (this.heat.value > 0) this.radio('Control, vehicle has gone to ground. All units, stand down.', true, { final: true });
     if (session.active && session.isHost) session.sendEvent('busted', drowned ? { drowned: 1 } : undefined);
@@ -3116,6 +3129,7 @@ class Game {
   restart() {
     if (session.active && session.isHost) session.sendEvent('restart');
     this.outcome = null;
+    this._standDownAt = undefined;
     this.drowned = false;
     this.score.reset();
     this.hud.hideOverlay();
@@ -4332,6 +4346,11 @@ class Game {
       player.update(dt, stick);
     } else if (this.outcome) {
       player.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+      if (this.outcome === 'busted' && this._standDownAt !== undefined && this.clock >= this._standDownAt) {
+        this._standDownAt = undefined;
+        this.dispatcher.standDown();
+        this.heat.reset();
+      }
     } else if (this.forceControls) {
       // Scripted input, used for tuning and automated handling tests.
       player.setControls(this.forceControls);
@@ -4386,6 +4405,9 @@ class Game {
       if (this.openWorld) {
         this.heat.value = 0;
         this._openWorldMarker();
+        // As police too: the ambulance and the fire engines, and the horns.
+        if (this.emergency) this.emergency.update(dt);
+        if (this.honks) this.honks.update(dt);
       } else {
         this.heat.update(dt, hunted, this.dispatcher);
         this._checkProvocation(dt);
@@ -4396,6 +4418,8 @@ class Game {
         this.known.update(dt);
         this.blocking.update(dt);
         this.crashes.update(dt);
+        if (this.emergency) this.emergency.update(dt);
+        if (this.honks) this.honks.update(dt);
         this.steal.update(dt);
         this.jobs.update(dt);
         this.lockdown.update(dt);
@@ -4935,6 +4959,11 @@ class Game {
           || (v.view.geometry && v.view.geometry.userData.lamps)
           || LAMP_OFFSETS;
         this.lights.place(v, lamps, v.lampPhase || 0, _drawn, !!v.inspecting);
+      }
+      // An ambulance or a fire engine on a call (game/emergency.js): red and white, from the lamps the model is fitted with.
+      if (v.isService && v.serviceLit && !v.disabled) {
+        const lamps = v.view.userData.lamps || (v.view.geometry && v.view.geometry.userData.lamps) || LAMP_OFFSETS;
+        this.lights.place(v, lamps, v.lampPhase || 0, _drawn, 'ems');
       }
       if (v.hazards) this.hazards.place(v, _drawn);
     }

@@ -59,6 +59,9 @@ export const CAR_MODELS = {
   hatchback: { url: 'resources/models/traffic-hatchback.glb', police: false, yaw: 0, lift: 0, lamps: null },
   estate: { url: 'resources/models/traffic-estate.glb', police: false, yaw: 0, lift: 0, lamps: null },
   civsuv: { url: 'resources/models/traffic-suv.glb', police: false, yaw: 0, lift: 0, lamps: null },
+  // The emergency services (game/emergency.js; the briefs AMBULANCE.md and FIRE-ENGINE.md).
+  ambulance: { url: 'resources/models/ambulance.glb', police: false, yaw: 0, lift: 0, lamps: null },
+  fireengine: { url: 'resources/models/fire-engine.glb', police: false, yaw: 0, lift: 0, lamps: null },
 };
 
 /** The most a car's paint may be rough (0 a mirror, 1 chalk): see loadCarModel. */

@@ -386,13 +386,15 @@ const ROTOR_PITCH = 0.55;
  * being exactly six of its 0.331 s cycles, so it meets itself in step. SIREN_RATE is the
  * pitch by kind of car; a kind not listed keeps the synthesised siren.
  */
+/** How loud a horn is at its loudest, close by (GameAudio.horn). */
+const HORN_LEVEL = 0.07;
 const SIREN_FILE = 'resources/sounds/commons-whelen-siren.ogg';
 const SIREN_SAMPLES = {
   wail: { from: 9.3, to: 14.02, fade: 0.12 },
   yelp: { from: 5.2, to: 7.216, fade: 0.03 },
 };
 // The Cruiser too: not listed, it had the old synthesised one -- "if it does change the siren, it kind of sounds awful."
-const SIREN_RATE = { patrol: 1, cruiser: 1.03, interceptor: 1.06, suv: 0.94, van: 0.87 };
+const SIREN_RATE = { patrol: 1, cruiser: 1.03, interceptor: 1.06, suv: 0.94, van: 0.87, ambulance: 1.16, fireengine: 0.78 };
 /** How loud each is made, as a loop's average level, before distance. */
 const SIREN_LEVEL = 0.55;
 
@@ -1600,6 +1602,34 @@ export class GameAudio {
     };
   }
 
+  /**
+   * A car horn, once: `level` 0..1 (the caller's distance in it), `dur` s, `pitch` times an ordinary car's. Two reeds a third
+   * apart through a cone, as a horn is. "When I hit a parked car, their car alarm needs to go off, and then their horn needs to
+   * honk lots. And also, if I'm holding up traffic, I need cars to honk at me."
+   */
+  horn(level = 0.5, dur = 0.3, pitch = 1) {
+    if (!this.ready || this.muted || this.ctx.state !== 'running' || !(level > 0.01)) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 2200;
+    f.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(HORN_LEVEL * level, now + 0.012);
+    g.gain.setValueAtTime(HORN_LEVEL * level, now + dur);
+    g.gain.linearRampToValueAtTime(0, now + dur + 0.05);
+    f.connect(g); g.connect(this.master);
+    for (const hz of [405, 507]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz * pitch;
+      o.connect(f);
+      o.start(now);
+      o.stop(now + dur + 0.08);
+    }
+  }
+
   /** Through a hedge: a short, quiet brush of leaves, barely there (Vehicle._hedgeDrag). */
   rustle() {
     if (!this.ready || this.muted || this.ctx.state !== 'running' || !this.noiseBuffer) return;
@@ -1874,6 +1904,14 @@ export class GameAudio {
         if (u.vehicle.disabled) continue;
         const d = u.distanceTo(player.position);
         if (d < nearest) { nearest = d; blip = blipping && heat.tier === 0; sirenCar = u.vehicle; }
+      }
+    }
+    // The ambulance and the fire engines on a call (game/emergency.js), on their own pitch of the recording.
+    const em = dispatcher && dispatcher.game && dispatcher.game.emergency;
+    if (em) {
+      for (const v of em.sounding()) {
+        const d = Math.hypot(v.position.x - player.position.x, v.position.z - player.position.z);
+        if (d < nearest) { nearest = d; blip = false; sirenCar = v; }
       }
     }
     // Your own, switched on with Q: heard as a car 60 m off, the wail -- right

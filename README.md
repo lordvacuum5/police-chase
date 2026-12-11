@@ -12084,3 +12084,57 @@ place); a purple line along the roads from the police's own routing, worked out 
 HAVE ARRIVED" within 30 m. Dragging still moves the map; a tap off it still closes it, keeping the route. Checked: route along the
 roads on Wexbury, the fire station's icon snaps to it, pin tap clears, off-map tap closes, arrival.
 allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### The ambulance and the fire engine; fires; horns; no replay behind BUSTED (2026-12-11)
+
+game/emergency.js, with the two models from resources/models (ambulance.glb, fire-engine.glb; the briefs beside them).
+
+"Just have it parked outside the hospital ... when it gets called, it will go to that thing, and then they'll just kind of wait there
+for a second with their flashing lights on, and then they'll head back to the hospital and park again in the same place." An
+ambulance under the emergency canopy and a fire engine on the fire station's apron, on every map. A big hit by you on a civilian car
+(Vehicle.lastHit.dv over 15 m/s, about 55 km/h stopped dead, your car within 12 m) has the nearest unit say "member of the public
+injured ... We need EMS" (Control says it when no unit is near); a police car put out of it by that big a smash has its own line,
+"officer injured ... We need EMS here now". "If it was a tiny bump because it was basically near 100% damage, then it's fine": only
+a hit over that size counts, so a final knock on a car that was all but wrecked calls nobody. The ambulance goes with red and white
+lights and its siren, waits 12 s, comes back without them and is put exactly in its place. Measured on Wexbury, a call 240 m off:
+there in 44 s, waited, back and parked 44 s after leaving.
+
+"Occasionally a forest fire, where it spreads ... the police will say ... we have reports of a fire, and then say where it is ...
+fire engine will come out ... if you're not that near the fire station, then lots will come out, or 3 fire engines, and they will
+spray water ... it'll kind of lessen and stop, and then they'll go back and they'll park outside." Every 7-12 minutes after the first
+four, among trees 250-800 m from you: a fire of 7 m squares that catch from each other, 10-18 of them or 28-42 for a big one. Control
+reports it about half a minute in ("we have reports of a fire on ... Fire department has been requested"). One engine, or three when
+it is big or more than 700 m from the station (the extra two are made at the station and put away when they get back). They drive to
+the road nearest the fire, then across the grass if it is out of the hose's 42 m; each sprays the nearest burning square in an arc of
+water until it is out. "Fire department reports the fire ... is out", and back. Left alone it burns itself out after five minutes.
+Drawn with one instanced mesh of flames, one of scorched ground, two point clouds (smoke, water), made once: no new lights, so no
+shader rebuilds. "Make it not laggy": emergency.js costs 0.2 ms a frame (0.8 ms at worst) with a fire of 14 squares going.
+Measured: a 14-square fire on Wexbury, 336 m from the station, out 65 s after the engine got there.
+
+Getting there took some fixing, all measured on that Wexbury fire. The engine first went in circles: its target was picked again every
+frame as the fire spread, and swapped between roads either side of it (now picked once a trip). Then it routed to the road node
+nearest the burning square, a dead end 180 m off (now the nearest road point). Then down Pump Alley, 7 m wide, where it sat wedged for a
+minute and a half (alleys and roads under 8 m now cost eight times as much to route along). It re-routed every 3 s as Crashes._drive does
+and sat 25 s at a junction deciding (now 10 s; the driver asks again when it leaves its path). And a 10 m truck's back end runs inside
+the line the driver steers: at a sharp turn off Northgate it went into a driveway. Stuck 6 s out of sight (25 s in sight), it is put
+back on its route a little further on. After all that: there in 155 s by a 700 m route, put back once.
+A big one on Ashfield City among the trees, 1.6 km from the station, 33 squares: three engines out, two there 3 minutes after the
+report (each put back once), the fire out 65 s later; the third was still on its way, and turned back.
+
+"An ambulance occasionally driving around ... only one on the map at a time": every 2.5-5.5 minutes one is handed to the traffic out
+of sight, 160-420 m from you, while there is none.
+
+"Specialised ambulance and fire engine noises": the siren recording at its own pitch for each (ambulance higher, fire engine lower),
+in the pick of the nearest siren with the police.
+
+"When I hit a parked car, their car alarm needs to go off, and then their horn needs to honk lots": the alarm now honks every 0.75 s
+too. "If I'm holding up traffic, I need cars to honk at me" (game/honks.js): a car stopped 2.5 s behind you, or behind the one waiting
+on you, gives one to three short ones or a long one, again every 3-7 s, no more than one horn every 0.6 s on the street. Measured:
+4 horns in 10 s from a car held behind you. A horn is two sawtooth reeds a third apart, 405 and 507 Hz, through a low-pass.
+
+"When you get busted ... I want it not to keep on showing the replay. I want all the police cars ... to go back to their normal
+duties": the replay no longer plays behind the BUSTED screen (V still plays it; `window.__oldBustReplay` for the old way), and 2.5 s
+after the arrest the units stand down and drive off on patrol. Measured: six units searching and responding, all on patrol 4 s on.
+
+On the map: "you don't need to actually have to write it ... the symbols have been enough". The names under the hospital, fire station
+and garages on the opened-up map are gone.

@@ -255,9 +255,16 @@ export class ParkedCars {
       if (car.alarm) {
         car.alarm -= dt;
         if (car.alarm <= 0) { car.alarm = 0; if (car.sound) car.sound.stop(); car.sound = null; }
-        else if (car.sound && cam) {
+        else if (cam) {
           const t = car.body.translation();
-          car.sound.level(Math.max(0, 1 - Math.hypot(t.x - cam.position.x, t.z - cam.position.z) / 140));
+          const lv = Math.max(0, 1 - Math.hypot(t.x - cam.position.x, t.z - cam.position.z) / 140);
+          if (car.sound) car.sound.level(lv);
+          // And its horn, over and over: "their horn needs to honk lots".
+          car.honkT = (car.honkT || 0) - dt;
+          if (car.honkT <= 0) {
+            car.honkT = 0.75;
+            if (this.game.audio && this.game.audio.horn) this.game.audio.horn(lv * lv, 0.38, 0.93);
+          }
         }
       }
     }

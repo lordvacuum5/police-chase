@@ -563,6 +563,105 @@ export const SPECS = {
   }),
 
   /**
+   * The ambulance and the fire engine (game/emergency.js): parked outside the hospital and the fire station, sent out on a
+   * call, and an ambulance now and then in the traffic. The armoured van underneath, at their own size (resources/models
+   * AMBULANCE.md, FIRE-ENGINE.md); generated as a van when there is no model.
+   */
+  ambulance: makeSpec({
+    name: 'Ambulance',
+    body: 'van',
+    mass: 4000,
+    frontWeight: 0.55,
+    dims: { w: 2.4, h: 2.6, l: 7.0 },
+    colliderY: 0.72,
+    wheelbase: 4.2,
+    trackFront: 1.75,
+    trackRear: 1.75,
+    wheelRadius: 0.40,
+    wheelWidth: 0.26,
+    wheelMass: 30,
+    drive: 'rwd',
+    inertiaScale: { yaw: 1.25, roll: 1.35, pitch: 1.2 },
+    suspension: Object.assign({}, baseSuspension, {
+      mountY: 0.12, rest: 0.42, travel: 0.24, stiffness: 112000,
+      dampCompress: 9600, dampRebound: 13000, bumpStop: 70000, maxForce: 105000,
+      arbFront: 30000, arbRear: 24000, rollCentre: 0.24,
+    }),
+    engine: Object.assign({}, baseEngine, {
+      idleRpm: 750,
+      redline: 5000,
+      brakeTorque: 90,
+      inertia: 0.45,
+      torqueCurve: [
+        [700, 520], [1500, 780], [2500, 860], [3500, 820], [4500, 690], [5200, 540],
+      ],
+    }),
+    gears: [0, 4.6, 2.9, 1.95, 1.42, 1.0, 0.8],
+    finalDrive: 3.9,
+    shiftUpRpm: 4500,
+    shiftDownRpm: 2100,
+    shiftTime: 0.2,
+    brakes: { maxTorque: 7600, frontBias: 0.62, handbrakeTorque: 5000, abs: 1, gripBonus: 1.4 },
+    steering: {
+      maxAngle: 0.55, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
+      slipAllowance: 0.06, rate: 2.0, returnRate: 3.2,
+    },
+    aero: { dragArea: 1.9, downforce: 0.1 },
+    gripScale: 0.93 * POLICE_GRIP,
+    gripBias: { front: 1.06, rear: 1.04 },
+    offRoadGrip: 1.7,
+    durability: 10,
+    topSpeedHint: 38,
+  }),
+
+  fireengine: makeSpec({
+    name: 'Fire Engine',
+    body: 'van',
+    mass: 6500,
+    frontWeight: 0.55,
+    dims: { w: 2.5, h: 2.8, l: 10.0 },
+    colliderY: 0.72,
+    wheelbase: 5.2,
+    trackFront: 2.05,
+    trackRear: 1.85,
+    wheelRadius: 0.53,
+    wheelWidth: 0.26,
+    wheelMass: 30,
+    drive: 'rwd',
+    inertiaScale: { yaw: 1.25, roll: 1.35, pitch: 1.2 },
+    suspension: Object.assign({}, baseSuspension, {
+      mountY: 0.12, rest: 0.42, travel: 0.24, stiffness: 180000,
+      dampCompress: 15000, dampRebound: 20000, bumpStop: 130000, maxForce: 170000,
+      arbFront: 30000, arbRear: 24000, rollCentre: 0.24,
+    }),
+    engine: Object.assign({}, baseEngine, {
+      idleRpm: 750,
+      redline: 5000,
+      brakeTorque: 90,
+      inertia: 0.45,
+      torqueCurve: [
+        [700, 1000], [1500, 1500], [2500, 1650], [3500, 1580], [4500, 1330], [5200, 1040],
+      ],
+    }),
+    gears: [0, 4.6, 2.9, 1.95, 1.42, 1.0, 0.8],
+    finalDrive: 3.9,
+    shiftUpRpm: 4500,
+    shiftDownRpm: 2100,
+    shiftTime: 0.2,
+    brakes: { maxTorque: 14000, frontBias: 0.62, handbrakeTorque: 5000, abs: 1, gripBonus: 1.4 },
+    steering: {
+      maxAngle: 0.55, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
+      slipAllowance: 0.06, rate: 2.0, returnRate: 3.2,
+    },
+    aero: { dragArea: 1.9, downforce: 0.1 },
+    gripScale: 0.93 * POLICE_GRIP,
+    gripBias: { front: 1.06, rear: 1.04 },
+    offRoadGrip: 1.7,
+    durability: 20,
+    topSpeedHint: 30,
+  }),
+
+  /**
    * The Badger: a square old 4x4, and the third way to run. Slow on the road
    * and heavy in the corners, but the toughest thing you can drive, long
    * springs that do not care about kerbs, and four-wheel drive on tyres that
@@ -1045,6 +1144,8 @@ export const LIVERIES = {
   hatchback:   { body: 0x8a8d90, accent: 0x1a1d21, glass: 0x0e1319, trim: 0x15171a },
   estate:      { body: 0x7a2a26, accent: 0x1a1d21, glass: 0x0e1319, trim: 0x15171a },
   civsuv:      { body: 0xd9dbdc, accent: 0x1a1d21, glass: 0x0e1319, trim: 0x15171a },
+  ambulance:   { body: 0xf2f2ef, accent: 0xc8202b, glass: 0x0b1016, trim: 0x1b1f25 },
+  fireengine:  { body: 0xb5121b, accent: 0xf2f2ef, glass: 0x0b1016, trim: 0x1b1f25 },
 };
 
 // ------------------------------------------------------------ body geometry

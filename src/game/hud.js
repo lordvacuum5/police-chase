@@ -1187,15 +1187,9 @@ export class Hud {
       const p = toMap(lm.x, lm.z);
       if (Math.max(Math.abs(p.x - W / 2), Math.abs(p.y - W / 2)) > W / 2 - 12) continue;
       drawPlaceIcon(ctx, p.x, p.y, lm.kind, 1);
-      if (big) mapLabel(ctx, p.x, p.y + 24, lm.kind === 'hospital' ? 'HOSPITAL' : 'FIRE STATION');
     }
-    // Opened up, the garages are named too.
-    if (big) {
-      for (const gm of gms) {
-        const p = toMap(gm.x, gm.z);
-        if (Math.max(Math.abs(p.x - W / 2), Math.abs(p.y - W / 2)) < W / 2 - 18) mapLabel(ctx, p.x, p.y + 24, 'REPAIRS');
-      }
-    }
+    // No names under them on the opened-up map: "On the map, you don't need to actually have to write it ... the symbols have been
+    // enough."
 
     // ---- Air Rescue's next landing (game/airrescue.js) ----
     // As the garage is: "you know how the repair station is at the edge of the map ... you can kind of see the
@@ -1593,16 +1587,3 @@ export function drawPlaceIcon(ctx, x, y, kind, k = 1) {
   ctx.restore();
 }
 
-/** A place's name under its icon on the opened-up map. */
-function mapLabel(ctx, x, y, text) {
-  ctx.save();
-  ctx.font = '700 11px ui-monospace, Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = 'rgba(8,10,14,0.9)';
-  ctx.strokeText(text, x, y);
-  ctx.fillStyle = '#e8edf2';
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
