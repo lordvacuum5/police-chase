@@ -2854,6 +2854,13 @@ class Game {
     // keyboard instead of just the number key." Straight to the lockdown, with the helicopter, as five does.
     if (i.typed('six')) want = 6;
     if (want === null) return;
+    // Being the police on your own: the stars are the suspect's (Suspects.wanted), so that is what goes up (Suspects.raise).
+    if (this.openWorld && this.player && this.player.isPolice && !session.active) {
+      if (this.score) this.score.freeze();
+      const n = Math.min(want, 5);
+      this.hud.toast(this.suspects.raise(n) ? `SUSPECT: ${'★'.repeat(n)} · NO SCORE` : 'NO PURSUIT TO RAISE');
+      return;
+    }
     if (want === 6) {
       if (this.heat.lockdown || session.lockdown) return;
       // In multiplayer, asked of the machine that runs the chase, like the other levels; it comes back with the world update.

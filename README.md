@@ -11968,3 +11968,14 @@ it does not; resprayed, 0.2 → it comes, 0.3 → it does not. (`window.__spotRo
 the stars stays red, as they still know the model; the brush goes off.
 
 allmaps city, Wexbury, Haldon and the daily (Haldon): 0 errors.
+
+### The number keys when you are the police (2026-12-11)
+
+"When I press 1 to level 5 on the keyboard ... the helicopter is lifted, is actually on its way, but it still remains the 1 to
+level ... some of the spawned in units are like interceptors." Being the police on your own, the stars are the suspect's
+(Suspects.wanted), but the keys set the player's own heat: nobody's chase, which sent the helicopter and five-star cars after
+the police player while the suspect stayed at one. Now they put the suspect the stars show up to that level, never down
+(Suspects.raise), with the run's score frozen as before; nothing running, "NO PURSUIT TO RAISE". Measured, city, one suspect at
+1, a real 5 pressed: stars 5, own heat 0, no helicopter, and 10 s later all 14 units on it at level 5. No helicopter for a
+suspect at five: there never was one.
+allmaps city, Wexbury, Haldon and the daily (city): 0 errors.

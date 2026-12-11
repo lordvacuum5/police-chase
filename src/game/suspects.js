@@ -206,6 +206,19 @@ export class Suspects {
   }
 
   /**
+   * The number keys, for a police player in the open world: the suspect the stars show (the hottest running, wanted()) up to `want`,
+   * never down. They raised the player's own heat, which here is nobody's chase: the stars stayed at one while the force came out
+   * at five -- "it still remains the 1 ... some of the spawned in units are like interceptors". False with nothing running.
+   */
+  raise(want) {
+    let top = null;
+    for (const s of this.list) if (s.state === 'run' && (!top || s.heat > top.heat)) top = s;
+    if (!top) return false;
+    top.heat = Math.min(MAX_HEAT, Math.max(top.heat, want));
+    return true;
+  }
+
+  /**
    * The arrest closest to done, as the busted meter reads it: seconds in, and
    * whether a unit is on it right now. "When you're the police, it doesn't
    * show a busting symbol when anyone's busting, either the police cars or
