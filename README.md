@@ -12024,3 +12024,14 @@ counted every 10-15 s, and every spawn asked for near it. City, level 4: 9-10 un
 from it (further than in town: the band is the same, the roads are sparser), none refused, caught at 50 s. No fix made; what is
 left to look at is two pursuits at once at high levels, where 14 units each and the patrol round you can meet the board's limit
 on cars (Game.carCount), and spawns are then refused by design.
+
+### More likely to notice you, and again while you stay close (2026-12-11)
+
+"I got into a civilian car, was in a pursuit. Then they fully lost me. We spray painted the car ... I went next to 4 consecutive
+police cars, and they just didn't care. I followed one for ages, and it just had no idea it was me ... if they pass me normal
+distance, then occasionally ... sort of 50-50 chance that they might or might not notice me." At 25% a unit for the same kind
+resprayed, four in a row all passing on was a one-in-three; and a unit that had said no did not think again for a minute however
+close you sat. Now 50% for the same kind in another colour or parts (SPOT_PARTIAL), 75% for the car on file (SPOT_FULL), and within
+15 m (SPOT_CLOSE) a unit that said no thinks again every 8 s (SPOT_CLOSE_AGAIN). Checked in the city, resprayed, a unit held 11 m
+behind: the roll forced to no, then to yes from 2 s on: no look until 8 s, then it came to look.
+allmaps city, Wexbury, Haldon and the daily (city): 0 errors.

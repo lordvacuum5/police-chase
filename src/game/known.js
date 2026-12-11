@@ -57,9 +57,16 @@ const STOP_SPOT = 40;
  * Not wanted, seen by a patrol within STOP_SPOT: the chance it thinks you may be the car and comes to look. The car on file; the same
  * kind in another colour or other parts (a respray), which then needs PARTIAL_LOOK times the look. Decided once a unit, for this long, s.
  */
-const SPOT_FULL = 0.65;
-const SPOT_PARTIAL = 0.25;
+const SPOT_FULL = 0.75;
+const SPOT_PARTIAL = 0.5;
 const SPOT_AGAIN = 60;
+/**
+ * Within this gap of it, m, a unit that decided it was not you thinks again after SPOT_CLOSE_AGAIN s. It was 65% / 25% once a minute:
+ * "I went next to 4 consecutive police cars, and they just didn't care. I followed one for ages ... if they pass me normal distance,
+ * then ... sort of 50-50 chance that they might or might not notice me."
+ */
+const SPOT_CLOSE = 15;
+const SPOT_CLOSE_AGAIN = 8;
 /** The good look: within this gap, m, in sight (hedges count), for this long in all, s. */
 const LOOK_CLOSE = 10;
 const LOOK_TIME = 2.5;
@@ -268,7 +275,10 @@ export class KnownCar {
     if (u.distanceTo(p.position) > STOP_SPOT || !d._visibleTo(u, p)) return;
     const now = g.clock || 0, seen = this._spotted || (this._spotted = new WeakMap());
     const was = seen.get(u);
-    if (was && now - was.at < SPOT_AGAIN && was.partial === partial) { if (!was.yes) return; }
+    // Right beside it, it has another think every SPOT_CLOSE_AGAIN s: "I followed one for ages, and it just had no idea it was me."
+    const close = this._gap(u) < SPOT_CLOSE;
+    const fresh = was && now - was.at < (close ? SPOT_CLOSE_AGAIN : SPOT_AGAIN) && was.partial === partial;
+    if (fresh) { if (!was.yes) return; }
     else {
       const yes = (window.__spotRoll ?? Math.random()) < (partial ? SPOT_PARTIAL : SPOT_FULL);
       seen.set(u, { at: now, yes, partial });
