@@ -64,6 +64,7 @@ const RUNNER_CONE = 0.55;
 import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
+import { Landmarks } from './game/landmarks.js';
 import { KnownCar, colourOf } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
 import { Crashes } from './game/crashes.js';
@@ -580,6 +581,9 @@ class Game {
     // The garage before the props, so nothing is stood across its entrance.
     // Two on a map that asks (Ashfield City, 3 km across), at opposite ends.
     this.garage = new Garages(this, this.mapDef.garages || 1);
+    // The hospital and the fire station (game/landmarks.js): after the garages, which keep their places, and before the
+    // verges and props, which keep off them.
+    this.landmarks = new Landmarks(this);
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
     this._gatherFogCull();

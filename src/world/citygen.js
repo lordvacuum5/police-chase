@@ -328,8 +328,11 @@ export function buildCity(sim, scene, seed = 20260822) {
   meshes.push(...buildBridges(ctx));
   TM.decksMesh = performance.now();
   meshes.push(...buildDecks(ctx));
+  // The car park is gone: "the police don't know how to get up it ... I think you can just get rid of it, actually." Its block
+  // is still kept (planCarPark): no alleys or towers there, so the roads and the daily routes stay as they were, and the
+  // hospital stands on it (game/landmarks.js, maps.js hospitalAt).
   TM.carpark = performance.now();
-  meshes.push(...buildCarPark(ctx));
+  if (window.__carPark || sessionStorage.getItem('pc.carpark')) meshes.push(...buildCarPark(ctx));
   TM.clutter = performance.now();
   meshes.push(...buildAlleyClutter(ctx));
   const water = buildWater();

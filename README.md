@@ -12055,3 +12055,32 @@ straight at 60 km/h for 4 s: no damage 0 degrees; 30% left 6 degrees, 4 m off li
 "I do like the idea of a compass ... just telling you northeast ... I can tell where the repair station is ... on the map, but maybe
 I can't tell how far away it is." Under the gear: the way you face (N, NE ... ) and the nearest garage's distance.
 allmaps city, Wexbury, Haldon and the daily: 0 errors.
+
+### Hospitals, fire stations, no car park, and tap the map for a route (2026-12-11)
+
+"The multi-storey car park on the American map, it's kind of bad. Like the police don't know how to get up it ... I think you can
+just get rid of it, actually." Not built any more (`sessionStorage pc.carpark = 1` or `window.__carPark` puts it back). Its block is
+still kept, so no alleys or towers move onto it: it was never in the road graph, and today's Air Rescue sites came out the same
+with it gone and the new buildings in ([[390,729],[1015,299],[1147,1007]] before and after, measured on a copy of the last commit).
+
+"On every map, I want you to put a hospital ... a nice large one. And make sure it's all connected up ... marked on the map as a
+hospital." And "a fire station as well. Detailed ... displayed on the map, a bit like the repair station. Maybe have a fire helmet
+hat as the symbol." game/landmarks.js. Each found as the garage's lot is (garage.js searchLot, now shared; the garages' own places
+checked unchanged): a lot beside a straight road, clear and level, the road past its front, driven onto off the road. The hospital:
+a seven-storey white block with bands of glass, a ten-storey tower with the red cross, the emergency department with its canopy
+over the ambulance bay, parking, a blue H by the road, and a helipad on the ground. The fire station: red brick, three bays with
+roll-up doors and an apron to the road, a hose tower, a flagpole. Ashfield City's hospital is set on the old car park's block
+(maps.js hospitalAt: downtown's roads are 65-85 m between junctions, too short for the search); the garages keep off that block,
+or the first one moved onto it. Wexbury: hospital on Chapel Street, fire station on Fairfield Road. Haldon: the A396 and the B3212.
+On the minimap a blue H and a red square with a helmet; opened up, named, with the garages.
+
+Air Rescue from 12 December lands its casualty at the hospital's pad: "with the daily challenge, the hospital just stays where it
+is ... go to the hospital." The first two landings are the day's as before; earlier days keep their own third.
+
+"You can click on the map ... and it enlarges it, and you can click anywhere on the map and it will set a route ... using the roads
+... if you want to click out, you just click anywhere else on the screen ... and then click the marker again to get rid of it ...
+it shouldn't be visualized on the road ... just on the map." Tapping the opened map now sets a destination (on a place's icon, that
+place); a purple line along the roads from the police's own routing, worked out again every 1.5 s; tap the pin to clear it; "YOU
+HAVE ARRIVED" within 30 m. Dragging still moves the map; a tap off it still closes it, keeping the route. Checked: route along the
+roads on Wexbury, the fire station's icon snaps to it, pin tap clears, off-map tap closes, arrival.
+allmaps city, Wexbury, Haldon and the daily: 0 errors.

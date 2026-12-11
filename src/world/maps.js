@@ -20,6 +20,10 @@ export const MAPS = [
     half: 1500,
     // Two garages, at opposite ends: "it's pretty hard to repair such a big map" (game/garage.js Garages).
     garages: 2,
+    // On the old car park's block (world/citygen.js planCarPark): "I think you can just get rid of it."
+    // Set, not searched for: downtown's roads are 65-85 m between junctions, too short for the search's straight frontage.
+    // Fronting the street along its south side (z -180), 3 m back from the kerb.
+    hospitalAt: { x: -547.5, z: -149.5, ax: 1, az: 0 },
     build: buildCity,
   },
   {

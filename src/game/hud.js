@@ -30,6 +30,9 @@ const TOAST_MAX = 5.5;         // metres visible on the minimap
  * view, and the rest is a drag away.
  */
 const BIG_SPAN = 1150;
+/** The route to a destination tapped on the map: worked out again this often, s; arrived within this, m (Hud._navUpdate). */
+const NAV_EVERY = 1.5;
+const NAV_THERE = 30;
 /** The small map widens until the red ring is this share of the way to its edge (Hud._drawMinimap). */
 const RING_FIT = 0.8;
 
@@ -693,7 +696,10 @@ export class Hud {
       this.mapCentre.z = clamp(this.mapCentre.z, -lim, lim);
     });
     const release = (e) => {
-      if (press && !press.moved) open(false);
+      // A tap on the open map: a destination there, or, on the one there is, none. "You can click anywhere on the map and it
+      // will set a route ... using the roads ... click anywhere else on the screen that isn't on the mini map [to close it],
+      // and then click the marker again to get rid of it, and cancel the destination thing."
+      if (press && !press.moved) this._mapTap(e.clientX, e.clientY);
       if (press && wrap.releasePointerCapture) {
         try { wrap.releasePointerCapture(e.pointerId); } catch (_) { /* gone already */ }
       }
@@ -702,6 +708,58 @@ export class Hud {
     wrap.addEventListener('pointerup', release);
     wrap.addEventListener('pointercancel', release);
     document.addEventListener('pointerdown', () => open(false));
+  }
+
+  /**
+   * Where a tap on the open map is in the world, and what it does there: on the destination, clears it; on a place's icon
+   * (a garage, the hospital, the fire station), goes there; anywhere else, goes there.
+   */
+  _mapTap(clientX, clientY) {
+    const rect = this.minimap.getBoundingClientRect();
+    if (!rect.width || !this.mapCentreNow) return;
+    const m = this.mapSpanNow / rect.width;            // metres per CSS pixel; north-up, so screen x is world x
+    const x = this.mapCentreNow.x + (clientX - (rect.left + rect.width / 2)) * m;
+    const z = this.mapCentreNow.z + (clientY - (rect.top + rect.height / 2)) * m;
+    const near = (p, px) => p && Math.hypot(p.x - x, p.z - z) < px * m;
+    if (this.nav && near(this.nav, 18)) { this.clearNav(); return; }
+    const places = [...((this.game.garage && this.game.garage.markers) || []), ...(this.game.landmarks ? this.game.landmarks.markers : [])];
+    const on = places.find((p) => near(p, 16));
+    this.setNav(on ? on.x : x, on ? on.z : z);
+  }
+
+  /** A destination: routed along the roads from where you are, on the map, again as you go (Hud._navUpdate). */
+  setNav(x, z) {
+    this.nav = { x, z, pts: null, at: -Infinity };
+    this._navUpdate(true);
+  }
+
+  clearNav() { this.nav = null; }
+
+  /**
+   * The route to the destination, every NAV_EVERY s: the road graph's own routing (world/roadgraph.js pathFromPosition) from
+   * the car to the junction nearest it, then straight to the point. There within NAV_THERE m: arrived, and gone.
+   */
+  _navUpdate(now = false) {
+    const nav = this.nav, p = this.game.player, gr = this.game.graph;
+    if (!nav || !p || !gr) return;
+    if (Math.hypot(p.position.x - nav.x, p.position.z - nav.z) < NAV_THERE) {
+      this.nav = null;
+      this.toast('YOU HAVE ARRIVED');
+      return;
+    }
+    const t = performance.now() / 1000;
+    if (!now && t - nav.at < NAV_EVERY) return;
+    nav.at = t;
+    const goal = gr.nearestNode(nav.x, nav.z);
+    if (!goal) return;
+    try {
+      const f = p.forward;
+      const path = gr.pathFromPosition(p.position.x, p.position.z, f.x, f.z, goal.id, 0, Infinity, p.speed, 9, null);
+      const pts = path || [];                       // points already, as the police drive them
+      nav.pts = [{ x: p.position.x, z: p.position.z }, ...pts.map((q) => ({ x: q.x, z: q.z })), { x: nav.x, z: nav.z }];
+    } catch (err) {
+      nav.pts = [{ x: p.position.x, z: p.position.z }, { x: nav.x, z: nav.z }];
+    }
   }
 
   // ------------------------------------------------------------- road sign
@@ -922,6 +980,50 @@ export class Hud {
       ctx.restore();
     }
 
+    // ---- a destination tapped on the map (Hud._mapTap) ----
+    // "I think it shouldn't be visualized on the road. I think it should just be on the map." Purple, so it is not the daily's blue.
+    this._navUpdate();
+    const nav = this.nav;
+    if (nav && nav.pts && nav.pts.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      nav.pts.forEach((q, i) => { const a = toMap(q.x, q.z); if (i) ctx.lineTo(a.x, a.y); else ctx.moveTo(a.x, a.y); });
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(30,10,50,0.9)';
+      ctx.lineWidth = big ? 6 : 7;
+      ctx.stroke();
+      ctx.strokeStyle = '#b779ff';
+      ctx.lineWidth = big ? 3 : 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (nav) {
+      // The pin, pinned to the edge in its direction when it is off the map, as the garage is.
+      let q = toMap(nav.x, nav.z);
+      const dx = q.x - W / 2, dy = q.y - W / 2, lim = W / 2 - 16;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > lim) {
+        const s = lim / Math.max(Math.abs(dx), Math.abs(dy));
+        q = { x: W / 2 + dx * s, y: W / 2 + dy * s };
+      }
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.fillStyle = '#b779ff';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, -12, 9, Math.PI * 0.85, Math.PI * 0.15);
+      ctx.lineTo(0, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -12, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // ---- detection ring ----
     // How far the force can see you right now, centred on your own marker.
     // Only up while they actually have contact: once they are searching, the
@@ -1074,6 +1176,25 @@ export class Hud {
       ctx.fillStyle = '#2f9d5c';
       ctx.fillRect(-2, -12, 4, 6.5);
       ctx.restore();
+    }
+
+    // ---- the hospital and the fire station (game/landmarks.js) ----
+    // "Can you have it marked on the map as a hospital? Because I kind of want the map to be a little bit more informative." A
+    // blue H; a red square with a fire helmet: "maybe have a fire helmet hat as the symbol". Where they are, not pinned to the
+    // edge: the garages are, and four arrows round the rim would say nothing.
+    const lms = this.game.landmarks ? this.game.landmarks.markers : [];
+    for (const lm of lms) {
+      const p = toMap(lm.x, lm.z);
+      if (Math.max(Math.abs(p.x - W / 2), Math.abs(p.y - W / 2)) > W / 2 - 12) continue;
+      drawPlaceIcon(ctx, p.x, p.y, lm.kind, 1);
+      if (big) mapLabel(ctx, p.x, p.y + 24, lm.kind === 'hospital' ? 'HOSPITAL' : 'FIRE STATION');
+    }
+    // Opened up, the garages are named too.
+    if (big) {
+      for (const gm of gms) {
+        const p = toMap(gm.x, gm.z);
+        if (Math.max(Math.abs(p.x - W / 2), Math.abs(p.y - W / 2)) < W / 2 - 18) mapLabel(ctx, p.x, p.y + 24, 'REPAIRS');
+      }
     }
 
     // ---- Air Rescue's next landing (game/airrescue.js) ----
@@ -1429,4 +1550,59 @@ function sentence(t) {
     const i = l.search(/[a-z]/);
     return i < 0 ? l : l.slice(0, i) + l[i].toUpperCase() + l.slice(i + 1);
   }).join(' · ');
+}
+
+/**
+ * A place's icon on a map, centred on (x, y), `k` times the minimap's size: the hospital's blue H, the fire station's red
+ * square with a helmet in it (game/landmarks.js). The big map draws them too (Hud._bigMap).
+ */
+export function drawPlaceIcon(ctx, x, y, kind, k = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  ctx.fillStyle = kind === 'hospital' ? '#1d4fa0' : '#c4161c';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(-13, -13, 26, 26, 6); else ctx.rect(-13, -13, 26, 26);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  if (kind === 'hospital') {
+    ctx.fillRect(-7, -8, 4, 16);
+    ctx.fillRect(3, -8, 4, 16);
+    ctx.fillRect(-7, -2, 14, 4);
+  } else {
+    // A fire helmet from the side: the dome, the long brim swept back, the badge.
+    ctx.beginPath();
+    ctx.moveTo(-7, 2);
+    ctx.quadraticCurveTo(-7, -8, 1, -8);
+    ctx.quadraticCurveTo(8, -8, 8, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-10, 2.5);
+    ctx.lineTo(11, 2.5);
+    ctx.quadraticCurveTo(12, 6, 8, 6);
+    ctx.lineTo(-9, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#c4161c';
+    ctx.fillRect(-2.5, -5.5, 4, 4);
+  }
+  ctx.restore();
+}
+
+/** A place's name under its icon on the opened-up map. */
+function mapLabel(ctx, x, y, text) {
+  ctx.save();
+  ctx.font = '700 11px ui-monospace, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = 'rgba(8,10,14,0.9)';
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#e8edf2';
+  ctx.fillText(text, x, y);
+  ctx.restore();
 }

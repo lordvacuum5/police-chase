@@ -468,7 +468,7 @@ export class DailyChallenge {
       this.gates = [];
       this.spawnPlan = [];
       this.trafficPlan = [];
-      this.rescue = new AirRescue(this.game, makeRng(hash(`rescue:${this.day}`)));
+      this.rescue = new AirRescue(this.game, makeRng(hash(`rescue:${this.day}`)), this.day);
       this.limit = this.rescue.limit;
       return true;
     }

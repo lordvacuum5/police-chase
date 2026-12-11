@@ -123,133 +123,12 @@ export class Garage {
   }
 
   _siteSearch(maxD, anyFall, farMin = 0.8) {
-    const game = this.game;
-    const g = game.graph;
-    const from = game.garageFrom || game.startPlace;
-    const start = from ? from.position : { x: 0, z: 0 };
-
-    // Everything solid, as circles in a coarse grid. Circles round a building's
-    // box are generous, which only ever rules out a spot that was fine.
-    const CELLS = 40;
-    const solids = new Map();
-    game.world.forEachCollider((c) => {
-      const member = c.collisionGroups() >>> 16;
-      if (!(member & (GROUP.BUILDING | GROUP.PROP))) return;
-      const t = c.translation();
-      let r = 3;
-      try {
-        const he = c.halfExtents();
-        if (he) r = Math.hypot(he.x, he.z);
-        // A tree's trunk (physics/world.js addTrunk), as the 1.3 m box it was: the stations stay where they were.
-        else if (c.radius && c.halfHeight) r = Math.hypot(0.65, 0.65);
-      } catch (e) {
-        try { r = c.radius(); } catch (e2) { /* keep the guess */ }
-      }
-      const key = `${Math.floor(t.x / CELLS)},${Math.floor(t.z / CELLS)}`;
-      if (!solids.has(key)) solids.set(key, []);
-      solids.get(key).push({ x: t.x, z: t.z, r });
-    });
-
-    const wet = game.world.__map && game.world.__map.clearAt;
-    const clear = (cx, cz, ax, az, nx, nz, own) => {
-      if (Math.abs(cx) > WORLD_HALF - 60 || Math.abs(cz) > WORLD_HALF - 60) return false;
-      // Not in what the map keeps clear (Ashfield's river, Haldon's railway and quarry).
-      if (wet) {
-        for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-          if (wet(cx + ax * u * LOT_L * 0.5 + nx * v * LOT_D * 0.5, cz + az * u * LOT_L * 0.5 + nz * v * LOT_D * 0.5)) return false;
-        }
-      }
-      const reach = Math.hypot(LOT_L, LOT_D) * 0.5 + GAP + 4;
-      // Solids anywhere on the lot or its entrance.
-      const kx = Math.floor(cx / CELLS), kz = Math.floor(cz / CELLS);
-      for (let j = kz - 2; j <= kz + 2; j++) {
-        for (let i = kx - 2; i <= kx + 2; i++) {
-          for (const s of solids.get(`${i},${j}`) || []) {
-            const dx = s.x - cx, dz = s.z - cz;
-            if (Math.abs(dx) > reach + s.r || Math.abs(dz) > reach + s.r) continue;
-            const u = dx * ax + dz * az, v = dx * nx + dz * nz;
-            if (Math.abs(u) < LOT_L * 0.5 + s.r + 1
-              && v > -(LOT_D * 0.5 + GAP) - s.r && v < LOT_D * 0.5 + s.r + 1) return false;
-          }
-        }
-      }
-      // Any other road, or a bend in this one, anywhere near it.
-      for (const e of g.edgesNear(cx, cz, reach + 20)) {
-        if (e.dead) continue;
-        const pad = e.width * 0.5 + 2;
-        for (const seg of e.segs) {
-          const steps = Math.max(1, Math.ceil(seg.len / 3));
-          for (let k = 0; k <= steps; k++) {
-            const t = k / steps;
-            const dx = seg.a.x + (seg.b.x - seg.a.x) * t - cx;
-            const dz = seg.a.z + (seg.b.z - seg.a.z) * t - cz;
-            const u = dx * ax + dz * az, v = dx * nx + dz * nz;
-            if (Math.abs(u) < LOT_L * 0.5 + pad && Math.abs(v) < LOT_D * 0.5 + pad) {
-              // Its own road runs past the front, GAP metres off the lot.
-              if (e === own && v < -(LOT_D * 0.5)) continue;
-              return false;
-            }
-          }
-        }
-      }
-      return true;
-    };
-
-    const KINDS = new Set(['street', 'avenue', 'dual', 'country', 'lane']);
-    let best = null;
-    for (const e of g.edges) {
-      if (e.dead || e.turningHead || e.elevated || !KINDS.has(e.kind)) continue;
-      if (e.length < LOT_L + 40) continue;
-      for (let s = 20 + LOT_L * 0.5; s <= e.length - 20 - LOT_L * 0.5; s += 8) {
-        const p = g.pointAt(e, s);
-        // Straight along the whole frontage, or the lot would overhang a bend.
-        const p0 = g.pointAt(e, s - LOT_L * 0.5), p1 = g.pointAt(e, s + LOT_L * 0.5);
-        if (p0.tx * p1.tx + p0.tz * p1.tz < 0.985) continue;
-        for (const side of [1, -1]) {
-          const ax = p.tx * side, az = p.tz * side;
-          const nx = -az, nz = ax;
-          const off = e.width * 0.5 + GAP + LOT_D * 0.5;
-          const cx = p.x + nx * off, cz = p.z + nz * off;
-          const d = Math.hypot(cx - start.x, cz - start.z);
-          // Somewhere you can find, but not so close it is the first thing you
-          // drive into.
-          let score;
-          if (this.far) {
-            // The other end of the map from the first: as far from it as can be, but in the town, not out
-            // past its edge (70% of the way out from the middle).
-            const lim = WORLD_HALF * 0.7;
-            if (Math.abs(cx) > lim || Math.abs(cz) > lim) continue;
-            const df = Math.hypot(cx - this.far.cx, cz - this.far.cz);
-            if (df < WORLD_HALF * farMin) continue;
-            score = -df + (e.kind === 'lane' || e.kind === 'country' ? 60 : 0);
-          } else {
-            if (d < 110 || d > maxD) continue;
-            score = Math.abs(d - 280) + (e.kind === 'lane' || e.kind === 'country' ? 60 : 0);
-          }
-          // On the hills (Haldon Vale), level ground: the lot is one flat slab
-          // and the ground under the first site it took varied by three
-          // metres, so the forecourt was half buried and half in the air.
-          // And level with its own road: Wexbury's second, out on the A4019, stood on 8.9 m of fall, a ramp of
-          // forecourt up a hillside from the road (a photo: the canopy up the slope, the road down below). Its
-          // distance from the first outweighed the slope; now past MAX_FALL a site is not taken at all, unless
-          // nowhere is better (`anyFall`, the second pass).
-          if (game.sim.terrainAt) {
-            let lo = Infinity, hi = -Infinity;
-            for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [0, -1.6], [0.8, -1.6], [-0.8, -1.6]]) {
-              const y = game.sim.terrainAt(cx + ax * u * LOT_L * 0.5 + nx * v * LOT_D * 0.5,
-                cz + az * u * LOT_L * 0.5 + nz * v * LOT_D * 0.5);
-              lo = Math.min(lo, y); hi = Math.max(hi, y);
-            }
-            if (hi - lo > MAX_FALL && !anyFall) continue;
-            score += (hi - lo) * 120;
-          }
-          if (best && score >= best.score) continue;
-          if (!clear(cx, cz, ax, az, nx, nz, e)) continue;
-          best = { score, cx, cz, ax, az, nx, nz, edge: e, roadName: e.name };
-        }
-      }
-    }
-    return best;
+    const from = this.game.garageFrom || this.game.startPlace;
+    // Not on the hospital's block (maps.js hospitalAt): Ashfield's car park stood there, and with it gone the first garage moved
+    // onto it from where it had always been.
+    const h = this.game.mapDef && !sessionStorage.getItem('pc.carpark') && this.game.mapDef.hospitalAt;
+    return searchLot(this.game, { L: LOT_L, D: LOT_D, maxD, anyFall, farMin, far: this.far, start: from ? from.position : { x: 0, z: 0 },
+      keepOut: h ? [{ x: h.x, z: h.z, r: 60 }] : null });
   }
 
   // ------------------------------------------------------------ building it
@@ -747,4 +626,144 @@ function signCanvas(road) {
   g.font = '500 20px ui-monospace, Consolas, monospace';
   g.fillText(road ? String(road).slice(0, 22) : 'SERVICES', 160, 196);
   return c;
+}
+
+/**
+ * The best lot of L by D metres beside a straight stretch of road: nothing solid on it or across its entrance, no other road
+ * near it, level on the hills. The garage's search, shared with the hospital and the fire station (game/landmarks.js), which
+ * give their own `score` (lower is better; null rules a spot out).
+ */
+export function searchLot(game, o) {
+  const { L: LOT_L, D: LOT_D, maxD = Infinity, anyFall = false, farMin = 0.8, start = { x: 0, z: 0 } } = o;
+  const self = { far: o.far || null };
+  {
+    const g = game.graph;
+
+    // Everything solid, as circles in a coarse grid. Circles round a building's
+    // box are generous, which only ever rules out a spot that was fine.
+    const CELLS = 40;
+    const solids = new Map();
+    game.world.forEachCollider((c) => {
+      const member = c.collisionGroups() >>> 16;
+      if (!(member & (GROUP.BUILDING | GROUP.PROP))) return;
+      const t = c.translation();
+      let r = 3;
+      try {
+        const he = c.halfExtents();
+        if (he) r = Math.hypot(he.x, he.z);
+        // A tree's trunk (physics/world.js addTrunk), as the 1.3 m box it was: the stations stay where they were.
+        else if (c.radius && c.halfHeight) r = Math.hypot(0.65, 0.65);
+      } catch (e) {
+        try { r = c.radius(); } catch (e2) { /* keep the guess */ }
+      }
+      const key = `${Math.floor(t.x / CELLS)},${Math.floor(t.z / CELLS)}`;
+      if (!solids.has(key)) solids.set(key, []);
+      solids.get(key).push({ x: t.x, z: t.z, r });
+    });
+
+    const wet = game.world.__map && game.world.__map.clearAt;
+    const clear = (cx, cz, ax, az, nx, nz, own) => {
+      if (Math.abs(cx) > WORLD_HALF - 60 || Math.abs(cz) > WORLD_HALF - 60) return false;
+      // Not in what the map keeps clear (Ashfield's river, Haldon's railway and quarry).
+      if (wet) {
+        for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          if (wet(cx + ax * u * LOT_L * 0.5 + nx * v * LOT_D * 0.5, cz + az * u * LOT_L * 0.5 + nz * v * LOT_D * 0.5)) return false;
+        }
+      }
+      const reach = Math.hypot(LOT_L, LOT_D) * 0.5 + GAP + 4;
+      // Solids anywhere on the lot or its entrance.
+      const kx = Math.floor(cx / CELLS), kz = Math.floor(cz / CELLS);
+      for (let j = kz - 2; j <= kz + 2; j++) {
+        for (let i = kx - 2; i <= kx + 2; i++) {
+          for (const s of solids.get(`${i},${j}`) || []) {
+            const dx = s.x - cx, dz = s.z - cz;
+            if (Math.abs(dx) > reach + s.r || Math.abs(dz) > reach + s.r) continue;
+            const u = dx * ax + dz * az, v = dx * nx + dz * nz;
+            if (Math.abs(u) < LOT_L * 0.5 + s.r + 1
+              && v > -(LOT_D * 0.5 + GAP) - s.r && v < LOT_D * 0.5 + s.r + 1) return false;
+          }
+        }
+      }
+      // Any other road, or a bend in this one, anywhere near it.
+      for (const e of g.edgesNear(cx, cz, reach + 20)) {
+        if (e.dead) continue;
+        const pad = e.width * 0.5 + 2;
+        for (const seg of e.segs) {
+          const steps = Math.max(1, Math.ceil(seg.len / 3));
+          for (let k = 0; k <= steps; k++) {
+            const t = k / steps;
+            const dx = seg.a.x + (seg.b.x - seg.a.x) * t - cx;
+            const dz = seg.a.z + (seg.b.z - seg.a.z) * t - cz;
+            const u = dx * ax + dz * az, v = dx * nx + dz * nz;
+            if (Math.abs(u) < LOT_L * 0.5 + pad && Math.abs(v) < LOT_D * 0.5 + pad) {
+              // Its own road runs past the front, GAP metres off the lot.
+              if (e === own && v < -(LOT_D * 0.5)) continue;
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    };
+
+    const KINDS = new Set(['street', 'avenue', 'dual', 'country', 'lane']);
+    let best = null;
+    for (const e of g.edges) {
+      if (e.dead || e.turningHead || e.elevated || !KINDS.has(e.kind)) continue;
+      if (e.length < LOT_L + 40) continue;
+      for (let s = 20 + LOT_L * 0.5; s <= e.length - 20 - LOT_L * 0.5; s += 8) {
+        const p = g.pointAt(e, s);
+        // Straight along the whole frontage, or the lot would overhang a bend.
+        const p0 = g.pointAt(e, s - LOT_L * 0.5), p1 = g.pointAt(e, s + LOT_L * 0.5);
+        if (p0.tx * p1.tx + p0.tz * p1.tz < 0.985) continue;
+        for (const side of [1, -1]) {
+          const ax = p.tx * side, az = p.tz * side;
+          const nx = -az, nz = ax;
+          const off = e.width * 0.5 + GAP + LOT_D * 0.5;
+          const cx = p.x + nx * off, cz = p.z + nz * off;
+          const d = Math.hypot(cx - start.x, cz - start.z);
+          if (o.keepOut && o.keepOut.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue;
+          // Somewhere you can find, but not so close it is the first thing you
+          // drive into.
+          let score;
+          if (o.score) {
+            score = o.score(cx, cz, e);
+            if (score === null) continue;
+          } else if (self.far) {
+            // The other end of the map from the first: as far from it as can be, but in the town, not out
+            // past its edge (70% of the way out from the middle).
+            const lim = WORLD_HALF * 0.7;
+            if (Math.abs(cx) > lim || Math.abs(cz) > lim) continue;
+            const df = Math.hypot(cx - self.far.cx, cz - self.far.cz);
+            if (df < WORLD_HALF * farMin) continue;
+            score = -df + (e.kind === 'lane' || e.kind === 'country' ? 60 : 0);
+          } else {
+            if (d < 110 || d > maxD) continue;
+            score = Math.abs(d - 280) + (e.kind === 'lane' || e.kind === 'country' ? 60 : 0);
+          }
+          // On the hills (Haldon Vale), level ground: the lot is one flat slab
+          // and the ground under the first site it took varied by three
+          // metres, so the forecourt was half buried and half in the air.
+          // And level with its own road: Wexbury's second, out on the A4019, stood on 8.9 m of fall, a ramp of
+          // forecourt up a hillside from the road (a photo: the canopy up the slope, the road down below). Its
+          // distance from the first outweighed the slope; now past MAX_FALL a site is not taken at all, unless
+          // nowhere is better (`anyFall`, the second pass).
+          if (game.sim.terrainAt) {
+            let lo = Infinity, hi = -Infinity;
+            for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [0, -1.6], [0.8, -1.6], [-0.8, -1.6]]) {
+              const y = game.sim.terrainAt(cx + ax * u * LOT_L * 0.5 + nx * v * LOT_D * 0.5,
+                cz + az * u * LOT_L * 0.5 + nz * v * LOT_D * 0.5);
+              lo = Math.min(lo, y); hi = Math.max(hi, y);
+            }
+            if (hi - lo > MAX_FALL && !anyFall) continue;
+            score += (hi - lo) * 120;
+          }
+          if (best && score >= best.score) continue;
+          if (!clear(cx, cz, ax, az, nx, nz, e)) continue;
+          best = { score, cx, cz, ax, az, nx, nz, edge: e, roadName: e.name };
+        }
+      }
+    }
+    return best;
+  }
 }

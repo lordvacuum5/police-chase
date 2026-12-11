@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import { GROUP } from '../physics/world.js';
 import { SKID, ENDURANCE } from './flyheli.js';
 
+/** The first day whose last landing is the map's hospital (AirRescue._plan). */
+const HOSPITAL_FROM = '2026-12-12';
 /** The box to land in, m across and high; held down in it this long, s; the hardest touch that counts, m/s. */
 export const BOX = 18;
 const BOX_H = 9;
@@ -92,9 +94,10 @@ export function pickSites(game, rng, from) {
 }
 
 export class AirRescue {
-  constructor(game, rng) {
+  constructor(game, rng, day = '') {
     this.game = game;
     this.rng = rng;
+    this.day = day;
     this.sites = [];
     this.limit = 300;
     this.leg = 0;
@@ -107,6 +110,13 @@ export class AirRescue {
     if (!pad || this.sites.length) return;
     this.pad = pad;
     this.sites = pickSites(g, this.rng, pad);
+    // The last landing at the map's own hospital, on its pad (game/landmarks.js), from 12 December: "with the daily
+    // challenge, the hospital just stays where it is, right? And then, you have to pick up the patient ... and then go to
+    // the hospital." The first two are the day's as before; days before it keep their own third, as they were played.
+    const hp = g.landmarks && g.landmarks.hospital && g.landmarks.hospital.helipad;
+    if (hp && this.sites.length === 3 && this.day >= HOSPITAL_FROM) {
+      this.sites[2] = { x: hp.x, z: hp.z, y: g.sim.heightAt ? g.sim.heightAt(hp.x, hp.z) || 0 : 0, hospital: true };
+    }
     let len = 0, at = pad;
     for (const s of this.sites) { len += Math.hypot(s.x - at.x, s.z - at.z); at = s; }
     this.limit = Math.round(len / PACE + PER_LANDING * this.sites.length + START);

@@ -219,6 +219,7 @@ export function addVerges(game, blocks = null) {
     if (onDrive(x, z)) return false;
     // Nor on the garage's forecourt, which is laid after the map (game/garage.js).
     if (game.garage && game.garage.covers(x, z, 1)) return false;
+    if (game.landmarks && game.landmarks.covers(x, z, 1)) return false;
     return !nearBuilding(world, x, z, 0.9);
   };
   const spots = [];
