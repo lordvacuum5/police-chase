@@ -13,6 +13,14 @@
 //   ambulance     a bad crash every CALL_EVERY s (two cars, smoking: game/carsmoke.js), or a hurt driver of your own making
 //                 (Emergency.callEMS hands those here). Drive there, stop by them for LOAD_TIME s while the casualty is loaded, then
 //                 to the hospital and stop at the doors.
+//
+// And peril: "there needs to be peril, right?" A gauge down the left of the screen.
+//   fire engine   someone trapped in the building (Emergency._trap): "if you don't put the fire out in that gauge, and then if the gauge
+//                 runs out, then you lose." An ambulance waits up the road and takes them once it is out.
+//   ambulance     the casualty's life: "there's a gauge until the person dies. So we need to get there and then collect the person, and
+//                 then get them back to the hospital before their gauge runs out. And the thing is you have to be gentle ... you could hit
+//                 them at slow speeds, but you really can't crash, otherwise you'll kill them." Each knock with them on board takes some
+//                 of it (JOLT_LOSS), a big one (JOLT_KILL) all of it. And a building fire's trapped person is yours to take, once it is out.
 
 import * as THREE from 'three';
 import { addCannon } from './emergency.js';
@@ -41,6 +49,17 @@ const HOSE_SPLASH = 5;
 /** The phone's stick: turn, rad/s, and reach, m/s, at full push (squared, so small pushes are fine). */
 const STICK_TURN = 1.7;
 const STICK_REACH = 32;
+/**
+ * The casualty's time, s: the drive there and on to the hospital (straight lines, times ROUTE_BENDS for the roads, at AMB_PACE m/s),
+ * the loading and unloading, and LIFE_SPARE.
+ */
+const ROUTE_BENDS = 1.35, AMB_PACE = 14, LIFE_SPARE = 25;
+/**
+ * With them on board: a knock of `d` damage takes d * JOLT_LOSS of their whole time; one of JOLT_KILL or more, all of it. The ambulance
+ * into a wall head on: 3 m/s nothing, 5 m/s 1.4%, 8 m/s 3%, 12 m/s 4.4%, 16 m/s 6%, 22 m/s 8.6%. So a tap at 18 km/h costs a tenth of
+ * their time, 30 km/h a quarter, and about 50 km/h into something kills them.
+ */
+const JOLT_LOSS = 8, JOLT_KILL = 0.055;
 
 export class ServiceMode {
   constructor(game, kind) {
@@ -70,6 +89,8 @@ export class ServiceMode {
       p.setVelocity({ x: 0, y: 0, z: 0 });
       game.startPlace = { position: { x: this.home.x, y: y + 1.2, z: this.home.z }, heading: this.home.heading };
     }
+    // Somebody trapped in every building fire of yours, and their time is yours to beat (Emergency._fireUpdate).
+    if (em) em.trappedClock = kind === 'fireengine';
     if (kind === 'fireengine') {
       this.cannon = p ? addCannon(p) : null;
       this.jet = { v: p, cannon: this.cannon, spraying: false, target: { x: 0, y: 0, z: 0 } };
@@ -81,10 +102,43 @@ export class ServiceMode {
       this._wireHose();
     }
     this._panel();
+    this._gauge();
     if (game.hud) {
       game.hud.notice(kind === 'fireengine' ? 'FIRE CREW' : 'AMBULANCE',
         kind === 'fireengine' ? 'Wait for a call. Q for lights and siren.' : 'Wait for a call. Q for lights and siren.', 6);
     }
+  }
+
+  /** Game.restart: no call, the first a little way off, as at the start. */
+  reset() {
+    this.call = null;
+    this.queue = [];
+    this.nextCall = CALL_FIRST;
+    this._fireSeen = null;
+    this._called = null;
+    this._lastDmg = undefined;
+    const em = this.game.emergency;
+    if (em && this.kind === 'fireengine') em.nextFire = CALL_FIRST;
+    if (this.game.hud) this.game.hud.clearNav();
+  }
+
+  /** The gauge ran out, or the patient died: the end of the run, as BUSTED is. R to go again. */
+  _lose(title, sub) {
+    const g = this.game;
+    if (g.outcome) return;
+    g.outcome = 'failed';
+    if (this.jet) this.jet.spraying = false;
+    if (g.hud) {
+      g.hud.clearNav();
+      g.hud.showOverlay(title, sub);
+    }
+    if (this.onLose) this.onLose(title);
+  }
+
+  /** Emergency: the gauge of whoever was trapped ran out before the fire was. */
+  trappedLost() {
+    if (this.kind !== 'fireengine') return;
+    this._lose('TOO LATE', `The person trapped did not make it &nbsp;·&nbsp; Fires put out <b>${this.done}</b>`);
   }
 
   // ------------------------------------------------------------------ the loop
@@ -115,7 +169,8 @@ export class ServiceMode {
       this._called = f;
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
-        g.hud.notice('FIRE', `Grass fire ${g.roadName({ x: f.x, z: f.z })}. Get there and put it out.`, 7);
+        const what = f.kind === 'building' ? 'Building fire' : 'Forest fire';
+        g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
         if (s) g.hud.setNav(s.x, s.z);
       }
     }
@@ -126,8 +181,9 @@ export class ServiceMode {
       this.done++;
       if (g.hud) {
         g.hud.clearNav();
-        if (g.hud.flash) g.hud.flash('FIRE OUT', `Fires put out: <b>${this.done}</b>`, 4);
-        g.hud.toast('Fire out · well done', 'good');
+        const saved = em.rescue && em.rescue.state !== 'lost';
+        if (g.hud.flash) g.hud.flash('FIRE OUT', `${saved ? 'They are safe · ' : ''}Fires put out: <b>${this.done}</b>`, 4);
+        g.hud.toast(saved ? 'Fire out · the ambulance has them' : 'Fire out · well done', 'good');
       }
       em.nextFire = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
     }
@@ -137,10 +193,13 @@ export class ServiceMode {
     j.spraying = !!(this.aim && this.spraying && !p.disabled && !g.outcome);
     if (this.ring) this.ring.visible = !!this.aim && (j.spraying || !!(f && em.nearestBurning(p.position.x, p.position.z, HOSE_MAX + 25)));
     if (!this.aim) return;
-    const y = g.groundAt ? g.groundAt(this.aim.x, this.aim.z) : 0;
+    const y = this.aim.y ?? (g.groundAt ? g.groundAt(this.aim.x, this.aim.z) : 0);
     j.target.x = this.aim.x; j.target.y = y; j.target.z = this.aim.z;
     if (this.ring) {
-      this.ring.position.set(this.aim.x, y + 0.15, this.aim.z);
+      const w = this.aim.wall;
+      // On a wall, stood up against it; on the ground, flat.
+      if (w) { this.ring.position.set(this.aim.x + w.nx * 0.15, y, this.aim.z + w.nz * 0.15); this.ring.rotation.set(0, Math.atan2(w.nx, w.nz), 0); }
+      else { this.ring.position.set(this.aim.x, y + 0.15, this.aim.z); this.ring.rotation.set(-Math.PI / 2, 0, 0); }
       this.ring.material.color.setHex(j.spraying ? 0x8fd0ff : 0xffffff);
     }
     if (!j.spraying || !f) return;
@@ -148,6 +207,8 @@ export class ServiceMode {
     for (const c of f.cells.values()) {
       if (!c.burning) continue;
       const d = dist2(c.x, c.z, this.aim.x, this.aim.z);
+      // A building's window or roof: only what the water reaches up there, a floor either way.
+      if ((c.wall || c.roof) && (Math.abs(c.y - y) > 3 || d > R)) continue;
       if (d > R + 3) continue;
       const k = d < R ? 1 - 0.4 * (d / R) : 0.25;
       c.heat -= douse * k * dt;
@@ -174,13 +235,13 @@ export class ServiceMode {
       const sx = this.stick.x, sy = this.stick.y;
       this.aimRel.yaw += Math.sign(sx) * sx * sx * STICK_TURN * dt;
       this.aimRel.range = Math.max(HOSE_MIN, Math.min(HOSE_MAX, this.aimRel.range - Math.sign(sy) * sy * sy * STICK_REACH * dt));
-      this.aim = this._fromRel(this.aimRel);
+      this.aim = this._raise(this._fromRel(this.aimRel));
       this.spraying = true;
       return;
     }
     if (this.aimRel && this.touchAimed) {
       // The stick let go: the aim stays where it was put, turning with the engine, and the water stops.
-      this.aim = this._fromRel(this.aimRel);
+      this.aim = this._raise(this._fromRel(this.aimRel));
       this.spraying = false;
       return;
     }
@@ -191,10 +252,59 @@ export class ServiceMode {
     if (!hit) { this.spraying = false; return; }
     let dx = hit.x - p.position.x, dz = hit.z - p.position.z;
     const d = Math.hypot(dx, dz) || 1;
+    // The pointer on the burning building, in reach: the water where it points, up the front.
+    if (this._hitWall && d <= HOSE_MAX) {
+      this.aim = { x: hit.x, z: hit.z, y: hit.y, wall: this._hitWall };
+      this.spraying = this.mouseDown;
+      return;
+    }
     const r = Math.max(HOSE_MIN, Math.min(HOSE_MAX, d));
     dx *= r / d; dz *= r / d;
-    this.aim = { x: p.position.x + dx, z: p.position.z + dz };
+    this.aim = this._raise({ x: p.position.x + dx, z: p.position.z + dz });
     this.spraying = this.mouseDown;
+  }
+
+  /**
+   * Aimed at the ground by a burning building: up to the lowest window (or roof) still burning within the splash, as a hose on the
+   * ground would be put. Else the ground.
+   */
+  _raise(a) {
+    const g = this.game, f = g.emergency && g.emergency.fire;
+    a.y = g.groundAt ? g.groundAt(a.x, a.z) : 0;
+    if (!f || f.kind !== 'building') return a;
+    let low = null;
+    for (const c of f.cells.values()) {
+      if (!c.burning || !(c.wall || c.roof)) continue;
+      if (dist2(c.x, c.z, a.x, a.z) > HOSE_SPLASH) continue;
+      if (!low || c.y < low.y) low = c;
+    }
+    if (low) { a.y = low.y; if (low.wall) a.wall = { nx: low.nx, nz: low.nz }; }
+    return a;
+  }
+
+  /** Where a ray meets the burning building's box, if it does: { t, x, y, z, nx, nz }. */
+  _wallHit(ray) {
+    const f = this.game.emergency && this.game.emergency.fire, B = f && f.bld;
+    if (!B) return null;
+    const c = Math.cos(B.yaw), s = Math.sin(B.yaw), o = ray.origin, d = ray.direction;
+    const ox = o.x - B.x, oz = o.z - B.z;
+    const lo = [ox * c - oz * s, o.y, ox * s + oz * c], ld = [d.x * c - d.z * s, d.y, d.x * s + d.z * c];
+    const lo3 = [-B.hx, (f.ground ?? 0) - 3, -B.hz], hi3 = [B.hx, B.top, B.hz];
+    let t0 = 0, t1 = 1e9, axis = -1, sign = 0;
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < lo3[k] || lo[k] > hi3[k]) return null; continue; }
+      let ta = (lo3[k] - lo[k]) / ld[k], tb = (hi3[k] - lo[k]) / ld[k], sg = -1;
+      if (ta > tb) { const q = ta; ta = tb; tb = q; sg = 1; }
+      if (ta > t0) { t0 = ta; axis = k; sign = sg; }
+      t1 = Math.min(t1, tb);
+      if (t0 > t1) return null;
+    }
+    if (axis < 0) return null;
+    // The face's outward normal, back into the world.
+    const ln = [0, 0, 0];
+    ln[axis] = sign;
+    const nx = ln[0] * c + ln[2] * s, nz = -ln[0] * s + ln[2] * c;
+    return { t: t0, x: o.x + d.x * t0, y: o.y + d.y * t0, z: o.z + d.z * t0, nx, nz, top: axis === 1 };
   }
 
   /**
@@ -206,6 +316,13 @@ export class ServiceMode {
     const below = (t) => o.y + d.y * t <= (g.groundAt ? g.groundAt(o.x + d.x * t, o.z + d.z * t) : 0);
     let a = 0, b = -1;
     for (let t = 1.5; t < 220; t += 1.5) { if (below(t)) { b = t; break; } a = t; }
+    // The burning building in the way: the water onto it.
+    const w = this._wallHit(ray);
+    this._hitWall = null;
+    if (w && (b < 0 || w.t < b)) {
+      this._hitWall = w.top ? null : { nx: w.nx, nz: w.nz };
+      return this._hit.set(w.x, w.y, w.z);
+    }
     if (b < 0) {
       // Above the skyline: as far as it can reach, that way.
       if (d.y >= 0) return this._hit.set(o.x + d.x * 400, 0, o.z + d.z * 400);
@@ -309,6 +426,39 @@ export class ServiceMode {
 
   // ------------------------------------------------------------------ ambulance
 
+  /** A building fire with someone trapped (Emergency._standby): wait up the road till it is out, then take them. */
+  fireCall(tr) {
+    const c = { kind: 'fire', tr, at: { x: tr.door.x, y: 0, z: tr.door.z }, stage: tr.stage, cars: [], state: 'standby', t: 0, made: false };
+    if (this.call) this.queue.push(c);
+    else this._start(c);
+  }
+
+  /** That fire out: in to the door for them, and now their time runs. */
+  fireOut(tr) {
+    const c = [this.call, ...this.queue].find((o) => o && o.tr === tr);
+    if (!c) return;
+    if (c === this.call) this._go(c);
+    else c.out = true;
+  }
+
+  /** Off to them: their time starts. */
+  _go(c) {
+    const g = this.game;
+    c.state = 'going';
+    c.max = c.life = this._lifeFor(c.at);
+    if (g.hud) {
+      g.hud.setNav(c.at.x, c.at.z);
+      if (c.kind === 'fire') g.hud.toast('Fire out · go in and get them', 'good');
+    }
+  }
+
+  /** How long the casualty has: there from here, and on to the hospital. */
+  _lifeFor(at) {
+    const g = this.game, p = g.player.position, b = g.emergency && g.emergency.ambulanceBay;
+    const d = dist2(p.x, p.z, at.x, at.z) + (b ? dist2(at.x, at.z, b.x, b.z) : 0);
+    return window.__lifeTime || (d * ROUTE_BENDS) / AMB_PACE + LOAD_TIME + UNLOAD_TIME + LIFE_SPARE;
+  }
+
   /** A hurt driver of your own making (Emergency.callEMS): your call, now or after the one you are on. */
   emsCall(at, forV) {
     const c = { at: { x: at.x, y: at.y, z: at.z }, cars: forV ? [forV] : [], state: 'going', t: 0, made: false };
@@ -321,6 +471,15 @@ export class ServiceMode {
     const g = this.game;
     this.call = c;
     const road = g.roadName(c.at);
+    if (c.kind === 'fire') {
+      if (g.hud) {
+        g.hud.notice('FIRE', `Building fire ${road}, someone trapped. Wait up the road till the fire crews have it out.`, 7);
+        g.hud.setNav(c.stage.x, c.stage.z);
+      }
+      if (c.out || c.tr.state === 'safe') this._go(c);
+      return;
+    }
+    c.max = c.life = this._lifeFor(c.at);
     // The line Control always says for a crash, so the voice pack has it (tools/voice/build.py).
     g.say('emsControl', [
       (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
@@ -332,14 +491,21 @@ export class ServiceMode {
     }
   }
 
+  /** The daily challenge's crash: the same place for everyone (the day's numbers). */
+  dailyCall(rng) {
+    const c = this._makeCrash(rng);
+    if (c) this._start(c);
+    return !!c;
+  }
+
   /** Two cars, one into the other's side, on a road out of sight: the crash scene. Null if nowhere would do. */
-  _makeCrash() {
+  _makeCrash(rng = Math.random) {
     const g = this.game, gr = g.graph, p = g.player, t = g.traffic;
     if (!t) return null;
     for (let k = 0; k < 40; k++) {
-      const e = gr.edges[Math.floor(Math.random() * gr.edges.length)];
+      const e = gr.edges[Math.floor(rng() * gr.edges.length)];
       if (!e || e.dead || e.cut || e.elevated || e.kind === 'alley' || e.kind === 'track' || e.kind === 'ramp' || e.width < 7 || e.length < 50) continue;
-      const along = 20 + Math.random() * (e.length - 40);
+      const along = 20 + rng() * (e.length - 40);
       const q = gr.pointAt(e, along);
       const d = dist2(q.x, q.z, p.position.x, p.position.z);
       if (d < CRASH_FROM[0] || d > CRASH_FROM[1]) continue;
@@ -350,11 +516,11 @@ export class ServiceMode {
       const h = Math.atan2(q.tx, q.tz), nx = -q.tz, nz = q.tx;
       const ax = q.x + nx * e.width * 0.2, az = q.z + nz * e.width * 0.2;
       const kinds = ['hatchback', 'estate', 'civsuv'];
-      const a = t.place({ x: ax, y: g.groundAt(ax, az) + 1, z: az }, h + 0.25, kinds[Math.floor(Math.random() * 3)]);
+      const a = t.place({ x: ax, y: g.groundAt(ax, az) + 1, z: az }, h + 0.25, kinds[Math.floor(rng() * 3)]);
       if (!a) continue;
       // The other a car's length on, nose into it, turned across the road.
       const bx = ax + q.tx * 4.6 - nx * 1.1, bz = az + q.tz * 4.6 - nz * 1.1;
-      const b = t.place({ x: bx, y: g.groundAt(bx, bz) + 1, z: bz }, h + Math.PI * 0.62, kinds[Math.floor(Math.random() * 3)]);
+      const b = t.place({ x: bx, y: g.groundAt(bx, bz) + 1, z: bz }, h + Math.PI * 0.62, kinds[Math.floor(rng() * 3)]);
       const cars = [a, b].filter(Boolean);
       for (const c of cars) {
         const v = c.v;
@@ -375,6 +541,8 @@ export class ServiceMode {
     const g = this.game, p = g.player, em = g.emergency;
     if (!this.call) {
       if (this.queue.length) { this._start(this.queue.shift()); return; }
+      // The daily challenge's one call is its own (dailyCall).
+      if (g.daily) return;
       this.nextCall -= dt;
       if (this.nextCall <= 0) {
         const c = this._makeCrash();
@@ -385,6 +553,22 @@ export class ServiceMode {
     }
     const c = this.call;
     const still = p.speed < STILL;
+    // Their time, from the call (a fire's, from when it is out); and knocks with them on board.
+    const dmg = p.damage || 0, hit = dmg - (this._lastDmg ?? dmg);
+    this._lastDmg = dmg;
+    if (c.max && !g.outcome) {
+      c.life -= dt;
+      if (c.state === 'hospital' && hit > 0.002) {
+        c.life -= hit >= JOLT_KILL ? c.life : hit * JOLT_LOSS * c.max;
+        if (g.hud && g.clock - (this._joltSaid || -9) > 1.5) { this._joltSaid = g.clock; g.hud.toast(hit >= JOLT_KILL ? 'You crashed with the patient on board' : 'Careful · the patient felt that', 'warn'); }
+      }
+      if (c.life <= 0) {
+        c.life = 0;
+        this._lose('PATIENT LOST', `${hit >= JOLT_KILL ? 'You crashed with them on board' : 'They did not reach the hospital in time'} &nbsp;·&nbsp; Patients brought in <b>${this.done}</b>`);
+        return;
+      }
+    }
+    if (c.state === 'standby') return;
     if (c.state === 'going') {
       // The casualty's car, if it is still there; else the spot.
       const v = c.cars.find((o) => o && !o.removed);
@@ -406,6 +590,7 @@ export class ServiceMode {
         // ambulance, it drove off.
         for (const o of c.cars) if (o) o.treated = true;
         this.wrecks.push(...c.cars.filter((o) => o && !o.removed));
+        if (c.tr) c.tr.state = 'rescued';
         const b = em && em.ambulanceBay;
         if (g.hud) {
           g.hud.toast('Casualty on board · to the hospital', 'good');
@@ -455,6 +640,38 @@ export class ServiceMode {
   }
 
   // ------------------------------------------------------------------ on screen
+
+  /** The gauge down the left: TRAPPED (the fire crew's) or PATIENT (the ambulance's), seconds under it. Hidden with none. */
+  _gauge() {
+    const el = document.createElement('div');
+    el.id = 'lifegauge';
+    el.style.cssText = `position:fixed;left:calc(18px + env(safe-area-inset-left, 0px));top:30vh;height:38vh;width:30px;z-index:25;display:none;pointer-events:none;`;
+    el.innerHTML = `<div class="lbl" style="position:absolute;bottom:100%;left:0;margin-bottom:6px;font:700 11px system-ui,sans-serif;letter-spacing:2px;color:#fff;white-space:nowrap;text-shadow:0 1px 3px #000"></div>
+      <div style="position:absolute;inset:0;border-radius:8px;background:rgba(10,14,20,.78);border:2px solid rgba(255,255,255,.6);overflow:hidden"><i style="position:absolute;left:0;right:0;bottom:0;height:100%;background:#4cd964"></i></div>
+      <div class="sec" style="position:absolute;top:100%;left:0;margin-top:6px;font:700 14px system-ui,sans-serif;color:#fff;white-space:nowrap;text-shadow:0 1px 3px #000"></div>`;
+    document.body.appendChild(el);
+    this.gauge = { el, lbl: el.querySelector('.lbl'), fill: el.querySelector('i'), sec: el.querySelector('.sec') };
+  }
+
+  _paintGauge(label, left, max) {
+    const G = this.gauge;
+    if (!G) return;
+    const show = !!(label && max > 0);
+    if (show !== this._gShown) {
+      this._gShown = show;
+      G.el.style.display = show ? 'block' : 'none';
+      // Clear of the touch screen's pedals and steering, and the wanted box at the top left.
+      if (show) { const touch = document.body.classList.contains('touch'); G.el.style.top = touch ? '36vh' : '30vh'; G.el.style.height = touch ? '24vh' : '38vh'; }
+    }
+    if (!show) return;
+    const k = Math.max(0, Math.min(1, left / max));
+    if (label !== this._gLabel) { this._gLabel = label; G.lbl.textContent = label; }
+    const sec = `${Math.ceil(left)}s`;
+    if (sec !== this._gSec) { this._gSec = sec; G.sec.textContent = sec; }
+    G.fill.style.height = `${(k * 100).toFixed(1)}%`;
+    const col = k > 0.5 ? '#4cd964' : k > 0.25 ? '#ffb020' : (k > 0.12 || Math.sin(this.game.clock * 10) > 0) ? '#ff3b30' : '#7a1510';
+    if (col !== this._gCol) { this._gCol = col; G.fill.style.background = col; }
+  }
 
   _panel() {
     const el = document.createElement('div');
@@ -525,6 +742,15 @@ export class ServiceMode {
         text = b ? `To the hospital · ${far(b.x, b.z)}` : 'To the hospital';
         if (c.t > 0) bar = Math.min(1, c.t / UNLOAD_TIME);
       }
+    }
+    // The gauge: whoever is trapped (yours to put out in time), or your patient.
+    if (this.kind === 'fireengine') {
+      const f = g.emergency && g.emergency.fire, tr = f && f.trapped;
+      this._paintGauge(tr && tr.state === 'trapped' && tr.max ? 'TRAPPED' : null, tr ? tr.left : 0, tr ? tr.max : 0);
+    } else {
+      const c = this.call;
+      this._paintGauge(c && c.max ? 'PATIENT' : null, c ? c.life : 0, c ? c.max : 0);
+      if (c && c.state === 'standby') text = `Fire ${g.roadName(c.at)} · wait up the road till it is out`;
     }
     if (text !== this._text) { this._text = text; P.st.textContent = text; }
     const showBar = bar >= 0;

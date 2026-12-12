@@ -12457,3 +12457,51 @@ is not drawn; the list of sirens traffic checks is made once a frame, not once a
 update 0.36 ms a frame mid-fire; most of a frame is the cars' physics and traffic, as before.
 
 allmaps city, Wexbury, Haldon, daily: 0 errors. Fire crew mode on the city: 0 errors.
+
+### Building and forest fires, someone trapped, three ambulances, a gauge, and fire and ambulance dailies
+
+*"I don't want grass fires ... I want either to be forest fires, okay ... even in the town centres, there can be fires, okay. Like in
+buildings and make it look pretty realistic. And have that people are trapped."* No grass fires now. A fire is in a building (two in
+three) or a wood, whichever there is in range. A building's (one of the map's boxes, 6 to 120 m tall, its front within 26 m of a road
+an engine can use): its front's windows, a column every 5 m and a floor every 3.3 m, the lowest six floors, a low one's roof; fire
+climbs (up 40%, either side 25% each, down 10%) and takes 45% of the windows (70% a big one). A burning window: lit orange from inside,
+flames up the front flat to the wall (turned to the camera they cut into it and showed a flat-bottomed stamp) faded at the foot, soot
+growing up the wall above it; smoke and embers as before. A wood's square catches only under trees, and its flames go up into them. The
+city's woods are thin (at 8 trunks in 5 by 5 squares, 7 places on the map would do; at 4 in 7 by 7, more); Wexbury's stand back from
+the roads, 743 of its 806 thick enough past a hose's reach, so a fire there is nearly always a building's. `tests/firelook.js` draws
+one to look at.
+
+Someone trapped: at a first- or second-floor window, waving, in every building fire of yours and two in five of anybody else's. The
+radio says so (a new line: voice pack rebuilt). *"You should also send an ambulance because if there's someone trapped, they'll need
+help. But the ambulance should wait until the fire's out, and then they collect the person and have police obviously blocking off the
+road."* An ambulance goes to 32 m up the road and waits; out, it drives to the door, 12 s, and takes them; the cordons as before.
+Tested: out at 131 s, to the door, gone with them at 149 s.
+
+*"There's 3 ambulances and only one goes on one call at a time, not like the fire engines."* Three at the hospital, under the canopy, one
+to a call. Yours is the middle bay's when you are the ambulance.
+
+*"There should be a gauge on the side of the screen ... if the gauge runs out, then you lose."* Down the left, TRAPPED (fire engine) or
+PATIENT (ambulance), green to amber to flashing red; out, TOO LATE or PATIENT LOST, R to go again (Game.restart now clears the fire and
+the call). Trapped: the road distance from the station at 14 m/s, plus 35 s, plus 2 s a window that can burn, run 1.25 times as fast
+with a window next to theirs alight. Off the straight line it was unfair both ways: the computer's two engines alone put out one 894 m
+off with 68 s of 169 to spare, and took 129 s to one 735 m off. And in your game the other two engines are backup, leaving 45 s after
+the call: going at once, a run sat at the station still saved the person. How long a person takes to drive it is not measured.
+
+*"When you're an ambulance ... there's a car crash and basically there's a gauge until the person dies ... you can't crash and stuff,
+really. Or you could hit them at slow speeds, but you really can't crash, otherwise you'll kill them."* The patient's time: there and on
+to the hospital, straight lines times 1.35 at 14 m/s, plus loading, unloading and 25 s. With them on board each knock takes its damage
+times 8 of their time, and one of 5.5% damage or more kills them. The ambulance into a wall head on: 3 m/s nothing, 5 m/s 1.4%, 8 m/s
+3%, 12 m/s 4.4%, 16 m/s 6%, 22 m/s 8.6%; so a tap at 18 km/h costs a tenth, 30 km/h a quarter, and 50 km/h into something kills them.
+A building fire's trapped person is also yours to take, as the ambulance: wait up the road, then in once it is out, their time starting
+then.
+
+*"Add a lot of these scenarios to the daily challenge, and I think remove the helicopter from the daily challenge."* From 13 December
+(today keeps its Air Rescue and its table): Escape, Lone Unit, Fire Crew and Paramedic, from numbers of their own (off the old ones it
+came out eleven ambulance days in nineteen; now 15 escape, 10 stop, 14 fire, 11 ambulance of the next 51). Fire Crew: the day's building,
+someone trapped, reported at GO, no backup engines; out is the finish. Paramedic: the day's crash; delivered is the finish. Their time
+running out, or 6 minutes, is the end. The same place every attempt (tested: R, the same crash, the same 168 s).
+
+The fire on a guest's screen: the host sends the building and its front, so the guest lays out the same windows (to 0.1 m), and who is
+trapped.
+
+allmaps city, Wexbury, Haldon, daily: 0 errors.

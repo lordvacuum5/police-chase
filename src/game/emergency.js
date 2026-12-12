@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { Driver, SKILL } from '../ai/driver.js';
 import { Officer } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
-import { addCone } from '../physics/world.js';
+import { addCone, GROUP } from '../physics/world.js';
 import { session } from '../net/session.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
@@ -104,6 +104,34 @@ const FLAMES_PER = 5;
 /** In the fire: damage a second at first, at most, and how long to get there, s (Emergency._burn). */
 const BURN_RATE = 0.04, BURN_MAX = 0.14, BURN_RAMP = 4;
 /**
+ * No grass fires: "I don't want grass fires ... I want either to be forest fires ... even in the town centres, there can be fires ...
+ * in buildings and make it look pretty realistic. And have that people are trapped." A building's front: a window every BLD_COL m
+ * across, a floor every BLD_FLOOR m, the lowest BLD_FLOORS floors, and a low one's roof. Its front within BLD_ROAD of a road before it.
+ */
+const BLD_COL = 5, BLD_FLOOR = 3.3, BLD_FLOORS = 6, BLD_ROAD = 26;
+/** Of the fires, this share in a building (the rest in a wood; whichever there is, if not both). */
+const BUILDING_SHARE = 0.65;
+/**
+ * A wood: this many trunks in the 7 by 7 squares round a square for a fire to start there; a square catches only under trees (one in it
+ * or the eight round it), within a hose's reach of a road (_burnable). The city's woods are thin: at 8 trunks in 5 by 5, 7 places on the
+ * whole map would do; at 4, 56. Wexbury's stand back from the roads: of its 806 thick enough, 743 are past an engine's reach, and 43
+ * places do at 4 in 7 by 7. A building, where there is none in range.
+ */
+const WOOD_TREES = 4;
+/**
+ * Someone trapped: how long from the call, s: the drive from the station along the roads at TRAPPED_PACE m/s, plus TRAPPED_BASE, plus
+ * TRAPPED_PER a window that can burn; TRAPPED_HOT times as fast with the fire at a window next to theirs. Off the straight line it was
+ * unfair both ways: the computer's two engines alone put out a fire 894 m off with 68 s of 169 to spare, and took 129 s to one 735 m off.
+ */
+const TRAPPED_PACE = 14, TRAPPED_BASE = 35, TRAPPED_PER = 2, TRAPPED_HOT = 1.25;
+/**
+ * In your fire engine's game the other two are backup, leaving this long after the call: the fire is yours to beat. With them going at
+ * once, a run sat at the station still saved the person trapped.
+ */
+const BACKUP_AFTER = 45;
+/** The hospital's ambulances: three, one to a call. "There's 3 ambulances and only one goes on one call at a time, not like the fire engines." */
+const AMB_BAYS = [18.5, 23, 14];
+/**
  * The roads they take: down an alley only if there is truly no other way. Wexbury's fire engine was routed down Pump Alley (7 m)
  * and spent a minute and a half wedged at the mouth of it.
  */
@@ -114,7 +142,8 @@ const LEAVING = { noTurnRound: true };
 export class Emergency {
   constructor(game) {
     this.game = game;
-    this.ambulance = null;
+    /** The hospital's three (AMB_BAYS); `ambulance` is the first, kept for what asks for one. */
+    this.ambulances = [];
     this.engines = [];
     this.fire = null;
     this.nextFire = FIRE_FIRST + Math.random() * 120;
@@ -138,9 +167,10 @@ export class Emergency {
       const h = lm.hospital;
       this.hospital = h;
       /** Where the ambulance parks, and where yours starts and delivers (game/servicemode.js). */
-      this.ambulanceBay = spot(h, 18.5, -1.5);
-      // Yours, when you are the ambulance: no second one of the computer's.
-      if (mine !== 'ambulance' && !this.mirror) this.ambulance = new Responder(game, 'ambulance', this.ambulanceBay);
+      this.ambulanceBays = AMB_BAYS.map((u) => spot(h, u, -1.5));
+      this.ambulanceBay = this.ambulanceBays[0];
+      // Yours, when you are the ambulance, is the first bay's: the other two the computer's.
+      if (!this.mirror) for (const [i, b] of this.ambulanceBays.entries()) if (!(mine === 'ambulance' && i === 0)) this.ambulances.push(new Responder(game, 'ambulance', b));
     }
     if (lm.fire && lm.fire.site) {
       const f = lm.fire;
@@ -154,6 +184,14 @@ export class Emergency {
     this._buildFx();
   }
 
+  /** The first of the hospital's ambulances (or null). */
+  get ambulance() { return this.ambulances[0] || null; }
+
+  /** One at the hospital, free to go: one to a call. */
+  _freeAmbulance() {
+    return this.ambulances.find((a) => a.v && !a.v.removed && !a.v.disabled && a.state === 'home') || null;
+  }
+
   // ------------------------------------------------------------------ calls
 
   /**
@@ -161,11 +199,11 @@ export class Emergency {
    * police car smashed), and the unit saying it.
    */
   callEMS(at, who, unit, forV = null) {
-    const g = this.game, a = this.ambulance;
+    const g = this.game, a = this._freeAmbulance();
     if (forV) forV.emsReported = true;
     // You are the ambulance (Game.serviceMode): the call is yours.
     if (g.service && g.service.kind === 'ambulance') return g.service.emsCall(at, forV);
-    if (!a || !a.v || a.v.removed || a.state !== 'home') return false;
+    if (!a) return false;
     const road = g.roadName(at);
     if (who === 'officer' && unit) {
       g.say('emsOfficer', [
@@ -200,7 +238,7 @@ export class Emergency {
     if (ph && ph.at !== this._playerHit) {
       this._playerHit = ph.at;
       if (!ph.ground && !ph.edge && ph.dv > SERVICE_HIT && g.crashes) {
-        for (const r of [this.ambulance, ...this.engines]) {
+        for (const r of [...this.ambulances, ...this.engines]) {
           const v = r && r.v;
           if (!v || v.removed) continue;
           const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
@@ -437,7 +475,7 @@ export class Emergency {
       }
       return;
     }
-    const coming = [this.ambulance, ...this.engines, ...this._playerResponder()].some((r) => {
+    const coming = [...this.ambulances, ...this.engines, ...this._playerResponder()].some((r) => {
       const rv = r && r.v;
       if (!rv || rv.removed) return false;
       if (dist2(rv.position.x, rv.position.z, k.x, k.z) > CORDON_MAKE_WAY) return false;
@@ -567,24 +605,113 @@ export class Emergency {
   // ------------------------------------------------------------------ fires
 
   /** Somewhere among trees, off the roads, `range` from `from` (you). */
-  _fireSite(from = this.game.player.position, range = FIRE_FROM) {
-    const g = this.game;
+  /** A random number: the day's (Emergency.pick, set by the daily challenge) while it chooses its fire, else any. */
+  _r() { return this.pick ? this.pick() : Math.random(); }
+
+  /** The trunks of the map's trees, and how many stand in each square. */
+  _treeList() {
     if (!this._trees) {
       this._trees = [];
-      g.world.forEachCollider((c) => {
+      this.game.world.forEachCollider((c) => {
         try { if (c.halfHeight && c.radius && c.halfHeight() > 2) { const t = c.translation(); this._trees.push({ x: t.x, z: t.z }); } } catch (e) { /* not a trunk */ }
       });
+      this._treeAt = new Map();
+      for (const t of this._trees) {
+        const k = `${Math.round(t.x / CELL)},${Math.round(t.z / CELL)}`;
+        this._treeAt.set(k, (this._treeAt.get(k) || 0) + 1);
+      }
     }
-    for (let k = 0; k < 60; k++) {
-      const t = this._trees.length ? this._trees[Math.floor(Math.random() * this._trees.length)]
-        : { x: (Math.random() * 2 - 1) * 900, z: (Math.random() * 2 - 1) * 900 };
-      const x = t.x + (Math.random() - 0.5) * 10, z = t.z + (Math.random() - 0.5) * 10;
-      const d = dist2(x, z, from.x, from.z);
+    return this._trees;
+  }
+
+  _treesIn(i, j) { this._treeList(); return this._treeAt.get(`${i},${j}`) || 0; }
+
+  /** A square in a wood (WOOD_TREES round it) `range` from `from`, a fire engine's reach from a road: null if none. */
+  _forestSite(from, range) {
+    const trees = this._treeList();
+    if (!trees.length) return null;
+    for (let k = 0; k < 160; k++) {
+      const t = trees[Math.floor(this._r() * trees.length)];
+      const d = dist2(t.x, t.z, from.x, from.z);
       if (d < range[0] || d > range[1]) continue;
-      if (!this._burnable(x, z)) continue;
-      return { x, z };
+      const i = Math.round(t.x / CELL), j = Math.round(t.z / CELL);
+      let n = 0;
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) n += this._treesIn(i + a, j + b);
+      if (n < WOOD_TREES || !this._burnable(i * CELL, j * CELL)) continue;
+      return { x: i * CELL, z: j * CELL };
     }
     return null;
+  }
+
+  /** The map's buildings a fire could be in: boxes, [x, z, half sizes, turn, top]. Not the landmarks', not the trains'. */
+  _buildingList() {
+    if (this._blds) return this._blds;
+    const out = [];
+    this.game.world.forEachCollider((c) => {
+      const m = c.collisionGroups() >>> 16;
+      if (!(m & GROUP.BUILDING) || (m & GROUP.HEDGE)) return;
+      const body = c.parent();
+      if (body && !body.isFixed()) return;
+      const he = c.halfExtents ? c.halfExtents() : null;
+      if (!he || he.y < 3 || he.y > 60 || he.x > 22 || he.z > 22 || he.x < 3 || he.z < 3) return;
+      const t = c.translation(), q = c.rotation();
+      out.push({ x: t.x, z: t.z, hx: he.x, hz: he.z, yaw: 2 * Math.atan2(q.y, q.w), top: t.y + he.y });
+    });
+    return (this._blds = out);
+  }
+
+  /** A building `range` from `from` with a front on a road an engine can stand on: { b, face }, or null. */
+  _buildingSite(from, range) {
+    const g = this.game, list = this._buildingList();
+    if (!list.length) return null;
+    for (let k = 0; k < 120; k++) {
+      const b = list[Math.floor(this._r() * list.length)];
+      const d = dist2(b.x, b.z, from.x, from.z);
+      if (d < range[0] || d > range[1]) continue;
+      if (g.landmarks && g.landmarks.covers(b.x, b.z, 6)) continue;
+      if (g.garage && g.garage.covers(b.x, b.z, 6)) continue;
+      const face = this._frontOf(b);
+      if (face) return { b, face };
+    }
+    return null;
+  }
+
+  /** The side of `b` facing a road within BLD_ROAD, nearest: its middle, outward normal, along, half its width, and the road. */
+  _frontOf(b) {
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    let best = null;
+    for (const [a, bb] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = a * c + bb * s, nz = -a * s + bb * c;
+      const off = a ? b.hx : b.hz, half = a ? b.hz : b.hx;
+      const fx = b.x + nx * off, fz = b.z + nz * off;
+      const r = this._sprayRoad(fx + nx * 2, fz + nz * 2);
+      if (!r || r.dist > BLD_ROAD || (r.x - fx) * nx + (r.z - fz) * nz < 4) continue;
+      if (!best || r.dist < best.road.dist) best = { nx, nz, tx: -nz, tz: nx, fx, fz, half, road: r };
+    }
+    return best;
+  }
+
+  /** A building fire's windows (and a low one's roof): where each is, its column and floor. */
+  _buildingPlan(b, face) {
+    const g = this.game;
+    const ground = g.groundAt ? g.groundAt(face.fx + face.nx, face.fz + face.nz) : 0;
+    const h = b.top - ground;
+    // A house of 6 to 8.5 m is two floors (it came out one at 3.5 m a floor).
+    const floors = Math.max(1, Math.min(BLD_FLOORS, Math.round((h - 1) / BLD_FLOOR)));
+    const storey = Math.min(BLD_FLOOR, (h - 1) / floors);
+    const cols = Math.max(2, Math.min(6, Math.round((face.half * 2) / BLD_COL)));
+    const roof = h < 14;
+    const slots = [];
+    for (let r = 0; r < floors + (roof ? 1 : 0); r++) {
+      for (let k = 0; k < cols; k++) {
+        const u = ((k + 0.5) / cols - 0.5) * face.half * 2 * 0.9;
+        const onRoof = r === floors;
+        // A window: 0.7 m out from the front. The roof: back from it, on top.
+        const out = onRoof ? -Math.min(b.hx, b.hz) * 0.55 : 0.7;
+        slots.push({ col: k, row: r, roof: onRoof, x: face.fx + face.tx * u + face.nx * out, z: face.fz + face.tz * u + face.nz * out, y: onRoof ? b.top + 0.3 : ground + 1.5 + r * storey });
+      }
+    }
+    return { bld: b, face, slots, cols, floors, ground };
   }
 
   /** Off the roads and out of the water: somewhere a fire can be. */
@@ -602,30 +729,145 @@ export class Emergency {
     return true;
   }
 
-  /** A fire, at `at` (or somewhere). `big` or not. */
-  startFire(at = null, big = Math.random() < 0.4) {
+  /**
+   * A fire near `at` (within `range`, else 90 m of it), or `range` (FIRE_FROM) from you: in a building or a wood (`kind`, or either).
+   * `big` or not. False if there was nowhere.
+   */
+  startFire(at = null, big = this._r() < 0.4, kind = null, range = null) {
     const g = this.game;
     if (this.fire || !this.engines.length) return false;
-    at = at || this._fireSite();
-    if (!at) return false;
-    const range = big ? FIRE_BIG : FIRE_SMALL;
-    this.fire = {
-      x: at.x, z: at.z, t: 0, size: Math.round(range[0] + Math.random() * (range[1] - range[0])), big,
-      cells: new Map(), called: false, out: false,
-    };
-    this._ignite(Math.round(at.x / CELL), Math.round(at.z / CELL));
+    const from = at || g.player.position;
+    range = range || (at ? [0, 90] : FIRE_FROM);
+    const order = kind ? [kind, kind === 'building' ? 'forest' : 'building'] : this._r() < BUILDING_SHARE ? ['building', 'forest'] : ['forest', 'building'];
+    let site = null;
+    for (const k of order) {
+      site = k === 'building' ? this._buildingSite(from, range) : this._forestSite(from, range);
+      if (site) { kind = k; break; }
+    }
+    if (!site) return false;
+    const f = this.fire = { kind, t: 0, big, cells: new Map(), called: false, out: false };
+    if (kind === 'building') {
+      Object.assign(f, this._buildingPlan(site.b, site.face));
+      f.x = site.face.fx; f.z = site.face.fz;
+      // Not every window: all of them alight read as a pattern.
+      f.size = Math.max(Math.min(4, f.slots.length), Math.ceil(f.slots.length * (big ? 0.7 : 0.45)));
+      const col = Math.floor(this._r() * f.cols), row = Math.min(1, f.floors - 1);
+      this._igniteSlot(Math.max(0, f.slots.findIndex((o) => o.row === row && o.col === col)));
+      const svc = g.service && g.service.kind;
+      if (this.alwaysTrapped || svc === 'fireengine' || this._r() < (svc === 'ambulance' ? 0.7 : 0.4)) this._trap(f);
+    } else {
+      f.x = site.x; f.z = site.z;
+      const r = big ? FIRE_BIG : FIRE_SMALL;
+      f.size = Math.round(r[0] + this._r() * (r[1] - r[0]));
+      this._ignite(Math.round(site.x / CELL), Math.round(site.z / CELL));
+    }
     // A minute or so on, it is reported (_fireUpdate), by which time there is something to see.
-    this.fire.reportAt = 20 + Math.random() * 25;
+    f.reportAt = 20 + this._r() * 25;
     return true;
   }
 
+  /** A wood's square: only with a tree on it. */
   _ignite(i, j) {
     const f = this.fire, key = `${i},${j}`;
     if (f.cells.has(key) || f.cells.size >= f.size) return;
     const x = i * CELL, z = j * CELL;
+    let trees = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) trees += this._treesIn(i + a, j + b);
+    if (f.kind === 'forest' && f.cells.size && !trees) return;
     if (f.cells.size && !this._burnable(x, z)) return;
     const y = this.game.groundAt ? this.game.groundAt(x, z) : 0;
-    f.cells.set(key, { i, j, x, z, y, heat: 0.15, burning: true, phase: Math.random() * 10 });
+    f.cells.set(key, { i, j, x, z, y, heat: 0.15, burning: true, phase: Math.random() * 10, tall: Math.min(1, trees / 3) });
+  }
+
+  /** A building's window (or roof) `idx`. */
+  _igniteSlot(idx) {
+    const f = this.fire, o = f.slots[idx], key = `b${idx}`;
+    if (!o || f.cells.has(key) || f.cells.size >= f.size) return;
+    // Not the window somebody is at: they would be in the flames (and hidden by them). The fire round it is what hurries them.
+    if (f.trapped && f.trapped.slot === idx && f.trapped.state === 'trapped') return;
+    f.cells.set(key, { i: idx, j: 'b', x: o.x, z: o.z, y: o.y, heat: 0.15, burning: true, phase: Math.random() * 10,
+      wall: !o.roof, roof: o.roof, row: o.row, nx: f.face.nx, nz: f.face.nz, char: 0 });
+  }
+
+  /** From a burning window to the next: up most often (fire climbs), then either side, now and then down. */
+  _spreadSlot(f, idx) {
+    const o = f.slots[idx], r = Math.random();
+    const [dc, dr] = r < 0.4 ? [0, 1] : r < 0.65 ? [-1, 0] : r < 0.9 ? [1, 0] : [0, -1];
+    const n = f.slots.findIndex((q) => q.col === o.col + dc && q.row === o.row + dr);
+    if (n >= 0) this._igniteSlot(n);
+  }
+
+  /** Someone at a window on the first or second floor (the ground floor of a bungalow), waving. */
+  _trap(f) {
+    // Not where it started.
+    let idx = -1;
+    for (let k = 0; k < 20 && (idx < 0 || f.cells.has(`b${idx}`)); k++) {
+      const row = f.floors >= 2 ? 1 + Math.floor(this._r() * Math.min(2, f.floors - 1)) : 0;
+      const col = Math.floor(this._r() * f.cols);
+      idx = f.slots.findIndex((o) => o.row === row && o.col === col && !o.roof);
+    }
+    if (idx < 0 || f.cells.has(`b${idx}`)) return;
+    const o = f.slots[idx], F = f.face;
+    f.trapped = { slot: idx, x: o.x - F.nx * 0.4, y: o.y - 1.5, z: o.z - F.nz * 0.4, yaw: Math.atan2(F.nx, F.nz), state: 'trapped', left: 0, max: 0 };
+  }
+
+  /**
+   * An ambulance for whoever is trapped, to wait up the road until the fire is out: "you should also send an ambulance because if
+   * there's someone trapped, they'll need help. But the ambulance should wait until the fire's out, and then they collect the person".
+   * Yours, if you are the ambulance (game/servicemode.js).
+   */
+  _standby(f) {
+    const g = this.game, tr = f.trapped, r = f.face.road, e = r.edge;
+    const along = Math.max(2, Math.min(e.length - 2, r.along + (r.along + 32 < e.length - 2 ? 32 : -32)));
+    const p = pointAlong(e, along);
+    tr.stage = { x: p.x, z: p.z };
+    tr.door = { x: r.x, z: r.z };
+    if (g.service && g.service.kind === 'ambulance') { if (g.service.fireCall) g.service.fireCall(tr, f); return; }
+    const a = this._freeAmbulance();
+    if (!a) return;
+    a.send(tr.stage, 1e9);
+    a.rescue = tr;
+  }
+
+  /** The fire out with them alive: the ambulance in to the door, a while there, and away with them. */
+  _collect(tr) {
+    const g = this.game;
+    this.rescue = tr;
+    tr.state = 'safe';
+    if (g.service && g.service.kind === 'ambulance') { if (g.service.fireOut) g.service.fireOut(tr); return; }
+    const a = this.ambulances.find((o) => o.rescue === tr && o.state !== 'home' && o.v && !o.v.removed);
+    if (!a) { tr.state = 'rescued'; return; }
+    a.send(tr.door, EMS_WAIT);
+    a.onDone = () => { tr.state = 'rescued'; a.rescue = null; };
+  }
+
+  /** How far by road from `a` to `b`, m: null if no way. */
+  _roadLength(a, b) {
+    const G = this.game.graph, na = G.nearestNode(a.x, a.z), nb = G.nearestNode(b.x, b.z);
+    const path = na && nb && G.route(na.id, nb.id);
+    if (!path || path.length < 2) return null;
+    return pathLength(G.pathToPoints(path, 0, true)) + dist2(a.x, a.z, na.x, na.z) + dist2(b.x, b.z, nb.x, nb.z);
+  }
+
+  /** Back to how it started (Game.restart): no fire, everybody home, no cordons. */
+  reset() {
+    const g = this.game;
+    this.fire = null;
+    this._lastFire = null;
+    this.rescue = null;
+    this._scorchedUntil = 0;
+    for (const r of [...this.ambulances, ...this.engines]) {
+      if (!r.v || r.v.removed) continue;
+      const h = r.home, y = g.groundAt ? g.groundAt(h.x, h.z) : r.v.position.y;
+      if (r.v.disabled && r.v.repair) r.v.repair();
+      r.v.teleport({ x: h.x, y: y + 1.0, z: h.z }, h.heading);
+      r.v.setVelocity({ x: 0, y: 0, z: 0 });
+      r.state = 'home'; r.spraying = false; r.onDone = null; r.rescue = null; r.forV = null; r.delay = 0;
+      r._park();
+    }
+    for (const k of this.cordons.slice()) this._removeCordon(k);
+    this.cordonPlan = [];
+    this.nextFire = FIRE_FIRST + Math.random() * 120;
   }
 
   _fireUpdate(dt) {
@@ -640,7 +882,7 @@ export class Emergency {
       this.waitedAt = waiting ? (this.waitedAt || 0) + dt : 0;
       if (this.waitedAt >= STATION_WAIT && !g.daily && !g.outcome) {
         this.waitedAt = 0;
-        if (this.startFire(this._fireSite({ x: st.cx, z: st.cz }, STATION_FIRE))) {
+        if (this.startFire({ x: st.cx, z: st.cz }, undefined, null, STATION_FIRE)) {
           this.fire.reportAt = 4;
           this.nextFire = FIRE_EVERY[0] + Math.random() * (FIRE_EVERY[1] - FIRE_EVERY[0]);
         }
@@ -661,25 +903,57 @@ export class Emergency {
       if (!c.doused) c.heat = Math.min(1, c.heat + CATCH * dt);
       c.heat -= sprayed * dt;
       c.doused = false;
+      // Soot up the front, the longer it has burnt.
+      if (c.wall || c.roof) c.char = Math.min(1, (c.char || 0) + dt / 40);
       if (c.heat > 0.6 && Math.random() < SPREAD * dt) {
-        const n = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]][Math.floor(Math.random() * 8)];
-        this._ignite(c.i + n[0], c.j + n[1]);
+        if (f.kind === 'building') this._spreadSlot(f, c.i);
+        else {
+          const n = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]][Math.floor(Math.random() * 8)];
+          this._ignite(c.i + n[0], c.j + n[1]);
+        }
       }
       if (c.heat <= 0.06) { c.burning = false; c.heat = 0; }
     }
     if (!f.called && f.t >= f.reportAt) {
       f.called = true;
       const road = g.roadName({ x: f.x, z: f.z });
-      g.say('fireReport', [
-        (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
-        (x) => `Control, all units, a grass fire has been reported ${x.road}. Fire crews are on their way.`,
-      ], { road }, true, { every: 30, final: true });
+      if (f.trapped) {
+        g.say('fireTrapped', [
+          (x) => `Control, all units, a building fire ${x.road}, persons reported trapped. Fire and ambulance are on their way.`,
+        ], { road }, true, { every: 1, final: true });
+      } else {
+        g.say('fireReport', [
+          (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
+        ], { road }, true, { every: 30, final: true });
+      }
       // All three, every fire: "the fire department should send all 3 fire engines at all times." (It was one, unless the fire was
       // big or over 700 m from the station.)
       this._sendEngines(this.engines.length);
       if (!window.__noCordon) this._planCordon(f);
     }
+    // Whoever is trapped: an ambulance up the road, and (yours to beat: Emergency.trappedClock) their time running out.
+    const tr = f.trapped;
+    if (tr && f.called && tr.state === 'trapped') {
+      if (!tr.max) {
+        const st = this.station && this.station.site;
+        const d = st ? this._roadLength({ x: st.cx, z: st.cz }, f.face.road) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
+        tr.max = tr.left = (window.__trappedTime || (d / TRAPPED_PACE + TRAPPED_BASE + TRAPPED_PER * f.slots.length));
+        this._standby(f);
+      }
+      if (this.trappedClock && burning) {
+        const at = f.slots[tr.slot];
+        const hot = [...f.cells.values()].some((c) => c.burning && c.heat > 0.5 && f.slots[c.i] && Math.abs(f.slots[c.i].col - at.col) + Math.abs(f.slots[c.i].row - at.row) === 1);
+        tr.left -= dt * (hot ? TRAPPED_HOT : 1);
+        if (tr.left <= 0) {
+          tr.left = 0;
+          tr.state = 'lost';
+          for (const a of this.ambulances) if (a.rescue === tr) { a.rescue = null; a.goHome(); }
+          if (g.service && g.service.trappedLost) g.service.trappedLost(f);
+        }
+      }
+    }
     if (!burning) {
+      if (tr && tr.state === 'trapped') this._collect(tr);
       if (f.called) {
         g.say('fireOut', [
           (x) => `Control, all units, fire department reports the fire ${x.road} is out.`,
@@ -697,13 +971,16 @@ export class Emergency {
 
   /** `n` engines to the fire, from those at home, ENGINE_GAP s apart so they leave in a line rather than into each other. */
   _sendEngines(n) {
-    const f = this.fire;
+    const f = this.fire, g = this.game;
+    // The daily challenge's Fire Crew: yours alone. Your fire engine's game: the others as backup, later.
+    if (this.noBackup) return;
+    const later = g.service && g.service.kind === 'fireengine' ? BACKUP_AFTER : 0;
     let k = 0;
     for (const e of this.engines) {
       if (k >= n) break;
       // On its way home from the last one too: turned round, not left out (fires come often in the fire crew's mode).
       if ((e.state !== 'home' && e.state !== 'back') || !e.v || e.v.removed || e.v.disabled) continue;
-      e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? k * ENGINE_GAP : 0);
+      e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? later + k * ENGINE_GAP : later);
       k++;
     }
   }
@@ -818,7 +1095,12 @@ export class Emergency {
     this._netWasIdle = false;
     const cells = [];
     for (const c of f ? f.cells.values() : []) cells.push([c.i, c.j, Math.round(c.heat * 100), c.burning ? 1 : 0]);
-    return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones };
+    // A building's: the building and its front, so a guest lays out the same windows (_buildingPlan); whoever is trapped.
+    const B = f && f.bld, F = f && f.face, r1 = (v) => Math.round(v * 100) / 100;
+    const b = B ? [r1(B.x), r1(B.z), r1(B.hx), r1(B.hz), Math.round(B.yaw * 1e4) / 1e4, r1(B.top), r1(F.nx), r1(F.nz), r1(F.fx), r1(F.fz), r1(F.half)] : null;
+    const T = (f && f.trapped) || this.rescue;
+    const t = T ? [r1(T.x), r1(T.y), r1(T.z), r1(T.yaw), ['trapped', 'safe'].includes(T.state) ? 1 : 0, T.max ? Math.round((100 * T.left) / T.max) : 100] : null;
+    return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones, b, t };
   }
 
   /** On a guest: the host's netState, kept for mirrorUpdate. */
@@ -839,16 +1121,31 @@ export class Emergency {
       if (m.c && !m.out) {
         const f = this.fire && !this.fire.out ? this.fire : (this.fire = { x: m.x, z: m.z, t: 0, size: 99, cells: new Map(), called: true, out: false });
         f.x = m.x; f.z = m.z;
+        const bk = m.b ? m.b.join(',') : '';
+        if (bk !== (f.bk || '')) {
+          f.bk = bk;
+          f.cells.clear();
+          if (m.b) {
+            const [x, z, hx, hz, yaw, top, nx, nz, fx, fz, half] = m.b;
+            Object.assign(f, this._buildingPlan({ x, z, hx, hz, yaw, top }, { nx, nz, tx: -nz, tz: nx, fx, fz, half }));
+            f.kind = 'building';
+          } else { f.kind = 'forest'; f.slots = null; }
+        }
         const live = new Set();
         for (const [i, j, heat, burning] of m.c) {
           const key = `${i},${j}`;
           live.add(key);
           let c = f.cells.get(key);
-          if (!c) {
+          if (!c && j === 'b' && f.slots && f.slots[i]) {
+            const o = f.slots[i];
+            c = { i, j, x: o.x, z: o.z, y: o.y, heat: heat / 100, burning: !!burning, phase: Math.random() * 10, wall: !o.roof, roof: o.roof, row: o.row, nx: f.face.nx, nz: f.face.nz, char: 0 };
+            f.cells.set(key, c);
+          } else if (!c) {
             const x = i * CELL, z = j * CELL;
-            c = { i, j, x, z, y: g.groundAt ? g.groundAt(x, z) : 0, heat: heat / 100, burning: !!burning, phase: Math.random() * 10 };
+            c = { i, j, x, z, y: g.groundAt ? g.groundAt(x, z) : 0, heat: heat / 100, burning: !!burning, phase: Math.random() * 10, tall: Math.min(1, [-1, 0, 1].reduce((n, a) => n + [-1, 0, 1].reduce((m, b) => m + this._treesIn(i + a, j + b), 0), 0) / 3) };
             f.cells.set(key, c);
           }
+          if (!c) continue;
           // Eased to it, not stepped twice a second.
           c.target = heat / 100;
           c.burning = !!burning;
@@ -864,6 +1161,7 @@ export class Emergency {
       }
       this._mirrorCones(m.k || []);
       this._netJetsFrom = m.j || [];
+      this.rescue = m.t ? { x: m.t[0], y: m.t[1], z: m.t[2], yaw: m.t[3], state: m.t[4] ? 'trapped' : 'gone', left: m.t[5], max: 100 } : null;
     }
     // The water: from whichever of the host's engines this machine has as a car; the rest with their cannons turned home.
     const jets = [];
@@ -874,7 +1172,12 @@ export class Emergency {
       jets.push({ v, cannon: v.cannon, spraying: !!on, target });
     }
     this.netJets = jets;
-    if (this.fire) for (const c of this.fire.cells.values()) if (c.target !== undefined) c.heat += (c.target - c.heat) * Math.min(1, dt * 2);
+    if (this.fire) {
+      for (const c of this.fire.cells.values()) {
+        if (c.target !== undefined) c.heat += (c.target - c.heat) * Math.min(1, dt * 2);
+        if (c.burning && (c.wall || c.roof)) c.char = Math.min(1, (c.char || 0) + dt / 40);
+      }
+    }
     this._burn(dt);
     this._drawFx(dt);
   }
@@ -921,7 +1224,7 @@ export class Emergency {
     this._watchHits();
     this._calls(dt);
     this._cordonUpdate(dt);
-    if (this.ambulance) this.ambulance.update(dt, this);
+    for (const a of this.ambulances) a.update(dt, this);
     for (const e of this.engines) e.update(dt, this);
     // Extra engines gone home are put away.
     this._fireUpdate(dt);
@@ -939,7 +1242,7 @@ export class Emergency {
     if (!f || !p || p.isAircraft || p.removed || g.outcome) { this.inFire = 0; return; }
     let hot = false;
     for (const c of f.cells.values()) {
-      if (c.burning && c.heat > 0.2 && Math.abs(c.x - p.position.x) < CELL * 0.75 && Math.abs(c.z - p.position.z) < CELL * 0.75) { hot = true; break; }
+      if (c.burning && c.heat > 0.2 && !c.roof && !(c.row > 0) && Math.abs(c.x - p.position.x) < CELL * 0.75 && Math.abs(c.z - p.position.z) < CELL * 0.75) { hot = true; break; }
     }
     if (!hot) { this.inFire = Math.max(0, (this.inFire || 0) - dt * 2); return; }
     if (!(this.inFire > 0) && g.hud) g.hud.toast('YOU ARE IN THE FIRE');
@@ -951,7 +1254,7 @@ export class Emergency {
   /** How many of the game's vehicles are these (not counted against the police's limit: Game.carCount). */
   count() {
     let n = 0;
-    for (const r of [this.ambulance, ...this.engines]) if (r && r.v && !r.v.removed) n++;
+    for (const r of [...this.ambulances, ...this.engines]) if (r && r.v && !r.v.removed) n++;
     for (const k of this.cordons) if (k.v && !k.v.removed) n++;
     return n;
   }
@@ -967,7 +1270,7 @@ export class Emergency {
       for (const [id, v] of this.game.netCars || []) if ((id.startsWith('#e') || id.startsWith('#a')) && !v.removed && v.sirenOn) out.push(v);
       return out;
     }
-    for (const r of [this.ambulance, ...this.engines]) if (r && r.v && !r.v.removed && r.v.sirenOn) out.push(r.v);
+    for (const r of [...this.ambulances, ...this.engines]) if (r && r.v && !r.v.removed && r.v.sirenOn) out.push(r.v);
     return out;
   }
 
@@ -1023,14 +1326,50 @@ export class Emergency {
     this.smoke.renderOrder = 5;
     this.water.renderOrder = 4;
     this._smokeP = Array.from({ length: 160 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+    // A building's front: soot up the wall over each window that has burnt, and the windows lit orange from inside.
+    const wg = new THREE.PlaneGeometry(1, 1);
+    wg.translate(0, 0.5, 0);
+    this.soot = new THREE.InstancedMesh(wg, new THREE.MeshBasicMaterial({
+      color: 0x15110d, map: sootTexture(), transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    }), cap);
+    this.soot.renderOrder = 1;
+    this.soot.frustumCulled = false;
+    this.soot.count = 0;
+    scene.add(this.soot);
+    this.windows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: windowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+    }), cap);
+    this.windows.setColorAt(0, new THREE.Color(1, 1, 1));
+    this.windows.renderOrder = 2;
+    this.windows.frustumCulled = false;
+    this.windows.count = 0;
+    this.windows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.windows);
+    // Out of a window: the same flame faded out at its foot, which shows against a wall (on the ground the ground hides it).
+    this.wallFlames = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({
+      map: flameTexture(true), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+    }), cap * 3);
+    this.wallFlames.frustumCulled = false;
+    this.wallFlames.count = 0;
+    this.wallFlames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.wallFlames.renderOrder = 3;
+    scene.add(this.wallFlames);
+    // Whoever is trapped, at their window, waving.
+    this.person = trappedFigure();
+    this.person.visible = false;
+    scene.add(this.person);
     // Their shaders made now, while loading, not the first time a fire is in view (a 55 ms frame).
+    const inst = [this.flames, this.wallFlames, this.scorch, this.glow, this.soot, this.windows];
     try {
-      for (const o of [this.flames, this.scorch, this.glow]) o.count = 1;
+      for (const o of inst) o.count = 1;
+      this.person.visible = true;
       this.game.renderer.compile(scene, this.game.camera);
-      for (const o of [this.flames, this.scorch, this.glow]) o.count = 0;
+      for (const o of inst) o.count = 0;
     } catch (err) { /* compiled when first drawn, as before */ }
+    this.person.visible = false;
     // Out of the frame until there is a fire: an instanced mesh of none is still a draw.
-    for (const o of [this.flames, this.scorch, this.glow, this.embers, this.smoke, this.water]) o.visible = false;
+    for (const o of [...inst, this.embers, this.smoke, this.water]) o.visible = false;
     this._waterP = Array.from({ length: 360 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
   }
 
@@ -1063,10 +1402,19 @@ export class Emergency {
   _drawFx(dt) {
     if (!this.flames) return;
     const f = this.fire || null, t = this.game.clock;
+    // Whoever is trapped: at the window till the ambulance has them.
+    const tr = (f && f.trapped) || this.rescue;
+    const showP = !!(tr && (tr.state === 'trapped' || tr.state === 'safe'));
+    if (showP !== this.person.visible) this.person.visible = showP;
+    if (showP) {
+      this.person.position.set(tr.x, tr.y, tr.z);
+      this.person.rotation.y = tr.yaw;
+      this.person.userData.arm.rotation.z = 2.5 + 0.45 * Math.sin(t * 7.5);
+    } else if (this.rescue && this.rescue.state !== 'trapped' && this.rescue.state !== 'safe' && !this.mirror) this.rescue = null;
     // Nothing burning, scorched, flying or spraying: nothing to work out (the cannons still come home).
     const scorched = this._lastFire && t < (this._scorchedUntil || 0);
     const live = (ps) => ps.some((o) => o.life > 0);
-    if (!f && !scorched && !this.flames.count && !this.scorch.count && !live(this._emberP) && !live(this._smokeP) && !live(this._waterP)
+    if (!f && !scorched && !this.flames.count && !this.wallFlames.count && !this.scorch.count && !this.soot.count && !live(this._emberP) && !live(this._smokeP) && !live(this._waterP)
       && !(this.mirror ? (this.netJets || []).some((e) => e.spraying) : this.engines.some((e) => e.spraying))
       && !(this.playerJet && this.playerJet.spraying)) {
       this._aimCannons(dt);
@@ -1079,8 +1427,17 @@ export class Emergency {
     const yaw = cam ? Math.atan2(cam.position.x - (f ? f.x : 0), cam.position.z - (f ? f.z : 0)) : 0;
     const cells = f ? f.cells.values() : (this._lastFire && this.game.clock < (this._scorchedUntil || 0) ? this._lastFire.cells.values() : []);
     const burningCells = [];
+    let nw = 0, nsoot = 0, nwf = 0;
     for (const c of cells) {
-      if (c.heat > 0.15 || !c.burning) {
+      if (c.wall || c.roof) {
+        // Soot up the front from the window: taller and darker the longer it burnt.
+        if (c.wall && c.char > 0.02) {
+          p.set(c.x - c.nx * 0.66, c.y + 0.55, c.z - c.nz * 0.66);
+          s.set(2.4 + 1.2 * c.char, 0.6 + 4.5 * c.char, 1);
+          m.compose(p, q.setFromAxisAngle(_up, Math.atan2(c.nx, c.nz)), s);
+          this.soot.setMatrixAt(nsoot++, m);
+        }
+      } else if (c.heat > 0.15 || !c.burning) {
         // Scorched where it has caught.
         p.set(c.x, c.y + 0.06, c.z);
         const k = 0.8 + 0.4 * ((c.phase * 7.3) % 1);
@@ -1092,24 +1449,59 @@ export class Emergency {
       burningCells.push(c);
       // Doused, it dies down: the flames shrink with the heat.
       const heat = Math.max(0.15, c.heat);
+      if (c.wall) {
+        // The window lit from inside, and flames out of it and up the front.
+        p.set(c.x - c.nx * 0.64, c.y, c.z - c.nz * 0.64);
+        s.set(2.2, 1.5, 1);
+        m.compose(p, q.setFromAxisAngle(_up, Math.atan2(c.nx, c.nz)), s);
+        this.windows.setMatrixAt(nw, m);
+        const lit = (0.35 + 0.65 * heat) * (0.85 + 0.15 * Math.sin(t * 13 + c.phase));
+        this.windows.setColorAt(nw++, _wc.setRGB(lit, lit, lit));
+        // Flat to the front, just off it: turned to the camera they cut into the wall, a flat-bottomed stamp of a flame.
+        q.setFromAxisAngle(_up, Math.atan2(c.nx, c.nz));
+        for (let k = 0; k < 3; k++) {
+          const ph = c.phase + k * 2.39;
+          const big = k === 0 ? 1.2 : 0.7 + 0.4 * ((ph * 3.7) % 1);
+          const h = big * (1.0 + 3.4 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
+          const w = big * (0.9 + 1.4 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
+          const u = k === 0 ? 0 : (k === 1 ? -0.7 : 0.7);
+          p.set(c.x - c.nx * (0.45 - 0.05 * k) - c.nz * u, c.y - 1.1, c.z - c.nz * (0.45 - 0.05 * k) + c.nx * u);
+          s.set(w, h, 1);
+          m.compose(p, q, s);
+          this.wallFlames.setMatrixAt(nwf++, m);
+        }
+        continue;
+      }
       q.setFromAxisAngle(_up, yaw);
+      // A wood's square goes up into the trees; a roof's a little more than the ground's.
+      const up = 1 + 0.75 * (c.tall || 0) + (c.roof ? 0.3 : 0);
       for (let k = 0; k < FLAMES_PER; k++) {
         const ph = c.phase + k * 2.39;
         const big = k === 0 ? 1.35 : 0.7 + 0.5 * ((ph * 3.7) % 1);
-        const h = big * (1.4 + 4.2 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
-        const w = big * (1.2 + 2.2 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
-        const r = k === 0 ? 0 : CELL * 0.42;
+        const h = up * big * (1.4 + 4.2 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
+        const w = (1 + 0.12 * (c.tall || 0)) * big * (1.2 + 2.2 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
+        const r = k === 0 ? 0 : CELL * (c.roof ? 0.25 : 0.42);
         p.set(c.x + Math.cos(ph * 1.7) * r, c.y - 0.1, c.z + Math.sin(ph * 1.7) * r);
         s.set(w, h, 1);
         m.compose(p, q, s);
         this.flames.setMatrixAt(n++, m);
       }
+      if (c.roof) continue;
       const gk = (0.6 + 0.5 * heat) * (0.92 + 0.08 * Math.sin(t * 11 + c.phase));
       p.set(c.x, c.y + 0.1, c.z);
       s.set(gk, 1, gk);
       m.compose(p, q.identity(), s);
       this.glow.setMatrixAt(ng++, m);
     }
+    this.wallFlames.count = nwf;
+    this.wallFlames.visible = nwf > 0;
+    if (nwf) this.wallFlames.instanceMatrix.needsUpdate = true;
+    this.windows.count = nw;
+    this.windows.visible = nw > 0;
+    if (nw) { this.windows.instanceMatrix.needsUpdate = true; this.windows.instanceColor.needsUpdate = true; }
+    if (nsoot !== this.soot.count || burningCells.length) this.soot.instanceMatrix.needsUpdate = true;
+    this.soot.count = nsoot;
+    this.soot.visible = nsoot > 0;
     this.glow.count = ng;
     this.glow.visible = ng > 0;
     if (ng) this.glow.instanceMatrix.needsUpdate = true;
@@ -1191,6 +1583,7 @@ export class Emergency {
 const _up = new THREE.Vector3(0, 1, 0);
 const _fxM = new THREE.Matrix4(), _fxQ = new THREE.Quaternion(), _fxS = new THREE.Vector3(), _fxP = new THREE.Vector3();
 const _tip = new THREE.Vector3();
+const _wc = new THREE.Color();
 const _q = new THREE.Quaternion();
 const _d = new THREE.Vector3();
 
@@ -1475,7 +1868,7 @@ class Responder {
   _follow(cap) {
     const v = this.v, em = this.game.emergency;
     if (!em) return cap;
-    for (const o of [em.ambulance, ...em.engines]) {
+    for (const o of [...em.ambulances, ...em.engines]) {
       const ov = o && o !== this && o.v;
       if (!ov || ov.removed) continue;
       const dx = ov.position.x - v.position.x, dz = ov.position.z - v.position.z;
@@ -1587,7 +1980,7 @@ class Responder {
           c.doused = true;
           // A little on the squares round it too.
           for (const o of em.fire.cells.values()) {
-            if (o !== c && o.burning && dist2(o.x, o.z, c.x, c.z) < CELL * 1.6) { o.heat -= DOUSE * 0.35 * dt; o.doused = true; }
+            if (o !== c && o.burning && dist2(o.x, o.z, c.x, c.z) < CELL * 1.6 && Math.abs(o.y - c.y) < 4) { o.heat -= DOUSE * 0.35 * dt; o.doused = true; }
           }
         } else if (em.nearestBurning(v.position.x, v.position.z)) {
           this.state = 'going';
@@ -1599,6 +1992,7 @@ class Responder {
       this.t += dt;
       if (this.t >= this.wait) {
         if (this.forV) { this.forV.treated = true; this.forV = null; }
+        if (this.onDone) { const d = this.onDone; this.onDone = null; d(); }
         this.goHome();
       }
       return;
@@ -1694,7 +2088,7 @@ function canvasTex(w, h, draw) {
 }
 
 /** A flame: three tongues, white-yellow at the root, orange, a red tip fading out. */
-function flameTexture() {
+function flameTexture(fadeFoot = false) {
   return canvasTex(128, 256, (g, w, h) => {
     const tongue = (cx, top, half, a) => {
       const grd = g.createLinearGradient(0, h, 0, top);
@@ -1716,6 +2110,14 @@ function flameTexture() {
     tongue(w * 0.7, h * 0.3, w * 0.18, 0.7);
     tongue(w * 0.5, h * 0.02, w * 0.3, 0.95);
     g.filter = 'none';
+    if (fadeFoot) {
+      const fade = g.createLinearGradient(0, h, 0, h * 0.7);
+      fade.addColorStop(0, 'rgba(0,0,0,1)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalCompositeOperation = 'destination-out';
+      g.fillStyle = fade;
+      g.fillRect(0, h * 0.7, w, h * 0.3);
+    }
   });
 }
 
@@ -1743,6 +2145,71 @@ function scorchTexture() {
       g.fillRect(0, 0, w, w);
     }
   });
+}
+
+/** Soot up a wall: black at the foot, where the window is, thinning and ragged going up. */
+function sootTexture() {
+  return canvasTex(64, 128, (g, w, h) => {
+    for (let k = 0; k < 18; k++) {
+      const x = w / 2 + (Math.random() - 0.5) * w * 0.5, y = h * (0.55 + Math.random() * 0.45), r = w * (0.2 + Math.random() * 0.25);
+      const grd = g.createRadialGradient(x, y, 1, x, y, r * (1 + (h - y) / h));
+      grd.addColorStop(0, 'rgba(255,255,255,0.5)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, w, h);
+    }
+    const fade = g.createLinearGradient(0, 0, 0, h);
+    fade.addColorStop(0, 'rgba(0,0,0,1)');
+    fade.addColorStop(0.6, 'rgba(0,0,0,0)');
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = fade;
+    g.fillRect(0, 0, w, h);
+  });
+}
+
+/** A window with the fire behind it: orange, brightest low down, a dark frame and glazing bar. */
+function windowTexture() {
+  return canvasTex(64, 48, (g, w, h) => {
+    const grd = g.createLinearGradient(0, h, 0, 0);
+    grd.addColorStop(0, 'rgba(255,200,90,1)');
+    grd.addColorStop(0.5, 'rgba(255,120,30,0.95)');
+    grd.addColorStop(1, 'rgba(160,40,10,0.7)');
+    g.fillStyle = grd;
+    g.fillRect(4, 4, w - 8, h - 8);
+    g.fillStyle = 'rgba(0,0,0,1)';
+    g.fillRect(w / 2 - 1.5, 4, 3, h - 8);
+    g.fillRect(4, h * 0.45, w - 8, 2.5);
+  });
+}
+
+let figureParts = null;
+/** Somebody at a window: legs, a coat, a head, one arm down and one waving (userData.arm, turned about z). About 1.75 m. */
+function trappedFigure() {
+  if (!figureParts) {
+    figureParts = {
+      skin: new THREE.MeshStandardMaterial({ color: 0xd9a77f, roughness: 0.8 }),
+      coat: new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.75 }),
+      legs: new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.85 }),
+    };
+  }
+  const P = figureParts, root = new THREE.Group();
+  const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; return m; };
+  root.add(box(0.36, 0.85, 0.22, P.legs, 0, 0.43, 0));
+  root.add(box(0.46, 0.62, 0.26, P.coat, 0, 1.16, 0));
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), P.skin);
+  head.position.set(0, 1.62, 0.02);
+  root.add(head);
+  root.add(box(0.1, 0.58, 0.12, P.coat, -0.29, 1.15, 0));
+  const arm = new THREE.Group();
+  arm.position.set(0.28, 1.42, 0);
+  const a = box(0.1, 0.6, 0.12, P.coat, 0, -0.3, 0);
+  arm.add(a);
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), P.skin);
+  hand.position.set(0, -0.63, 0);
+  arm.add(hand);
+  root.add(arm);
+  root.userData.arm = arm;
+  return root;
 }
 
 function smokeTexture() {

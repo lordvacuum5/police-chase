@@ -482,9 +482,11 @@ class Game {
     // Lone Unit and Eyes in the Sky put you in the police, chasing the computer's getaway car, with no open world.
     if (this.dailyDay) {
       // (Not Air Rescue: the helicopter, and nobody to chase.)
-      this.soloPolice = !['escape', 'rescue'].includes(dailyPlan(this.dailyDay).type);
+      const type = dailyPlan(this.dailyDay).type;
+      this.soloPolice = !['escape', 'rescue', 'fire', 'ambulance'].includes(type);
       this.openWorld = false;
-      this.serviceMode = null;
+      // Fire Crew and Paramedic: your own fire engine or ambulance (game/servicemode.js).
+      this.serviceMode = type === 'fire' ? 'fireengine' : type === 'ambulance' ? 'ambulance' : null;
     }
     boot.set(0.05, 'starting physics…');
     await initPhysics();
@@ -824,6 +826,7 @@ class Game {
           this.player.lampPhase = 0.1;
         } else {
           this.player = this.createVehicle(car, car, d.route.start.position, d.route.start.heading, {});
+          if (d.svc) this.player.isService = car;
         }
         this.startPlace = d.route.start;
         // The repair station where it is on the map any other day, which is placed from the ordinary start, not the
@@ -3181,6 +3184,9 @@ class Game {
       this.removeVehicle(was);
     }
     this.lockdown.reset();
+    // The fire and whoever was trapped gone, everybody home: a run lost to the TRAPPED or PATIENT gauge (game/servicemode.js) starts clean.
+    if (this.emergency && this.emergency.reset && !this.emergency.mirror) this.emergency.reset();
+    if (this.service) this.service.reset();
     if (this.vehicleLimit > MAX_VEHICLES) this.vehicleLimit = MAX_VEHICLES;
     this.helicopter.reset();
     this.heliGrounded = false;
@@ -4216,7 +4222,7 @@ class Game {
       const out = kind === 't' && !car && this.suspects.list.find((s) => String(s.v.trafficId) === key);
       // The emergency services and a car the escapee left (_netSend).
       const em = this.emergency;
-      const service = em && (kind === 'a' ? em.ambulance && em.ambulance.v : kind === 'e' ? em.engines[+key] && em.engines[+key].v
+      const service = em && (kind === 'a' ? em.ambulances[+key] && em.ambulances[+key].v : kind === 'e' ? em.engines[+key] && em.engines[+key].v
         : kind === 'k' ? (em.cordons.find((k) => String(k.id) === key) || {}).v : null);
       const left = kind === 'l' && this.steal && this.steal.left.find((x) => String(x.id) === key);
       v = (unit && unit.vehicle) || (car && car.v) || (out && out.v) || service || left || null;
@@ -4372,7 +4378,7 @@ class Game {
     // at the station through every fire, and there was no fire.
     const em = this.emergency;
     if (em) {
-      if (em.ambulance && em.ambulance.v && !em.ambulance.v.removed && inSight(em.ambulance.v)) cars.push(packCar(AI_ID + 'a0', em.ambulance.v));
+      em.ambulances.forEach((a, i) => { if (a.v && !a.v.removed && inSight(a.v)) cars.push(packCar(AI_ID + 'a' + i, a.v)); });
       em.engines.forEach((e, i) => { if (e.v && !e.v.removed && inSight(e.v)) cars.push(packCar(AI_ID + 'e' + i, e.v)); });
       for (const k of em.cordons) if (k.v && !k.v.removed && inSight(k.v)) cars.push(packCar(AI_ID + 'k' + k.id, k.v));
     }
@@ -4494,8 +4500,10 @@ class Game {
         this.blocking.update(dt);
         this.crashes.update(dt);
         if (this.emergency) this.emergency.update(dt);
+        // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
+        if (this.service) this.service.update(dt);
         if (this.honks) this.honks.update(dt);
-        this.steal.update(dt);
+        if (!this.service) this.steal.update(dt);
         this.jobs.update(dt);
         this.lockdown.update(dt);
       }

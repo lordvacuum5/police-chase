@@ -32,7 +32,16 @@ const KEY_KEY = 'pc.key';
 
 /** The cars a day can give you, and how fast each covers a route on average, m/s, for the clock (DAILY_PACE). */
 export const DAILY_CARS = ['runner', 'supercar', 'offroad'];
-const CAR_NAMES = { runner: 'Runner', supercar: 'Stiletto', offroad: 'Badger', interceptor: 'Interceptor', suv: 'Police SUV', helicopter: 'Helicopter' };
+const CAR_NAMES = { runner: 'Runner', supercar: 'Stiletto', offroad: 'Badger', interceptor: 'Interceptor', suv: 'Police SUV', helicopter: 'Helicopter', fireengine: 'Fire Engine', ambulance: 'Ambulance' };
+/**
+ * From this day: no helicopter, and the fire engine and the ambulance in. "Add a lot of these scenarios to the daily challenge, and I
+ * think remove the helicopter from the daily challenge ... So sometimes you're the ambulance." Asked on 12 December; from the 13th, so
+ * the day it was asked keeps the challenge (and the table) it had.
+ */
+const SERVICE_FROM = '2026-12-13';
+const SERVICE_TYPES = ['escape', 'stop', 'fire', 'ambulance'];
+/** The fire engine's and the ambulance's days: this long, s, at most. */
+const SERVICE_LIMIT = 360;
 /** Lone Unit and Eyes in the Sky: the clock, s; the getaway car starts this far up the route, m; and how long in sight wins Eyes in the Sky, s. */
 const STOP_LIMIT = 150;
 const AIR_LIMIT = 150;
@@ -153,7 +162,17 @@ export function dailyPlan(day = dayKey()) {
   // they are thrown away.
   const trng = makeRng(hash(`type:${day}`) ^ 0x9e3779b9);
   for (let i = 0; i < 6; i++) trng();
-  const type = day <= '2026-11-20' ? 'escape' : DAILY_TYPES[Math.floor(trng() * DAILY_TYPES.length) % DAILY_TYPES.length];
+  // From SERVICE_FROM, numbers of their own: off `trng` they came out eleven ambulance days in nineteen.
+  let type = day <= '2026-11-20' ? 'escape' : DAILY_TYPES[Math.floor(trng() * DAILY_TYPES.length) % DAILY_TYPES.length];
+  if (day >= SERVICE_FROM) {
+    const srng = makeRng(hash(`kind:${day}`) ^ 0x51ed270b);
+    for (let i = 0; i < 6; i++) srng();
+    type = SERVICE_TYPES[Math.floor(srng() * SERVICE_TYPES.length) % SERVICE_TYPES.length];
+  }
+  if (type === 'fire' || type === 'ambulance') {
+    const kind = type === 'fire' ? 'fireengine' : 'ambulance';
+    return { day, type, typeName: TYPE_NAMES[type], mapId: map.id, mapName: map.name, car: kind, carName: CAR_NAMES[kind] };
+  }
   // The helicopter's day is Air Rescue (game/airrescue.js) from 25 November: "with the helicopter, like today, it's
   // kind of really easy". Eyes in the Sky up to then, so the day it was asked for keeps the table it had.
   if (type === 'air' && day >= '2026-11-25') return { day, type: 'rescue', typeName: TYPE_NAMES.rescue, mapId: map.id, mapName: map.name, car: 'helicopter', carName: CAR_NAMES.helicopter };
@@ -208,13 +227,15 @@ export function pickRoute(game, day, mapId, mode = 'new') {
 
 /** The kinds of daily challenge, and what each is called. */
 export const DAILY_TYPES = ['escape', 'stop', 'air'];
-const TYPE_NAMES = { escape: 'Escape', stop: 'Lone Unit', air: 'Eyes in the Sky', rescue: 'Air Rescue' };
+const TYPE_NAMES = { escape: 'Escape', stop: 'Lone Unit', air: 'Eyes in the Sky', rescue: 'Air Rescue', fire: 'Fire Crew', ambulance: 'Paramedic' };
 /** One line on the menu for each. */
 export const TYPE_RULES = {
   escape: 'Five stars from the start. Through every gate to the finish before the clock runs out.',
   stop: 'You are the police, with two cars for backup and no more. Arrest the getaway car before the clock runs out.',
   rescue: 'There has been a crash. Pick up the doctor, then the casualty, and land them at the hospital: gently, inside each box. Wreck it and you start again.',
   air: 'You are in the helicopter. Keep the getaway car in sight for 30 seconds in all, as fast as you can.',
+  fire: 'A building is on fire with someone trapped inside. Get there and put it out before their time runs out, as fast as you can.',
+  ambulance: 'There has been a bad crash. Get there, load the casualty and get them to the hospital before their time runs out. Gently: a crash with them on board can kill them.',
 };
 
 /** The day being played in this tab, if a daily challenge is on; null otherwise. A new day ends it. */
@@ -470,6 +491,16 @@ export class DailyChallenge {
       this.trafficPlan = [];
       this.rescue = new AirRescue(this.game, makeRng(hash(`rescue:${this.day}`)), this.day);
       this.limit = this.rescue.limit;
+      return true;
+    }
+    if (this.type === 'fire' || this.type === 'ambulance') {
+      // Your own fire engine or ambulance (game/servicemode.js), from the station or the hospital: one call, the same for everyone.
+      this.obstacles = [];
+      this.gates = [];
+      this.spawnPlan = [];
+      this.trafficPlan = [];
+      this.svc = true;
+      this.limit = SERVICE_LIMIT;
       return true;
     }
     if (this.type !== 'escape') {
@@ -801,6 +832,7 @@ export class DailyChallenge {
     this._offRoute();
     g.score && g.score.freeze && g.score.freeze();
     if (this.type === 'rescue') { g.heat.reset(); this.rescue.begin(); this.limit = this.rescue.limit; this._paint(); return; }
+    if (this.svc) { g.heat.reset(); this._beginService(); this._paint(); return; }
     if (this.type !== 'escape') { this._beginChase(); this._paint(); return; }
     // Five stars, with the helicopter: through bump() so the chase starts properly. Game._setWanted
     // grounds the helicopter for stars that were typed in; these were not.
@@ -1045,7 +1077,8 @@ export class DailyChallenge {
       this._showCount();
       if (this.state === 'countdown' && this.count <= 0) {
         this.state = 'running';
-        if (this.type !== 'escape') this._goChase();
+        if (this.svc) this._goService();
+        else if (this.type !== 'escape') this._goChase();
         // Another go at today's: "how many attempts it took ... it took me like 20 attempts today."
         this.attempt = bumpAttempts(this.day);
       }
@@ -1057,6 +1090,7 @@ export class DailyChallenge {
     // (The clock starts at GO now, after the countdown, rather than on the first touch of the pedals.)
     if (this.state === 'running') this.time += dt;
     if (this.rescue) { this._updateRescue(dt); return; }
+    if (this.svc) { this._updateService(dt); return; }
     if (this.type !== 'escape') { this._updateChase(dt); return; }
     // And the stars stay where they were put.
     if (g.heat.value < 5) g.heat.value = 5;
@@ -1113,6 +1147,48 @@ export class DailyChallenge {
       if (r && p.canSee && p.canSee(r.vehicle)) this.watched += dt;
       if (this.watched >= AIR_NEED) { this._win(); return; }
     }
+    if (!this.short && this.time > this.limit) { this._fail('time'); return; }
+    this._paint();
+  }
+
+  /** The fire engine's or the ambulance's: at the station or the hospital, nothing called yet, held till GO. */
+  _beginService() {
+    const g = this.game, s = g.service, em = g.emergency;
+    this._svcLost = null;
+    this._svcFire = null;
+    // Yours alone: no backup engines (Emergency._sendEngines), or a run sat at the station is won by the computer's.
+    if (em) { em.reset(); em.alwaysTrapped = true; em.noBackup = true; em.nextFire = 1e9; }
+    if (s) {
+      s.reset();
+      s.done = 0;
+      s.onLose = (title) => { this._svcLost = title === 'TOO LATE' ? 'trapped' : 'patient'; };
+      if (s.home && g.player) {
+        const y = g.groundAt ? g.groundAt(s.home.x, s.home.z) : g.player.position.y;
+        g.player.teleport({ x: s.home.x, y: y + 1.2, z: s.home.z }, s.home.heading);
+        g.player.setVelocity({ x: 0, y: 0, z: 0 });
+      }
+    }
+  }
+
+  /** GO: the day's fire (a building, someone trapped, reported at once) or the day's crash. */
+  _goService() {
+    const g = this.game, s = g.service, em = g.emergency, rng = makeRng(hash(`svc:${this.day}`));
+    if (this.type === 'fire' && em && em.station && em.station.site) {
+      const st = em.station.site;
+      em.pick = rng;
+      em.startFire({ x: st.cx, z: st.cz }, rng() < 0.5, 'building', [350, 900]);
+      em.pick = null;
+      if (em.fire) { em.fire.reportAt = 0; this._svcFire = em.fire; }
+    } else if (this.type === 'ambulance' && s) s.dailyCall(rng);
+  }
+
+  /** Put out (the fire) or delivered (the casualty) is the finish; their time running out, or the clock, the end. */
+  _updateService(dt) {
+    const g = this.game, s = g.service, em = g.emergency;
+    if (g.heat.value > 0) g.heat.reset();
+    if (this._svcLost) { this._fail(this._svcLost); return; }
+    if (this.type === 'fire' && this._svcFire && em && !em.fire) { this._win(); return; }
+    if (this.type === 'ambulance' && s && s.done > 0) { this._win(); return; }
     if (!this.short && this.time > this.limit) { this._fail('time'); return; }
     this._paint();
   }
@@ -1268,13 +1344,15 @@ export class DailyChallenge {
         : why === 'flooded' ? 'Engine flooded: you drowned'
         : why === 'wrecked' ? 'Wrecked: <b>100%</b> damage'
         : why === 'lost' ? 'They got away'
+        : why === 'trapped' ? 'The person trapped did not make it'
+        : why === 'patient' ? 'Your patient did not make it'
         : `You hit <b>${why}</b>`;
     const best = dailyBest(this.day);
     g.hud.showOverlay('CHALLENGE FAILED', [
       line,
       this.rescue ? `<b>${this.rescue.leg}</b> of 3 landings`
         : this.type === 'air' ? `<b>${Math.min(AIR_NEED, this.watched || 0).toFixed(1)}</b> of ${AIR_NEED}s in sight`
-        : this.type === 'stop' ? `After <b>${fmtTime(this.time)}</b>`
+        : this.type === 'stop' || this.svc ? `After <b>${fmtTime(this.time)}</b>`
           : `<b>${Math.round(this.progress)}</b> of ${Math.round(this.route.length)} m`,
       best !== null ? `Your best today <b>${fmtTime(best)}</b>` : 'Not finished yet today',
     ].join(' &nbsp;·&nbsp; '));
@@ -1343,7 +1421,10 @@ export class DailyChallenge {
     const left = this.short ? this.time : Math.max(0, this.limit - this.time);
     const togo = Math.max(0, this.route.length - this.progress);
     const warn = !this.short && left < 10 && this.state === 'running';
-    const what = this.rescue ? this.rescue.say : this.type === 'stop' ? 'arrest the getaway car'
+    const c = this.svc && this.game.service && this.game.service.call;
+    const what = this.rescue ? this.rescue.say : this.type === 'fire' ? 'put the fire out in time'
+      : this.type === 'ambulance' ? (c && c.state === 'hospital' ? 'to the hospital, gently' : c && c.state === 'loading' ? 'loading the casualty' : 'get to the crash')
+      : this.type === 'stop' ? 'arrest the getaway car'
       : this.type === 'air' ? `in sight ${Math.min(AIR_NEED, this.watched || 0).toFixed(1)} of ${AIR_NEED}s`
         : `${(togo / 1000).toFixed(2)} km to go`;
     const html = `<b>DAILY</b> <span class="${warn ? 'warn' : ''}">${fmtTime(left)}</span>`
