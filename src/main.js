@@ -1329,7 +1329,8 @@ class Game {
    */
   get canRespray() {
     const p = this.player;
-    if (!p || p.isPolice || p.isAircraft || this.daily || this.outcome || this.runner) return false;
+    // Not a fire engine or an ambulance: "it says you can respray paint your car when you're a fire engine".
+    if (!p || p.isPolice || p.isService || p.isAircraft || this.daily || this.outcome || this.runner) return false;
     return p.speed < 0.6 && !!(this.garage && this.garage.inBay(p));
   }
 
@@ -3956,7 +3957,16 @@ class Game {
       v._wetFor = (v._wetFor || 0) + dt;
       v.drown(lerp(FLOOD_SLOW, FLOOD_FAST, (under - FLOOD_FROM) / (1 - FLOOD_FROM)) * dt);
       if (v.flood < 1) continue;
-      if (mine && !v.isPolice) {
+      if (mine && v.isService && this.service && this.service.home) {
+        // "When you go into the river, your engine just gets flooded. And you should just respawn back at the fire station." (It was
+        // the getaway's ending: caught.) The fire engine at the station, the ambulance at the hospital, mended and dry.
+        const h = this.service.home, y = this.groundAt ? this.groundAt(h.x, h.z) : v.position.y;
+        v.teleport({ x: h.x, y: y + 1.2, z: h.z }, h.heading);
+        v.setVelocity({ x: 0, y: 0, z: 0 });
+        v.repair();
+        v.flood = 0;
+        if (this.hud) this.hud.toast(v.isService === 'ambulance' ? 'FISHED OUT -- BACK AT THE HOSPITAL' : 'FISHED OUT -- BACK AT THE STATION');
+      } else if (mine && !v.isPolice) {
         this.onBusted(true);
       } else if (mine) {
         // "When my police car goes in the water, I want it to respawn at the repair station, not just like by the water. So

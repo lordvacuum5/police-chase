@@ -1063,7 +1063,62 @@ function riverDecks(ctx, canal, rail, hgrid) {
     }
     return stray;
   };
-  for (const b of canal.bridges) span(b.x, b.z, b.dx, b.dz, b.width * 0.5 + BRIDGE_SPARE + strayOf(b.edge.points, b.x, b.z, b.dx, b.dz), false);
+  // "The bridge in the UK map, one of the bridges, not the railway bridge, but a traffic bridge, is really messy ... the road is really
+  // messy." The second road bridge's road bends across the river, and its deck was made as wide as that road strays from the line at
+  // the crossing over the longest a deck could ever be, (DECK_FLAT + RAMP_MAX) / sin: 33 m each side of the middle, a 66 m slab of
+  // ragged deck with the road wandering over it. Now the deck is first laid along the crossing, its real length found, then turned
+  // to the road's own chord over that length (where the road is at each end of it), and as wide as the road strays within that.
+  const along = (pts, x, z) => {
+    let best = Infinity, at = 0, run = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const ax = pts[k].x, az = pts[k].z, dx = pts[k + 1].x - ax, dz = pts[k + 1].z - az, L2 = dx * dx + dz * dz || 1, len = Math.sqrt(L2);
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      if (d < best) { best = d; at = run + t * len; }
+      run += len;
+    }
+    return at;
+  };
+  const pointAt = (pts, s0) => {
+    let run = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const len = Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z);
+      if (run + len >= s0 || k === pts.length - 2) { const t = clamp((s0 - run) / (len || 1), 0, 1); return { x: lerp(pts[k].x, pts[k + 1].x, t), z: lerp(pts[k].z, pts[k + 1].z, t) }; }
+      run += len;
+    }
+    return pts[0];
+  };
+  // The road's least and most lateral offset (to the right of the deck's line) within its length.
+  const strayIn = (pts, x, z, dx, dz, La, Lb) => {
+    let lo = 0, hi = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const n = Math.max(1, Math.ceil(Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z) / 2));
+      for (let m = 0; m <= n; m++) {
+        const px = lerp(pts[k].x, pts[k + 1].x, m / n) - x, pz = lerp(pts[k].z, pts[k + 1].z, m / n) - z, a = px * dx + pz * dz;
+        if (a < -La || a > Lb) continue;
+        const lat = px * dz - pz * dx;
+        lo = Math.min(lo, lat); hi = Math.max(hi, lat);
+      }
+    }
+    return { lo, hi };
+  };
+  for (const b of canal.bridges) {
+    if (window.__oldDeck) { span(b.x, b.z, b.dx, b.dz, b.width * 0.5 + BRIDGE_SPARE + strayOf(b.edge.points, b.x, b.z, b.dx, b.dz), false); continue; }
+    const pts = b.edge.points, base = b.width * 0.5 + BRIDGE_SPARE;
+    span(b.x, b.z, b.dx, b.dz, base, false);
+    const first = spans.pop();
+    // Which way along the road is "+" on the deck.
+    const s0 = along(pts, b.x, b.z), probe = pointAt(pts, s0 + 5), sg = (probe.x - b.x) * b.dx + (probe.z - b.z) * b.dz >= 0 ? 1 : -1;
+    const pa = pointAt(pts, s0 - sg * first.La), pb = pointAt(pts, s0 + sg * first.Lb);
+    let cx = pb.x - pa.x, cz = pb.z - pa.z;
+    const cl = Math.hypot(cx, cz);
+    if (cl < 10) { cx = b.dx; cz = b.dz; } else { cx /= cl; cz /= cl; }
+    // Through the crossing, along the chord.
+    span(b.x, b.z, cx, cz, base, false);
+    const second = spans.pop();
+    // And moved over to the middle of where the road runs on it, so it is as much wider than the road on one side as on the other.
+    const st = strayIn(pts, b.x, b.z, cx, cz, second.La, second.Lb), mid = (st.lo + st.hi) / 2;
+    span(b.x + cz * mid, b.z - cx * mid, cx, cz, base + (st.hi - st.lo) / 2, false);
+  }
   // The railway's as wide as its line wanders on it too: it curves on the approaches, and on a straight deck 3.6 m each side the
   // track ran into the side walls and off the edge -- "the sides ... kind of go into the train track itself".
   if (rail) {

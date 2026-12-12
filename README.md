@@ -12590,3 +12590,34 @@ siren at full pace, not lights off at 0.7. Seen: siren on all the way, up to 20 
 
 *"With a grass forest fire ... just double check the police always cordon bits of road off that are near it."* `tests/forestcordon.js`:
 16 forest fires, Wexbury and Haldon; 15 got both cars, one got one (the other way was a dead end). Unchanged.
+
+### Every lamp on the bars, a waiting engine dark, the river, a softer engine, a Wexbury bridge
+
+*"The other fire engines put on their flashing lights, but obviously don't move. That's a bit weird."* The backup engines (sent
+after BACKUP_AFTER, 45 s) were lit from the moment they were picked, standing in the station. Now an engine with a delay lights
+when it leaves (`window.__oldLit` for the old way).
+
+*"When you go into the river, your engine just gets flooded. And you should just respawn back at the fire station."* A flooded
+fire engine or ambulance of yours is put back at its station (or the hospital), mended and dry: measured on the city map, the
+engine dropped in the river at (179, -588) was at the station (938, -620) with flood 0 and no outcome, 12 s later. It was the
+getaway's ending, caught.
+
+*"It says you can respray paint your car when you're a fire engine."* No respray or restyle in a service vehicle (main.js
+canRespray, garage.js canSpray).
+
+*"The fire engine should have a bit less health. It's kind of insane."* Durability 20 -> 10, the ambulance's (`window.__oldEngineHp`):
+a wall at 15 m/s took 2.6% and now 5.2%. Ramming a car stays cheap, damage going by the engine's own change of speed.
+
+*"The bridge in the UK map, one of the bridges, not the railway bridge, but a traffic bridge, is really messy."* Wexbury's road
+decks were spanned as wide as the road could stray over the longest a crossing might be; the one at (88, 934), on a bend, came
+out a 66 m ragged slab. Each deck is now laid along the road's own chord over its real length, and as wide as the road strays
+within that: half-widths 33.3 -> 21.5 m there, 14 -> 12.3 m at (-255, 540) (`window.__oldDeck`). Not a graph change.
+
+*"On a light bar on the models, can you put a light on every single, almost light in the light bar? ... the fire engine has ...
+4 supposed lights, but there's only 2. So you should try and position them perfectly. Take screenshots and micro position them on
+every single vehicle that has flashing lights."* Every car had two lamps, at the bar's ends (and the ambulance's 40 cm above its
+bar). Each model's panels were read off it with rays (tests/lampscan.js: the colour of what each ray hits, every 2 cm) and each
+lamp checked in close-ups drawn purple (tests/lamps.js, `window.__lampDebugOn`). Lamps per vehicle: fire engine 10 (red and white
+in turn), ambulance 16 (the cab's 8 and the box's 8 red corner lamps), patrol 12 (6 a face: red, red, white, white, blue, blue,
+the other way round behind), cruiser 14 (7 a face), van 6 (with two white takedowns), interceptor 4, SUV 4. A lamp now carries its
+own size, colour and flash group (carmodel.js LAMPS; effects.js draws up to 16 a car). `window.__oldLamps` for the old two.

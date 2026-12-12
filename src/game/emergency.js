@@ -1778,8 +1778,11 @@ class Responder {
     this.delay = delay;
     if (this.state === 'home') this.leftHomeAt = this.game.clock + delay;
     this.state = 'going';
-    this.v.sirenOn = true;
-    this.v.serviceLit = true;
+    // Lit when it sets off, not while it waits its turn: "the other fire engines put on their flashing lights, but obviously don't
+    // move. That's a bit weird." (Your fire engine's backup waits BACKUP_AFTER s, lit at the station all that time.)
+    const lit = !(delay > 0) || !!window.__oldLit;
+    this.v.sirenOn = lit;
+    this.v.serviceLit = lit;
     this.repath = 0;
     this.aim = null;
     this.driver.setPath([]);
@@ -1979,7 +1982,12 @@ class Responder {
     if (!v || v.removed) { this.done = true; return; }
     if (v.disabled) { if (this.state !== 'home') this.goHome(); }
     if (this.state === 'home') return;
-    if (this.delay > 0) { this.delay -= dt; this._hold(); return; }
+    if (this.delay > 0) {
+      this.delay -= dt;
+      if (this.delay <= 0) { v.sirenOn = true; v.serviceLit = true; }
+      this._hold();
+      return;
+    }
     this._unstick(dt);
     if (this.state === 'going') {
       if (this.fire) {

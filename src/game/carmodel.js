@@ -42,13 +42,54 @@ import { SPECS } from './vehicles.js';
  * police target is longer and taller than the plain one, and a car fitted to
  * the wrong one comes out the wrong size.
  */
+/*
+ * Every lamp on each bar, read off the models (tests/lampscan.js: rays across the bar, the colour of what each hits) and checked in
+ * close-ups (tests/lamps.js). "On a light bar on the models, can you put a light on every single, almost light in the light bar? ...
+ * the fire engine has I don't know ... 4 supposed lights, but there's only 2. So you should try and position them perfectly. Take
+ * screenshots and micro position them on every single vehicle that has flashing lights." Each: [x, y, z, width, height, depth,
+ * colour, flash group]: group 0 flashes, then group 1. A lamp is 1 cm proud of the panel it covers. Where a bar's two faces carry
+ * the colours the other way round (the patrol car, the cruiser), each face has its own thin lamps; where they match, one lamp goes
+ * through the bar.
+ */
+const face = (z, y, h, w, list) => list.map(([x, c, g]) => [x, y, z, w, h, 0.03, c, g]);
+const through = (z, d, y, h, list) => list.map(([x, w, c, g]) => [x, y, z, w, h, d, c, g]);
+const LAMPS = {
+  // Two red, two blue, two white takedowns a face; red on the left from the front and on the right from behind.
+  patrol: [
+    ...face(0.065, 1.11, 0.09, 0.18, [[-0.61, 'red', 0], [-0.41, 'red', 0], [0.41, 'blue', 1], [0.61, 'blue', 1], [-0.2, 'white', 1], [0.2, 'white', 0]]),
+    ...face(-0.225, 1.11, 0.09, 0.18, [[0.61, 'red', 0], [0.41, 'red', 0], [-0.41, 'blue', 1], [-0.61, 'blue', 1], [0.2, 'white', 1], [-0.2, 'white', 0]]),
+  ],
+  // A low bar, red right and blue left on both faces.
+  interceptor: through(0.04, 0.3, 0.73, 0.07, [[0.135, 0.19, 'red', 0], [0.335, 0.21, 'red', 0], [-0.135, 0.19, 'blue', 1], [-0.335, 0.21, 'blue', 1]]),
+  // Seven small lamps a face, red and blue in turn, the other way round behind.
+  cruiser: [
+    ...face(-0.155, 1.22, 0.07, 0.13, [[-0.4, 'red', 0], [0, 'red', 0], [0.4, 'red', 0], [-0.59, 'blue', 1], [-0.2, 'blue', 1], [0.2, 'blue', 1], [0.59, 'blue', 1]]),
+    ...face(-0.365, 1.22, 0.07, 0.13, [[-0.59, 'red', 0], [-0.2, 'red', 0], [0.2, 'red', 0], [0.59, 'red', 0], [-0.4, 'blue', 1], [0, 'blue', 1], [0.4, 'blue', 1]]),
+  ],
+  suv: through(-0.31, 0.3, 1.26, 0.08, [[0.185, 0.24, 'red', 0], [0.45, 0.27, 'red', 0], [-0.185, 0.24, 'blue', 1], [-0.45, 0.27, 'blue', 1]]),
+  // Red, red, two white takedowns, blue, blue.
+  van: through(0.12, 0.3, 1.93, 0.09, [[-0.66, 0.2, 'blue', 1], [-0.4, 0.2, 'blue', 1], [0.4, 0.2, 'red', 0], [0.66, 0.2, 'red', 0], [-0.14, 0.19, 'white', 0], [0.14, 0.19, 'white', 1]]),
+  // The cab's bar of eight, red and white in turn; and the box's eight red lamps, two at each corner (front, back, each side),
+  // flashing left against right.
+  ambulance: [
+    ...through(1.115, 0.26, 1.855, 0.15, [[-0.665, 0.17, 'red', 0], [-0.475, 0.17, 'white', 1], [-0.285, 0.17, 'red', 0], [-0.095, 0.17, 'white', 1],
+      [0.095, 0.17, 'red', 0], [0.275, 0.17, 'white', 1], [0.465, 0.17, 'red', 0], [0.655, 0.17, 'white', 1]]),
+    ...face(0.935, 2.16, 0.15, 0.19, [[0.91, 'red', 0], [-0.91, 'red', 1]]),
+    ...face(-3.945, 2.16, 0.15, 0.19, [[0.91, 'red', 0], [-0.91, 'red', 1]]),
+    ...[[1.235, 0.56, 0], [1.235, -3.6, 0], [-1.235, 0.56, 1], [-1.235, -3.6, 1]].map(([x, z, g]) => [x, 2.16, z, 0.03, 0.15, 0.21, 'red', g]),
+  ],
+  // Ten, red and white in turn, across the cab.
+  fireengine: through(3.08, 0.31, 2.245, 0.15, [[-0.845, 0.17, 'red', 0], [-0.655, 0.18, 'white', 1], [-0.46, 0.18, 'red', 0], [-0.27, 0.18, 'white', 1],
+    [-0.08, 0.18, 'red', 0], [0.11, 0.18, 'white', 1], [0.3, 0.18, 'red', 0], [0.49, 0.18, 'white', 1], [0.68, 0.18, 'red', 0], [0.87, 0.18, 'white', 1]]),
+};
+
 export const CAR_MODELS = {
-  patrol: { url: 'resources/models/police-patrol.glb', police: true, yaw: 0, lift: 0, lamps: null },
-  interceptor: { url: 'resources/models/police-interceptor-5.glb', police: true, yaw: 0, lift: 0, lamps: null },
+  patrol: { url: 'resources/models/police-patrol.glb', police: true, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.patrol },
+  interceptor: { url: 'resources/models/police-interceptor-5.glb', police: true, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.interceptor },
   // The Cruiser: the first interceptor model, back (game/vehicles.js).
-  cruiser: { url: 'resources/models/police-interceptor.glb', police: true, yaw: 0, lift: 0, lamps: null },
-  suv: { url: 'resources/models/police-suv.glb?v=2', police: true, yaw: 0, lift: 0, lamps: null },
-  van: { url: 'resources/models/police-van.glb', police: true, yaw: 0, lift: 0, lamps: null },
+  cruiser: { url: 'resources/models/police-interceptor.glb', police: true, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.cruiser },
+  suv: { url: 'resources/models/police-suv.glb?v=2', police: true, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.suv },
+  van: { url: 'resources/models/police-van.glb', police: true, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.van },
   supercar: { url: 'resources/models/supercar.glb', police: false, yaw: 0, lift: 0, lamps: null },
   runner: { url: 'resources/models/runner.glb', police: false, yaw: 0, lift: 0, lamps: null },
   // The Badger. No file yet, which is the ordinary case: the generated body
@@ -60,8 +101,8 @@ export const CAR_MODELS = {
   estate: { url: 'resources/models/traffic-estate.glb', police: false, yaw: 0, lift: 0, lamps: null },
   civsuv: { url: 'resources/models/traffic-suv.glb', police: false, yaw: 0, lift: 0, lamps: null },
   // The emergency services (game/emergency.js; the briefs AMBULANCE.md and FIRE-ENGINE.md).
-  ambulance: { url: 'resources/models/ambulance.glb', police: false, yaw: 0, lift: 0, lamps: null },
-  fireengine: { url: 'resources/models/fire-engine.glb', police: false, yaw: 0, lift: 0, lamps: null },
+  ambulance: { url: 'resources/models/ambulance.glb', police: false, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.ambulance },
+  fireengine: { url: 'resources/models/fire-engine.glb', police: false, yaw: 0, lift: 0, lamps: window.__oldLamps ? null : LAMPS.fireengine },
 };
 
 /** The most a car's paint may be rough (0 a mirror, 1 chalk): see loadCarModel. */
@@ -135,7 +176,12 @@ export async function loadCarModel(url, targetGeometry, opts = {}, spec = null) 
   // ---- where the flashing lights go ----
   _box.setFromObject(scene);
   const lamps = opts.lamps
-    ? opts.lamps.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+    ? opts.lamps.map((p) => {
+      const v = new THREE.Vector3(p[0], p[1], p[2]);
+      // Its size, colour and flash group (game/effects.js LightBars.place).
+      if (p.length > 3) { v.size = [p[3], p[4], p[5]]; v.col = p[6]; v.side = p[7] !== undefined ? p[7] : p[6] === 'blue' ? 1 : 0; }
+      return v;
+    })
     : findLightBar(scene, _box);
 
   // The fitted transform goes on a child, never on the root: the render loop

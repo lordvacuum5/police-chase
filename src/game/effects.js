@@ -112,18 +112,25 @@ export class SkidMarks {
  * Off lamps are scaled to nothing rather than recoloured, which avoids needing
  * per-instance colour support in the material.
  */
+/** The most lamps one car's bars can have. */
+const LAMPS_PER_CAR = 16;
+
 export class LightBars {
   constructor(scene, capacity = 16) {
     this.capacity = capacity;
+    // Up to LAMPS_PER_CAR lamps a car, each colour (a car's lamps are at most all one colour at once).
+    this.lampCap = capacity * LAMPS_PER_CAR;
+    this.glowCap = this.lampCap;
     const geo = new THREE.BoxGeometry(0.26, 0.12, 0.22);
 
     const mk = (colour) => {
       const m = new THREE.InstancedMesh(
         geo,
         new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }),
-        capacity,
+        capacity * LAMPS_PER_CAR,
       );
       m.frustumCulled = false;
+      m.count = 0;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
       return m;
@@ -145,7 +152,7 @@ export class LightBars {
     const halo = haloTexture();
     const glow = (colour) => {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * LAMPS_PER_CAR * 3), 3));
       geo.setDrawRange(0, 0);
       const pts = new THREE.Points(geo, new THREE.PointsMaterial({
         color: colour, map: halo, size: 2.4, sizeAttenuation: true, transparent: true,
@@ -180,6 +187,7 @@ export class LightBars {
     this._nBlue = 0;
     this._nPurple = 0;
     this._nWhite = 0;
+    this._iRed = this._iBlue = this._iPurple = this._iWhite = 0;
   }
 
   /**
@@ -193,56 +201,52 @@ export class LightBars {
    */
   place(vehicle, offsets, phaseOffset = 0, basis = null, purple = false) {
     if (this.count >= this.capacity) return;
+    this.count++;
     const t = (this.time * 3.4 + phaseOffset) % 1;
-    const leftOn = t < 0.16 || (t > 0.24 && t < 0.40);
-    const rightOn = (t > 0.50 && t < 0.66) || (t > 0.74 && t < 0.90);
-
-    const i = this.count++;
-    for (let k = 0; k < 2; k++) {
-      const quat = basis ? basis.quaternion : vehicle.quaternion;
-      _a.copy(offsets[k]).applyQuaternion(quat).add(basis ? basis.position : vehicle.position);
+    const leftOn = window.__allLampsOn || t < 0.16 || (t > 0.24 && t < 0.40);
+    const rightOn = window.__allLampsOn || (t > 0.50 && t < 0.66) || (t > 0.74 && t < 0.90);
+    const ems = purple === 'ems';
+    if (ems) purple = false;
+    const quat = basis ? basis.quaternion : vehicle.quaternion, at = basis ? basis.position : vehicle.position;
+    // Every lamp on the bar, not two: "on a light bar on the models, can you put a light on every single, almost light in the light
+    // bar? ... the fire engine has ... 4 supposed lights, but there's only 2." Each lamp is its side's (its `side`, or the side of the
+    // car it is on: left the red, right the blue or white), and each can be its own size (`size`, m). Only lit lamps are drawn.
+    for (let k = 0; k < offsets.length; k++) {
+      const o = offsets[k];
+      const side = o.side !== undefined ? o.side : (o.x > 0.02 ? 0 : o.x < -0.02 ? 1 : k % 2);
+      if (!(side === 0 ? leftOn : rightOn)) continue;
+      // (window.__lampDebug: every lamp purple, to see where they are against the model's own bar in tests/lamps.js.)
+      const mesh = window.__lampDebug ? this.purple : o.col === 'red' ? (purple ? this.purple : this.red) : o.col === 'blue' ? this.blue : o.col === 'white' ? this.white
+        : side === 0 ? (purple ? this.purple : this.red) : (ems ? this.white : this.blue);
+      const n = mesh === this.red ? this._iRed++ : mesh === this.blue ? this._iBlue++ : mesh === this.white ? this._iWhite++ : this._iPurple++;
+      if (n >= mesh.instanceMatrix.count) continue;
+      _a.copy(o).applyQuaternion(quat).add(at);
       _q.copy(quat);
-      const on = k === 0 ? leftOn : rightOn;
-      const ems = purple === 'ems';
-      if (ems) purple = false;
-      const first = purple ? this.purple : this.red;
-      const mesh = k === 0 ? first : (ems ? this.white : this.blue);
-      _s.setScalar(on ? 1 : 0.0001);
-      _m.compose(on ? _a : _zero, _q, _s);
-      mesh.setMatrixAt(i, _m);
-      // The left lamp's other colour, off for this car.
-      if (k === 0) {
-        _s.setScalar(0.0001);
-        _m.compose(_zero, _q, _s);
-        (purple ? this.red : this.purple).setMatrixAt(i, _m);
-      } else {
-        // The right lamp's other colour, off.
-        _s.setScalar(0.0001);
-        _m.compose(_zero, _q, _s);
-        (ems ? this.blue : this.white).setMatrixAt(i, _m);
-      }
-      if (on) {
-        const pts = k === 0 ? (purple ? this.glowPurple : this.glowRed) : (ems ? this.glowWhite : this.glowBlue);
-        const n = k === 0 ? (purple ? this._nPurple++ : this._nRed++) : (ems ? this._nWhite++ : this._nBlue++);
-        pts.geometry.attributes.position.setXYZ(n, _a.x, _a.y, _a.z);
-      }
+      if (o.size) _s.set(o.size[0] / 0.26, o.size[1] / 0.12, o.size[2] / 0.22);
+      else _s.setScalar(1);
+      _m.compose(_a, _q, _s);
+      mesh.setMatrixAt(n, _m);
+      const pts = mesh === this.red ? this.glowRed : mesh === this.blue ? this.glowBlue : mesh === this.white ? this.glowWhite : this.glowPurple;
+      const g = pts === this.glowRed ? this._nRed++ : pts === this.glowBlue ? this._nBlue++ : pts === this.glowWhite ? this._nWhite++ : this._nPurple++;
+      if (g < this.glowCap) pts.geometry.attributes.position.setXYZ(g, _a.x, _a.y, _a.z);
     }
   }
 
   end() {
-    this.red.count = this.count;
-    this.blue.count = this.count;
-    this.purple.count = this.count;
-    this.white.count = this.count;
+    this.red.count = Math.min(this._iRed, this.lampCap);
+    this.blue.count = Math.min(this._iBlue, this.lampCap);
+    this.purple.count = Math.min(this._iPurple, this.lampCap);
+    this.white.count = Math.min(this._iWhite, this.lampCap);
     this.white.instanceMatrix.needsUpdate = true;
     this.red.instanceMatrix.needsUpdate = true;
     this.blue.instanceMatrix.needsUpdate = true;
     this.purple.instanceMatrix.needsUpdate = true;
     for (const [pts, n] of [[this.glowRed, this._nRed], [this.glowBlue, this._nBlue], [this.glowPurple, this._nPurple], [this.glowWhite, this._nWhite]]) {
-      pts.geometry.setDrawRange(0, n);
+      pts.geometry.setDrawRange(0, Math.min(n, this.glowCap));
       pts.geometry.attributes.position.needsUpdate = true;
     }
   }
+
 }
 
 /**

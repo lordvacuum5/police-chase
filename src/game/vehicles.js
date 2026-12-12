@@ -686,7 +686,10 @@ export const SPECS = {
     // More at the back: "the back of the fire engine kept sliding out. And kept just kind of going around in circles."
     gripBias: { front: 1.1, rear: 1.35 },
     offRoadGrip: 1.7,
-    durability: 20,
+    // "The fire engine should have a bit less health. It's kind of insane." 20 to 10, the ambulance's: a wall at 15 m/s 2.6% to 5.2%.
+    // Ramming a police car is still cheap: the damage goes by its own change of speed, and at 6.5 t that is small ("I was just like
+    // driving around with the fire engine and just ramming police cars, and they just went flying. It was so fun.").
+    durability: window.__oldEngineHp ? 20 : 10,
     topSpeedHint: 30,
   }),
 

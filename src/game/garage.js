@@ -457,7 +457,7 @@ export class Garage {
    */
   get canSpray() {
     const g = this.game, p = g.player;
-    if (!this.site || !p || p.isPolice || p.isAircraft || g.daily || g.outcome) return false;
+    if (!this.site || !p || p.isPolice || p.isService || p.isAircraft || g.daily || g.outcome) return false;
     return this.inBay(p) && p.speed < STILL && g.heat.value <= 0;
   }
 
