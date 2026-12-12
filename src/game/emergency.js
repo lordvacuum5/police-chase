@@ -52,6 +52,8 @@ const LOST_CRAWL = 2.5;
  * no more than FIRE_ROAD (34) from one, and 26 left some with none ("sometimes when a fire happens, the police roadblock doesn't appear").
  */
 const CORDON_NEAR = 46, CORDON_OUT = 55;
+/** The longest a cordon waits for the ambulance after the fire is out, s. */
+const CORDON_HOLD = 150;
 /** In view all this long, s: the car drives in from further out instead (Emergency._driveInCordon). */
 const CORDON_SEEN_WAIT = 8;
 /** The cones: radius and height, m; out from the car, m; apart across the road, m. A real one is 0.75-1 m; these were 0.75 at 1 m apart. */
@@ -124,7 +126,11 @@ const WOOD_TREES = 4;
  * unfair both ways: the computer's two engines alone put out a fire 894 m off with 68 s of 169 to spare, and took 129 s to one 735 m off.
  */
 // TRAPPED_BASE 35 to 60 with the slower hose on a building (servicemode HOSE_DOUSE_BUILDING): putting it out went from 2-7 s to 21-39 s.
-const TRAPPED_PACE = 14, TRAPPED_BASE = 60, TRAPPED_PER = 2, TRAPPED_HOT = 1.25;
+// "Make the fire more time critical ... it's a little bit too easy at the moment." tests/firehose.js trapped(): arriving at 14 m/s (the
+// computer's engines' pace, which they kept), seconds left when it went out: alone 25, 3, 16 and one lost (18 windows); with the other
+// two engines 4, 10, 17. So it was only easy driven faster than that, as a player does: TRAPPED_PACE 14 to 17 (a fifth less drive time),
+// and TRAPPED_HOT 1.25 to 1.6 (the fire next to them: the clock goes much faster, so where you point matters).
+const TRAPPED_PACE = window.__oldTrapped ? 14 : 17, TRAPPED_BASE = 60, TRAPPED_PER = 2, TRAPPED_HOT = window.__oldTrapped ? 1.25 : 1.6;
 /**
  * In your fire engine's game the other two are backup, leaving this long after the call: the fire is yours to beat. With them going at
  * once, a run sat at the station still saved the person trapped.
@@ -358,9 +364,14 @@ export class Emergency {
           if (k) this.cordons.push(k);
         }
       }
-      // Taken away once the fire is out and nobody is looking.
+      // Once the fire is out and the ambulance has been, the car back on patrol and the cones taken away once nobody is looking. "They
+      // just despawn. They should after the ambulance has been ... the police car should really just then continue patrol." (The car
+      // was taken away with the cones, as soon as nobody was looking, ambulance there or not.) At most CORDON_HOLD s after it went out.
+      const held = this.rescue && this.rescue.state === 'safe' && g.clock - (this._outAt || 0) < CORDON_HOLD;
       for (const k of this.cordons.slice()) {
-        if (this.fire || g.seenByAnyone({ x: k.x, y: 0, z: k.z }) || (k.v && !k.v.removed && g.seenByAnyone(k.v.position))) continue;
+        if (this.fire || held) continue;
+        if (k.v && !k.v.removed && !window.__oldCordonGo) this._backOnPatrol(k);
+        if (g.seenByAnyone({ x: k.x, y: 0, z: k.z }) || (k.v && !k.v.removed && g.seenByAnyone(k.v.position))) continue;
         this._removeCordon(k);
       }
     }
@@ -549,6 +560,17 @@ export class Emergency {
     if (!(g.heat && g.heat.value > 0) && g.known) g.known.suspect(unit);
     k.v = null;
     k.handed = (k.handed || 0) + 1;
+  }
+
+  /** The cordon's car given to the dispatcher as a patrol car, which drives off on patrol; the cones stay until nobody is looking. */
+  _backOnPatrol(k) {
+    const g = this.game, v = k.v;
+    if (!g.dispatcher) return;
+    v.onCall = false;
+    v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+    if (v.gear < 1) v.gear = 1;
+    g.dispatcher.adopt(new Officer(g, v, { skill: SKILL.regular, kind: 'patrol' }));
+    k.v = null;
   }
 
   _removeCordon(k) {
@@ -1763,11 +1785,12 @@ class Responder {
     this.driver.setPath([]);
   }
 
-  goHome() {
+  goHome(urgent = false) {
     this.state = 'back';
     this.to = this.returnTo;
-    this.v.sirenOn = false;
-    this.v.serviceLit = false;
+    this.urgent = urgent;
+    this.v.sirenOn = urgent;
+    this.v.serviceLit = urgent;
     this.spraying = false;
     this.repath = 0;
     this.driver.setPath([]);
@@ -2007,15 +2030,20 @@ class Responder {
       }
       this.t += dt;
       if (this.t >= this.wait) {
+        const hurt = !!this.forV;
         if (this.forV) { this.forV.treated = true; this.forV = null; }
+        // Someone aboard: back on lights and siren as fast as it goes. "The ambulance should go back to the ... ambulance station ...
+        // with its flashing lights on, like zoom as fast as it can, trying to get the person back, to safety." (It went at 0.7 pace,
+        // lights off, whoever it had.)
+        const aboard = (hurt || !!this.onDone) && this.kind === 'ambulance' && !window.__oldGoHome;
         if (this.onDone) { const d = this.onDone; this.onDone = null; d(); }
-        this.goHome();
+        this.goHome(aboard);
       }
       return;
     }
     if (this.state === 'back') {
       const h = this.returnTo;
-      const there = this._drive(h, dt, 3, PACE * 0.7);
+      const there = this._drive(h, dt, 3, this.urgent ? PACE : PACE * 0.7);
       const close = dist2(v.position.x, v.position.z, h.x, h.z) < HOME_SNAP + v.spec.dims.l * 0.5;
       if ((there || close) && v.speed < 2) {
         const y = g.groundAt ? g.groundAt(h.x, h.z) : v.position.y;

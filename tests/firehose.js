@@ -67,3 +67,50 @@ export function building(arrive = 60, secs = 240, sloppy = 0) {
 export function forest(arrive = 60, secs = 240) {
   return run('forest', secs, (f) => window.__game.emergency._sprayRoad(f.x, f.z) || { x: f.x + 20, z: f.z }, arrive);
 }
+
+/**
+ * Someone trapped, their clock running: "make the fire more time critical ... it's a little bit too easy at the moment." The engine
+ * arrives after the drive the clock allows for (road metres from the station / TRAPPED_PACE: tr.max less `base` and 2 s a window, so
+ * pass the TRAPPED_BASE in force), and hoses as building() does; `backup`: the other two engines come too, as outside the daily. Each: seconds left on their clock when the fire went out (negative: lost).
+ */
+export async function trapped(n = 4, base = 60, sloppy = 4, backup = false, pace = 14, speed = 14) {
+  const g = window.__game, em = g.emergency, s = g.service, p = g.player;
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    em.reset();
+    em.noBackup = !backup;
+    em.alwaysTrapped = true;
+    em.trappedClock = true;
+    window.__trappedTime = 0;
+    g.outcome = null;
+    let f = null;
+    for (let j = 0; j < 40 && !f; j++) { em.fire = null; if (em.startFire(null, true, 'building') && em.fire && em.fire.kind === 'building' && em.fire.trapped) f = em.fire; }
+    if (!f) { rows.push('no fire'); continue; }
+    f.reportAt = 0;
+    const cx = f.slots.reduce((a, o) => a + o.x, 0) / f.slots.length, cz = f.slots.reduce((a, o) => a + o.z, 0) / f.slots.length;
+    p.teleport({ x: cx + f.face.nx * 16, y: g.groundAt(cx + f.face.nx * 16, cz + f.face.nz * 16) + 1.5, z: cz + f.face.nz * 16 }, Math.atan2(-f.face.nx, -f.face.nz));
+    p.setVelocity({ x: 0, y: 0, z: 0 });
+    await sleep(1500);
+    const tr = f.trapped;
+    // The clock's drive allowance is road m / `pace` (TRAPPED_PACE); arriving at `speed` m/s instead.
+    const arrive = Math.max(0, ((tr.max || 0) - base - 2 * f.slots.length) * pace / speed);
+    let tgt = null;
+    const orig = s._aimHose, t0 = g.clock;
+    s._aimHose = function () {
+      if (g.clock - t0 < arrive) { this.spraying = false; return; }
+      const live = [...f.cells.values()].filter((c) => c.burning);
+      if (!live.length) { this.spraying = false; return; }
+      if (!tgt || !tgt.burning) { tgt = live.sort((a, b) => b.heat - a.heat)[0]; tgt.off = [(Math.random() * 2 - 1) * sloppy, (Math.random() * 2 - 1) * sloppy]; }
+      const o = tgt.off, ax = tgt.x - f.face.nz * o[0], az = tgt.z + f.face.nx * o[0];
+      this.aim = { x: ax, z: az, y: tgt.y + o[1], wall: { nx: f.face.nx, nz: f.face.nz } };
+      this.spraying = true;
+    };
+    while (em.fire === f && tr.state === 'trapped' && g.clock - t0 < 400) await sleep(1000);
+    s._aimHose = orig;
+    rows.push({ max: Math.round(tr.max), arrive: Math.round(arrive), left: tr.state === 'lost' ? -1 : Math.round(tr.left), state: tr.state, windows: f.slots.length });
+  }
+  window.__trappedTime = 0;
+  em.alwaysTrapped = false;
+  g.outcome = null;
+  return rows;
+}

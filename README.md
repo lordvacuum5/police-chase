@@ -12568,3 +12568,25 @@ positioning."* The easier aim stays; the water on a building is weaker, `HOSE_DO
 to 4 m off: at 0.8 a house fire went out in 2-7 s, and at 0.4 and 0.25 still 4-7 s (a few windows, all in the splash at once). After
 a minute's burning, 0.12 took 21 s (4 windows) and 39 s (9); 0.08, 43 s. A forest fire at 0.12 grew to 15 squares in two minutes
 of spraying and never went out, hence the split. Someone trapped gets 25 s more to match (`TRAPPED_BASE` 35 to 60).
+
+### More time-critical fires, the cordon after, the ambulance home
+
+*"Make the fire more time critical. I don't think [it's] a little bit too easy at the moment."* `tests/firehose.js` `trapped()`:
+the engine arrives after the drive the clock allows for, and hoses with aim up to 4 m off. At the old 14 m/s (the pace the
+computer's engines keep), seconds left on the trapped person's clock when the fire went out: alone 25, 3, 16, and one lost (an 18-window
+building); with the other two engines 4, 10, 17. So it was only easy because a player drives faster than that. `TRAPPED_PACE` 14 to
+17 (a fifth less drive time on the clock), and `TRAPPED_HOT` 1.25 to 1.6 (the fire at a window next to theirs runs the clock much
+faster, so aim matters). Driven at 20 m/s with the other engines, after: 38, 19 and 17 s left.
+
+*"The police cars blocking the road off. They just despawn. They should after the ambulance has been ... the police car should
+really just then continue patrol."* The cordon waits while the ambulance is at the door (at most 150 s after the fire is out), then
+each car goes to the dispatcher as an ordinary patrol car and drives off; the cones go once nobody is looking. Before, car and cones
+went together as soon as nobody was looking. Seen: both cars held until the ambulance left, then away at 12-16 m/s on patrol. (From
+600 m away the dispatcher takes far patrol cars away as it always does.)
+
+*"The ambulance should go back to the ... ambulance station ... with its flashing lights on, like zoom as fast as it can, trying to get
+the person back, to safety."* With someone aboard (a rescue from a fire, or a hurt driver from a crash) it goes back on lights and
+siren at full pace, not lights off at 0.7. Seen: siren on all the way, up to 20 m/s within 20 s of leaving.
+
+*"With a grass forest fire ... just double check the police always cordon bits of road off that are near it."* `tests/forestcordon.js`:
+16 forest fires, Wexbury and Haldon; 15 got both cars, one got one (the other way was a dead end). Unchanged.
