@@ -12359,7 +12359,8 @@ sensitivity."* (game/servicemode.js)
   the water 9 m off a fire down a bank; it is stepped down the camera ray onto the real ground now.
 - Ambulance: a bad crash every 30-55 s, 320-900 m off, out of sight: two cars, one into the other's side, hazards on, smoking. Your own
   hurt drivers come to you as calls too (Emergency.callEMS), queued if you are busy. Stop within 15 m for 10 s while they are loaded
-  (moving off pauses it), then to the hospital doors for 3 s. The wrecks go once nobody is looking.
+  (moving off pauses it), then to the hospital doors for 3 s. The wrecks go once nobody is looking: a hurt driver of yours too,
+  whose car, let go once they were loaded, drove off with nobody in it.
 - Both: Q or SIRENS for lights and siren; traffic pulls over for you as for a police player. The chase camera sits back 6.5 m further
   for the fire engine and 3.4 m for the ambulance (on the fire engine's ladder otherwise). Started in the bay, the camera was inside
   the station: you start out on the apron (the ambulance in front of its canopy).

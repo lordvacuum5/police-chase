@@ -402,8 +402,10 @@ export class ServiceMode {
         c.state = 'hospital';
         c.t = 0;
         // Seen to: a car of the traffic's let go (Traffic: hurt), a crash scene's wrecks taken away when nobody is looking.
+        // The car stays where it is and goes when nobody is looking, yours too: let go, its driver now in the back of the
+        // ambulance, it drove off.
         for (const o of c.cars) if (o) o.treated = true;
-        if (c.made) this.wrecks.push(...c.cars);
+        this.wrecks.push(...c.cars.filter((o) => o && !o.removed));
         const b = em && em.ambulanceBay;
         if (g.hud) {
           g.hud.toast('Casualty on board · to the hospital', 'good');
