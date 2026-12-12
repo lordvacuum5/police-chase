@@ -84,7 +84,10 @@ const KINDS = ['runner', 'supercar', 'offroad', 'patrol', 'interceptor', 'suv', 
   // Traffic (game/traffic.js).
   'hatchback', 'estate', 'civsuv',
   // The Cruiser (game/vehicles.js).
-  'cruiser'];
+  'cruiser',
+  // The emergency services (game/emergency.js). Not on the list, an engine went over as -1 and came out the other end as a patrol
+  // car, and the ambulance in the traffic the same.
+  'ambulance', 'fireengine'];
 
 export const FLAG = { POLICE: 1, UNMARKED: 2, DISABLED: 4, BLIP: 8, SIREN: 16, SUSPECT: 32, HAZARD: 64, WRECK: 128 };
 
@@ -133,6 +136,9 @@ export function packCar(id, v, extra = {}) {
     v.fleeing ? (v.suspectKnown === false ? -1 : 1) * (v.suspectLevel || 1) : 0,
     // What a player has fitted from the shop (game/cosmetics.js looksMask), for everybody else to see on their car.
     v.looksMask || 0,
+    // A car taken out of the traffic (game/steal.js): the traffic id its colour comes from (trafficPaint), so it is the same colour
+    // on everybody's screen. It was coloured by the player's own id, which is any colour at all.
+    v.colourKey ?? 0,
   ];
 }
 
@@ -150,6 +156,7 @@ export function unpackCar(a) {
     paint: a[16] || 0,
     level: a[17] || 0,
     looks: a[18] || 0,
+    colour: a[19] ?? 0,
   };
 }
 

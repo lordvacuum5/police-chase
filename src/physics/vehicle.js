@@ -36,6 +36,22 @@ const WRECK_FROM = 0.7;
 const WRECK_TOP = 0.5;
 const WRECK_SPLUTTER = 0.7;
 const WRECK_WOBBLE = 0.05;
+/**
+ * Bent, the car you drive (Vehicle.bend, pullSide): "it kind of just swerves, not very realistic ... it should kind of lean one way
+ * ... it rapidly decreases your turning on one either left or right. It can't turn anywhere near as far. Also ... much worse, the
+ * 100% damage when it gets into the red zone." The wobble that was here is gone (`window.__oldPull` has it back). Instead, from
+ * BEND_FROM of its damage to BEND_FULL (sooner with a side stoved in: BEND_SIDE times that side's share), the steering is pulled
+ * BEND_PULL rad towards one side at speed (BEND_SLOW to BEND_FAST m/s), BEND_PULL_WRECK at the end of the red; and lock the other way
+ * is cut by BEND_LOCK of itself, up to BEND_LOCK_WRECK. In the red: top speed WRECK_TOP_BENT of top gear's, the engine cutting out
+ * WRECK_SPLUTTER_BENT times a second.
+ */
+const BEND_FROM = 0.12, BEND_FULL = 0.9, BEND_SIDE = 1.6, BEND_SIDE_CLEAR = 0.03;
+const BEND_SLOW = 3, BEND_FAST = 14;
+const BEND_PULL = 0.03, BEND_PULL_WRECK = 0.045;
+const BEND_LOCK = 0.55, BEND_LOCK_WRECK = 0.7;
+const WRECK_PLAY = 0.008;
+const WRECK_TOP_BENT = 0.33;
+const WRECK_SPLUTTER_BENT = 1.4;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
 const LIFT_FREE_GRADE = 0.06;
 const HEDGE_DRAG = 0.8;
@@ -1050,7 +1066,7 @@ export class Vehicle {
       if (w.punctured && w.condition > FLAT) w.condition = Math.max(FLAT, w.condition - dt * 0.33);
     }
 
-    if (this.damage >= (this.spec.wreckAt ?? 0.92) && !this.spec.neverDisabled) this.disabled = true;
+    if (this.damage >= (this.spec.wreckAt ?? 0.92) && !this.spec.neverDisabled && !this.keepGoing) this.disabled = true;
   }
 
   /**
@@ -1144,7 +1160,7 @@ export class Vehicle {
     if (!this.zoned || window.__oldDamage) return;
     const front = this.zoneDamage('front'), wreck = this.wreckage;
     if ((front < 0.08 && wreck <= 0) || this.controls.throttle < 0.3) return;
-    if (Math.random() < dt * Math.max(SPLUTTER_RATE * smoothstep(0.08, 0.6, front), WRECK_SPLUTTER * wreck)) {
+    if (Math.random() < dt * Math.max(SPLUTTER_RATE * smoothstep(0.08, 0.6, front), (window.__oldPull ? WRECK_SPLUTTER : WRECK_SPLUTTER_BENT) * wreck)) {
       this._splutterFor = SPLUTTER_FOR[0] + Math.random() * (SPLUTTER_FOR[1] - SPLUTTER_FOR[0]);
       this.splutterAt = performance.now();
     }
@@ -1243,11 +1259,32 @@ export class Vehicle {
   /** The damaged sides, signed: + the left is worse, - the right. For the pull (steering). */
   get sideDamage() { return this.zoneDamage('left') - this.zoneDamage('right'); }
 
+  /**
+   * How bent the car you drive is, 0 to 1: all its damage (BEND_FROM to BEND_FULL), more for a damaged side (BEND_SIDE). See the
+   * steering: the pull, and the lock lost the other way.
+   */
+  get bend() {
+    if (!this.zoned || !(this.damage > 0)) return 0;
+    return clamp01(smoothstep(BEND_FROM, BEND_FULL, this.damage) + Math.abs(this.sideDamage) * BEND_SIDE);
+  }
+
+  /**
+   * Which way it pulls: + left, - right. The worse side once one is clearly worse; until then a side picked once a car, so a car hit
+   * square on still has a way it goes. "It should kind of lean one way ... your tyre should always be kind of a bit ... a very big
+   * preference towards like the left or right."
+   */
+  get pullSide() {
+    const sd = this.sideDamage;
+    if (Math.abs(sd) > BEND_SIDE_CLEAR) this._pullSide = sd > 0 ? 1 : -1;
+    if (!this._pullSide) this._pullSide = Math.random() < 0.5 ? 1 : -1;
+    return this._pullSide;
+  }
+
   /** Add damage directly, through the same durability and shield rules. */
   applyDamage(amount) {
     if (!(amount > 0) || this.assist.shielded) return;
     this.damage = clamp01(this.damage + amount / (this.spec.durability || 1));
-    if (this.damage >= (this.spec.wreckAt ?? 0.92) && !this.spec.neverDisabled) this.disabled = true;
+    if (this.damage >= (this.spec.wreckAt ?? 0.92) && !this.spec.neverDisabled && !this.keepGoing) this.disabled = true;
   }
 
   /** Water in the engine, 0 to 1, or out of it again (`amount` under nought): full, the car is done. Nothing to do with its damage. */
@@ -1351,8 +1388,22 @@ export class Vehicle {
     this.steerLimit = limit;
 
     let target = this.controls.steer * limit;
-    // A damaged side: pulls that way and wobbles at speed (zoneDamage). The car you drive only.
-    if (this.zoned && !window.__oldDamage && this.zones) {
+    // Bent: pulls hard one way, and the lock the other way is cut short (BEND_*). The car you drive only.
+    if (this.zoned && !window.__oldDamage && !window.__oldPull) {
+      const bend = this.bend;
+      if (bend > 0) {
+        const side = this.pullSide, wreck = this.wreckage;
+        const at = smoothstep(BEND_SLOW, BEND_FAST, this.speed);
+        // Turning against the pull: less of it the worse it is.
+        if (this.controls.steer * side < 0) target *= 1 - bend * (BEND_LOCK + (BEND_LOCK_WRECK - BEND_LOCK) * wreck);
+        target += side * at * bend * (BEND_PULL + (BEND_PULL_WRECK - BEND_PULL) * wreck);
+        // And a little play in the red, not a swerve.
+        if (wreck > 0) {
+          const t = this._wobbleT = (this._wobbleT || 0) + dt;
+          target += at * wreck * WRECK_PLAY * Math.sin(t * 2.1 + 1.3 * Math.sin(t * 0.7));
+        }
+      }
+    } else if (this.zoned && !window.__oldDamage && this.zones) {
       const side = this.sideDamage, both = this.zoneDamage('left') + this.zoneDamage('right'), wreck = this.wreckage;
       if (both > 0.01 || wreck > 0) {
         const t = this._wobbleT = (this._wobbleT || 0) + dt;
@@ -1533,7 +1584,7 @@ export class Vehicle {
       if (front > 0.03 || wreck > 0) {
         const sp = this.spec, vTop = eng.redline * TAU / 60 / (sp.gears[sp.gears.length - 1] * sp.finalDrive) * sp.wheelRadius;
         const ft = window.__frontTop || FRONT_TOP;
-        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, WRECK_TOP, wreck));
+        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, window.__oldPull ? WRECK_TOP : WRECK_TOP_BENT, wreck));
         if (this.speed > vTop * share) engineTorque = Math.min(engineTorque, 0);
       }
       if (this._splutterFor > 0 && engineTorque > 0) engineTorque = 0;
@@ -2199,6 +2250,7 @@ export class Vehicle {
   repair() {
     this.damage = 0;
     this.zones = null;
+    this._pullSide = 0;
     this.flood = 0;
     this.repairs = (this.repairs || 0) + 1;     // game/dents.js knocks the dents out on this
     this.disabled = false;

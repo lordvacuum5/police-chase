@@ -274,20 +274,30 @@ const ENGINE_ORDER = 4;
  *   wave    'v' hollow and odd-heavy, 'inline' buzzier with the evens, 'diesel' rough and clattery
  *   bright  how far the filter opens; rasp, the driven path; sub, the bottom end; burble, the idle lump
  *   beat    cents between the two banks (an old or a diesel lumpier); whine, intake and turbo; vol, overall
+ *   pitch   the recording's pitch against everybody else's for the same note: a big slow engine sounds bigger played lower
+ *   revs    how fast it is heard turning for the revs the gearbox has it at: a truck diesel turns over at half a car's revs
+ *   clatter a diesel's injector knock, a click every firing, 0 to 1
+ *   'truck' a big six's wave, heavy in the low harmonics with the third knocked up
+ * "Every single vehicle should have a custom engine noise ... Especially that fire engine needs to be much deeper." The ambulance and the
+ * fire engine had none of their own (the plain voice, a car's), and every car the same recording at the same pitch for the same note.
  */
 const ENGINE_VOICES = {
-  runner:      { order: 4,   wave: 'v',      bright: 1.0,  rasp: 1.15, sub: 1.1,  burble: 1.4, beat: 9,  whine: 1.0, vol: 1.0 },
-  supercar:    { order: 6,   wave: 'v',      bright: 1.4,  rasp: 0.8,  sub: 0.55, burble: 0.4, beat: 5,  whine: 1.9, vol: 1.05 },
-  patrol:      { order: 3,   wave: 'v',      bright: 0.9,  rasp: 0.85, sub: 0.8,  burble: 0.8, beat: 7,  whine: 1.0, vol: 0.95 },
-  interceptor: { order: 3,   wave: 'inline', bright: 1.2,  rasp: 1.25, sub: 0.75, burble: 0.6, beat: 6,  whine: 2.2, vol: 1.05 },
-  cruiser:     { order: 4,   wave: 'v',      bright: 0.72, rasp: 1.35, sub: 1.25, burble: 1.9, beat: 15, whine: 0.7, vol: 1.0 },
-  unmarked:    { order: 4,   wave: 'v',      bright: 0.9,  rasp: 0.7,  sub: 1.0,  burble: 0.6, beat: 8,  whine: 1.2, vol: 0.9 },
-  suv:         { order: 4,   wave: 'v',      bright: 0.68, rasp: 0.95, sub: 1.35, burble: 1.2, beat: 11, whine: 0.9, vol: 1.0 },
-  van:         { order: 2.5, wave: 'diesel', bright: 0.6,  rasp: 1.5,  sub: 1.0,  burble: 1.3, beat: 22, whine: 1.4, vol: 0.95 },
-  offroad:     { order: 3,   wave: 'diesel', bright: 0.7,  rasp: 1.4,  sub: 1.1,  burble: 1.4, beat: 18, whine: 1.1, vol: 1.0 },
-  hatchback:   { order: 2,   wave: 'inline', bright: 1.3,  rasp: 1.0,  sub: 0.45, burble: 0.5, beat: 4,  whine: 1.3, vol: 0.85 },
-  estate:      { order: 2,   wave: 'inline', bright: 1.0,  rasp: 0.8,  sub: 0.6,  burble: 0.6, beat: 6,  whine: 1.0, vol: 0.85 },
-  civsuv:      { order: 3,   wave: 'v',      bright: 0.85, rasp: 0.9,  sub: 0.9,  burble: 0.9, beat: 9,  whine: 1.0, vol: 0.9 },
+  runner:      { order: 4,   wave: 'v',      bright: 1.0,  rasp: 1.15, sub: 1.1,  burble: 1.4, beat: 9,  whine: 1.0, vol: 1.0,  pitch: 1.0 },
+  supercar:    { order: 6,   wave: 'v',      bright: 1.4,  rasp: 0.8,  sub: 0.55, burble: 0.4, beat: 5,  whine: 1.9, vol: 1.05, pitch: 1.12 },
+  patrol:      { order: 3,   wave: 'v',      bright: 0.9,  rasp: 0.85, sub: 0.8,  burble: 0.8, beat: 7,  whine: 1.0, vol: 0.95, pitch: 0.96 },
+  interceptor: { order: 3,   wave: 'inline', bright: 1.2,  rasp: 1.25, sub: 0.75, burble: 0.6, beat: 6,  whine: 2.2, vol: 1.05, pitch: 1.06 },
+  cruiser:     { order: 4,   wave: 'v',      bright: 0.72, rasp: 1.35, sub: 1.25, burble: 1.9, beat: 15, whine: 0.7, vol: 1.0,  pitch: 0.9 },
+  unmarked:    { order: 4,   wave: 'v',      bright: 0.9,  rasp: 0.7,  sub: 1.0,  burble: 0.6, beat: 8,  whine: 1.2, vol: 0.9,  pitch: 1.0 },
+  suv:         { order: 4,   wave: 'v',      bright: 0.68, rasp: 0.95, sub: 1.35, burble: 1.2, beat: 11, whine: 0.9, vol: 1.0,  pitch: 0.88 },
+  van:         { order: 2.5, wave: 'diesel', bright: 0.6,  rasp: 1.5,  sub: 1.0,  burble: 1.3, beat: 22, whine: 1.4, vol: 0.95, pitch: 0.84, clatter: 0.45 },
+  offroad:     { order: 3,   wave: 'diesel', bright: 0.7,  rasp: 1.4,  sub: 1.1,  burble: 1.4, beat: 18, whine: 1.1, vol: 1.0,  pitch: 0.86, clatter: 0.35 },
+  hatchback:   { order: 2,   wave: 'inline', bright: 1.3,  rasp: 1.0,  sub: 0.45, burble: 0.5, beat: 4,  whine: 1.3, vol: 0.85, pitch: 1.12 },
+  estate:      { order: 2,   wave: 'inline', bright: 1.0,  rasp: 0.8,  sub: 0.6,  burble: 0.6, beat: 6,  whine: 1.0, vol: 0.85, pitch: 1.04 },
+  civsuv:      { order: 3,   wave: 'v',      bright: 0.85, rasp: 0.9,  sub: 0.9,  burble: 0.9, beat: 9,  whine: 1.0, vol: 0.9,  pitch: 0.95 },
+  // A turbo-diesel V8 van: a lumpy, gravelly note, the turbo whistling over it, a knock under it.
+  ambulance:   { order: 4,   wave: 'diesel', bright: 0.58, rasp: 1.3,  sub: 1.3,  burble: 1.5, beat: 19, whine: 1.8, vol: 1.05, pitch: 0.74, revs: 0.75, clatter: 0.7 },
+  // A big six-cylinder truck diesel: slow, low, a heavy rumble and a clatter, the turbo spooling up above it.
+  fireengine:  { order: 3,   wave: 'truck',  bright: 0.4,  rasp: 1.7,  sub: 2.0,  burble: 1.9, beat: 26, whine: 2.1, vol: 1.3,  pitch: 0.5, revs: 0.55, clatter: 1.0 },
 };
 const VOICE_PLAIN = { order: 0, wave: 'v', bright: 1, rasp: 1, sub: 1, burble: 1, beat: 9, whine: 1, vol: 1 };
 
@@ -547,6 +557,7 @@ export class GameAudio {
       v: engineWave,
       inline: mk((h) => (h % 2 === 1 ? 1.05 : 0.92) / Math.pow(h, 0.98)),
       diesel: mk((h) => ((h === 3 || h === 5 || h === 7) ? 1.7 : (h % 2 ? 1.1 : 0.8)) / Math.pow(h, 1.05) * (h % 4 === 0 ? 0.6 : 1)),
+      truck: mk((h) => (h <= 3 ? 1.5 : 1) * (h % 3 === 0 ? 1.6 : 1) * (h % 2 ? 1.1 : 0.85) / Math.pow(h, 1.4)),
     };
 
     this.engineMix = ctx.createGain();
@@ -638,6 +649,33 @@ export class GameAudio {
     this.lfo.connect(this.lfoDepth);
     this.lfoDepth.connect(this.engineGain.gain);
     this.lfo.start();
+
+    // ---- diesel clatter ----------------------------------------------------
+    // The injectors' knock: noise in the band a knock lives in, opened once a firing by a ramp riding on a constant (0 to 2 every
+    // pulse). How much is the voice's `clatter`.
+    this.clatterFilter = ctx.createBiquadFilter();
+    this.clatterFilter.type = 'bandpass';
+    this.clatterFilter.frequency.value = 2300;
+    this.clatterFilter.Q.value = 1.6;
+    this.clatterAM = ctx.createGain();
+    this.clatterAM.gain.value = 0;
+    this.clatterLevel = ctx.createGain();
+    this.clatterLevel.gain.value = 0;
+    makeNoise().connect(this.clatterFilter);
+    this.clatterFilter.connect(this.clatterAM);
+    this.clatterAM.connect(this.clatterLevel);
+    this.clatterLevel.connect(this.master);
+    this.clatterOsc = ctx.createOscillator();
+    this.clatterOsc.type = 'sawtooth';
+    this.clatterOsc.frequency.value = 30;
+    this.clatterOsc.connect(this.clatterAM.gain);
+    this.clatterOsc.start();
+    if (ctx.createConstantSource) {
+      this.clatterBias = ctx.createConstantSource();
+      this.clatterBias.offset.value = 1;
+      this.clatterBias.connect(this.clatterAM.gain);
+      this.clatterBias.start();
+    }
 
     // ---- intake roar -----------------------------------------------------
     this.intakeFilter = ctx.createBiquadFilter();
@@ -1790,8 +1828,9 @@ export class GameAudio {
       this.oscA.setPeriodicWave(w); this.oscB.setPeriodicWave(w); this.oscHarm.setPeriodicWave(w);
       this.oscB.detune.setTargetAtTime(voice.beat, t, 0.05);
     }
-    const rpm = player.rpm;
-    const revs = clamp01(rpm / player.spec.engine.redline);
+    // As it is heard: a truck diesel turning over at half the revs (voice.revs).
+    const rpm = player.rpm * (voice.revs || 1);
+    const revs = clamp01(player.rpm / player.spec.engine.redline);
     const load = player.controls.throttle;
     // Firing frequency: a V8 fires four times a revolution, a V12 six, and
     // the order is most of the difference between a burble and a shriek.
@@ -1813,7 +1852,8 @@ export class GameAudio {
       // revs, so it is pitched as though the engine were turning that much
       // faster -- the note, not the tacho, is what the ear follows.
       const pulses = rpm * (order / ENGINE_ORDER);
-      const rate = clamp(Math.pow(pulses / SAMPLE_RPM, PITCH_EXP), 0.55, 4.6);
+      const vp = voice.pitch || 1;
+      const rate = clamp(Math.pow(pulses / SAMPLE_RPM, PITCH_EXP) * vp, 0.55 * Math.min(1, vp), 4.6);
       this.sampleSource.playbackRate.setTargetAtTime(rate, t, smooth);
     }
     // Bring the sub in as the sample climbs and thins out.
@@ -1855,6 +1895,10 @@ export class GameAudio {
     this.duck = damp(this.duck || 1, duckTo, talking ? 10 : 3, dt);
     const engVol = (0.085 + load * 0.130 + revs * 0.080) * shifting * ENGINE_VOLUME * this.duck * voice.vol;
     this.engineGain.gain.setTargetAtTime(engVol, t, smooth);
+
+    // The diesel's knock, a click a firing, louder on the throttle and lost under the note at the top.
+    this.clatterOsc.frequency.setTargetAtTime(clamp(f0, 8, 400), t, smooth);
+    this.clatterLevel.gain.setTargetAtTime((voice.clatter || 0) * (0.05 + load * 0.06) * (1 - revs * 0.5) * ENGINE_VOLUME * this.duck * shifting, t, smooth);
 
     this.intakeFilter.frequency.setTargetAtTime((300 + revs * 1500) * Math.sqrt(voice.whine), t, smooth);
     this.intakeGain.gain.setTargetAtTime(load * revs * 0.05 * ENGINE_VOLUME * this.duck * voice.whine, t, smooth);

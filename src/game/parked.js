@@ -130,7 +130,8 @@ export class ParkedCars {
       root.add(...K.meshes);
     }
     this.kinds = Object.values(kinds);
-    this.wm = new THREE.InstancedMesh(game.wheelMesh.geometry, game.wheelMesh.material, Math.max(1, this.cars.length * 4));
+    const lite = game.wheelLite || game.wheelMesh;
+    this.wm = new THREE.InstancedMesh(lite.geometry, lite.material, Math.max(1, this.cars.length * 4));
     this.wm.castShadow = true;
     root.add(this.wm);
     for (const im of root.children) { im.frustumCulled = false; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }

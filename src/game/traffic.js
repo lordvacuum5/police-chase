@@ -881,7 +881,8 @@ export class Traffic {
     // Traffic's bodywork ignores the hills, as when it was made (Vehicle, and Suspects._groundIt).
     if (this.game.sim.terrainAt) v.meets(0xFFFF & ~GROUP.HILL);
     const rideY = RIDE + (v.spec.wheelRadius - 0.32);
-    const c = { v, driver: new Driver(v, SKILL.regular), id: id || `t${++this._made}`, stuckFor: 0, pullFor: 0, rideY, paint: trafficPaint(id) };
+    id = id || `t${++this._made}`;
+    const c = { v, driver: new Driver(v, SKILL.regular), id, stuckFor: 0, pullFor: 0, rideY, paint: trafficPaint(id) };
     this.cars.push(c);
     this._route(c);
     return true;

@@ -186,6 +186,8 @@ export class Steal {
     const v = g.createVehicle(kind, kind, at, heading, { paint: colour, spec: stolenSpec(kind) });
     v.ownColour = colour;
     v.paint = 0;
+    // Its colour by its traffic id, for everybody else's screen (net/session.js packCar).
+    v.colourKey = c.id;
     v.lampPhase = old.lampPhase;
     this._leave(old);
     g.player = v;

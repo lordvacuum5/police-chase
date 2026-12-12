@@ -65,7 +65,8 @@ import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { Landmarks } from './game/landmarks.js';
-import { Emergency } from './game/emergency.js';
+import { Emergency, addCannon } from './game/emergency.js';
+import { WheelPool, wheelStyleOf } from './game/wheels.js';
 import { Honks } from './game/honks.js';
 import { KnownCar, colourOf } from './game/known.js';
 import { TrafficBlock } from './game/blocking.js';
@@ -568,7 +569,7 @@ class Game {
     // the normal case and cost one HEAD request each.
     this.carModels = await loadCarModels(this);
     // What stands in for them far off, and what casts their shadows: before the first car is made, which asks.
-    this.farCars = new FarCars(this.scene, this.carModels, SPECS, this.wheelMesh.geometry, ['hatchback', 'estate', 'civsuv']);
+    this.farCars = new FarCars(this.scene, this.carModels, SPECS, this.wheelLite.geometry, ['hatchback', 'estate', 'civsuv']);
     // Cars on the drives, now there are models to draw them with (game/parked.js).
     this.parkedCars = addParkedCars(this, this.world.__map && this.world.__map.parked);
     for (const [kind, m] of Object.entries(this.carModels)) {
@@ -793,18 +794,15 @@ class Game {
    * don't exist anymore." Now Game._render grows it before that can happen.
    */
   _wheelPool(cars) {
-    const old = this.wheelMesh;
-    if (old) { this.scene.remove(old); old.dispose(); }
     this.wheelCap = cars * 4;
-    this.wheelMesh = new THREE.InstancedMesh(
-      old ? old.geometry : buildWheelGeometry(0.34, 0.26),
-      old ? old.material : vertexColorMaterial(),
-      this.wheelCap,
-    );
-    this.wheelMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.wheelMesh.castShadow = true;
-    this.wheelMesh.frustumCulled = false;
-    this.scene.add(this.wheelMesh);
+    // A mesh a style of wheel (game/wheels.js): the Interceptor's, the ambulance's, the fire engine's, everybody else's.
+    if (!this.wheelPool) this.wheelPool = new WheelPool(this.scene, this.wheelCap);
+    else this.wheelPool.grow(this.wheelCap);
+    // Everybody else's, for the garage.
+    this.wheelMesh = this.wheelPool.main;
+    // And the wheel as it was (game/vehicles.js buildWheelGeometry, a fifth of the triangles), for the parked cars and the far-off ones,
+    // dozens of cars at once and never seen close.
+    if (!this.wheelLite) this.wheelLite = { geometry: buildWheelGeometry(0.34, 0.26), material: vertexColorMaterial() };
   }
 
   _initPlayer() {
@@ -3618,7 +3616,8 @@ class Game {
       let v = this.netCars.get(car.id);
       // And should an id ever come back as a different car, the old one goes rather than wearing the
       // new one's position.
-      if (v && (v.specKey !== car.kind || v.isPolice !== ((car.flags & FLAG.POLICE) !== 0))) {
+      // A car taken from the traffic for one of the same kind in another colour, too (game/steal.js colourKey).
+      if (v && (v.specKey !== car.kind || v.isPolice !== ((car.flags & FLAG.POLICE) !== 0) || String(car.colour ?? 0) !== String(v.colourKey ?? 0))) {
         this.netCars.delete(car.id);
         const old = this.netUnits.get(car.id);
         if (old) {
@@ -3634,11 +3633,18 @@ class Game {
         const police = (car.flags & FLAG.POLICE) !== 0;
         v = this.createVehicle(car.kind, car.kind, { x: car.x, y: car.y, z: car.z }, 0, {
           police, unmarked: (car.flags & FLAG.UNMARKED) !== 0, remote: true,
-          // Traffic: its colour from its id, as on the machine that made it.
-          paint: SPECS[car.kind] && SPECS[car.kind].traffic ? trafficPaint(String(car.id).slice(AI_ID.length + 1)) : undefined,
+          // Traffic: its colour from its id, as on the machine that made it; a car taken from the traffic, from the id it had.
+          paint: SPECS[car.kind] && SPECS[car.kind].traffic
+            ? trafficPaint(car.colour ? String(car.colour) : String(car.id).slice(AI_ID.length + 1)) : undefined,
         });
         v.lampPhase = this.rng();
         v.netId = car.id;
+        v.colourKey = car.colour ?? 0;
+        // The host's ambulance and fire engines (game/emergency.js mirrorUpdate): their lamps, and an engine's roof cannon.
+        if (car.kind === 'ambulance' || car.kind === 'fireengine') {
+          v.isService = car.kind;
+          if (car.kind === 'fireengine') v.cannon = addCannon(v);
+        }
         this.netCars.set(car.id, v);
         if (police) {
           const unit = new RemoteUnit(v, car.id);
@@ -3647,10 +3653,11 @@ class Game {
         }
       }
       this._netDriveRemote(v, car, dt);
-      // Another player's respray, on their car here too.
-      if ((car.paint || 0) !== (v.paint || 0) && !String(car.id).startsWith(AI_ID)) this.paintCar(v, car.paint);
+      // Another player's respray, on their car here too; and on a car they got out of (game/steal.js), '#l'.
+      const theirs = !String(car.id).startsWith(AI_ID) || String(car.id).startsWith(AI_ID + 'l');
+      if ((car.paint || 0) !== (v.paint || 0) && theirs) this.paintCar(v, car.paint);
       // And what they have fitted from the shop (game/cosmetics.js).
-      if ((car.looks || 0) !== (v.looksShown || 0) && !String(car.id).startsWith(AI_ID)) { v.looksShown = car.looks || 0; dressCar(v, v.looksShown); }
+      if ((car.looks || 0) !== (v.looksShown || 0) && theirs) { v.looksShown = car.looks || 0; dressCar(v, v.looksShown); }
       // A fleeing civilian's wanted level, for the size of its ring (Game._netCivilians).
       v.suspectLevel = Math.abs(car.level || 0);
       v.suspectKnown = (car.level || 0) >= 0;
@@ -3662,6 +3669,7 @@ class Game {
       v.sirenOn = (car.flags & FLAG.SIREN) !== 0;
       v.fleeing = (car.flags & FLAG.SUSPECT) !== 0;
       v.hazards = (car.flags & FLAG.HAZARD) !== 0;
+      if (v.isService) v.serviceLit = v.sirenOn;
       // Wheels are cosmetic on a car nobody here is driving: point the front
       // pair where the packet says and roll all four at road speed.
       const radius = v.spec.wheelRadius || 0.34;
@@ -4206,7 +4214,12 @@ class Game {
         && String(u.callsignId || u.vehicle.id) === key);
       const car = kind === 't' && this.traffic.cars.find((c) => String(c.id) === key);
       const out = kind === 't' && !car && this.suspects.list.find((s) => String(s.v.trafficId) === key);
-      v = (unit && unit.vehicle) || (car && car.v) || (out && out.v);
+      // The emergency services and a car the escapee left (_netSend).
+      const em = this.emergency;
+      const service = em && (kind === 'a' ? em.ambulance && em.ambulance.v : kind === 'e' ? em.engines[+key] && em.engines[+key].v
+        : kind === 'k' ? (em.cordons.find((k) => String(k.id) === key) || {}).v : null);
+      const left = kind === 'l' && this.steal && this.steal.left.find((x) => String(x.id) === key);
+      v = (unit && unit.vehicle) || (car && car.v) || (out && out.v) || service || left || null;
     }
     if (!v) return;
     // Where the car that reported it is now, if this machine knows. A hit that
@@ -4267,6 +4280,7 @@ class Game {
         continue;
       }
       if (session.isHost) continue;                        // the rest is its own doing
+      if (msg.e === 'fire') { if (this.emergency) this.emergency.applyNet(msg); continue; }
       if (msg.e === 'radio') {
         // Said on the escapee's machine; heard on this one too, in the same
         // voice it would have used, and marked so it is not sent back.
@@ -4299,6 +4313,12 @@ class Game {
 
   /** This client's own cars, twenty times a second. */
   _netSend() {
+    // The fire, twice a second (Emergency.netState).
+    if (session.isHost && this.emergency && this.clock - (this._netFireAt ?? -1) >= 0.5) {
+      this._netFireAt = this.clock;
+      const st = this.emergency.netState();
+      if (st) session.sendEvent('fire', st);
+    }
     if (!session.isHost) {
       session.sendCar(packCar(session.id, this.player));
       return;
@@ -4347,6 +4367,19 @@ class Game {
         }
       }
     }
+    // The ambulance and the fire engines ('#a', '#e' and which), and the police closing the road at a fire ('#k' and the cordon), for
+    // a guest's game to draw where the host's are (Emergency.mirrorUpdate). They were never sent: on the other screen the engines sat
+    // at the station through every fire, and there was no fire.
+    const em = this.emergency;
+    if (em) {
+      if (em.ambulance && em.ambulance.v && !em.ambulance.v.removed && inSight(em.ambulance.v)) cars.push(packCar(AI_ID + 'a0', em.ambulance.v));
+      em.engines.forEach((e, i) => { if (e.v && !e.v.removed && inSight(e.v)) cars.push(packCar(AI_ID + 'e' + i, e.v)); });
+      for (const k of em.cordons) if (k.v && !k.v.removed && inSight(k.v)) cars.push(packCar(AI_ID + 'k' + k.id, k.v));
+    }
+    // A car the escapee got out of (game/steal.js), where they left it: it vanished from everybody else's screen.
+    for (const v of this.steal ? this.steal.left : []) {
+      if (!v.removed && v !== this.player && inSight(v)) cars.push(packCar(AI_ID + 'l' + v.id, v));
+    }
     session.sendWorld(cars, this.heat.value, this.dispatcher.inContact, this.heat.bustTimer,
       this.dispatcher.sightRange, this.suspects.bust().timer, this.world.__map && this.world.__map.railway ? this.world.__map.railway.clock : undefined,
       !!this.heat.lockdown);
@@ -4365,9 +4398,16 @@ class Game {
 
     // ---- player input ----
     // Coasting stops sooner in the car you drive, and only that one (Vehicle._liftOff).
-    if (this._liftCar !== player) { if (this._liftCar) { this._liftCar.liftDrag = 0; this._liftCar.zoned = false; } this._liftCar = player; }
+    if (this._liftCar !== player) { if (this._liftCar) { this._liftCar.liftDrag = 0; this._liftCar.zoned = false; this._liftCar.keepGoing = false; } this._liftCar = player; }
     // And its damage by where it is (Vehicle.zoneDamage): the steering, the top speed, the splutter.
     player.zoned = true;
+    // A police car somebody is driving is never "wrecked": lights out, no arrest, a cross on the map. Only the driving says so.
+    // "When I wreck my friend's car at 100% damage, he can't bust me ... You shouldn't be able to tell any different that he's at
+    // 100% damage. He should still be able to bust me, and it shouldn't show anything on the map."
+    if (player.isPolice && !player.isAircraft) {
+      player.keepGoing = true;
+      if (player.disabled && !(player.flood >= 1)) player.disabled = false;
+    }
     player.liftDrag = window.__liftDrag ?? LIFT_DRAG;
     // An aircraft takes a different set of controls and is stepped here
     // rather than by the physics world -- it has no collider and nothing to
@@ -4486,6 +4526,8 @@ class Game {
       // whoever is doing the arresting.
       this.heat.bustTimer = session.bust || 0;
       this.heat.bustPinned = (session.bust || 0) > 0;
+      // The host's fire, engines and cordons, drawn here (Emergency.mirrorUpdate).
+      if (this.emergency) this.emergency.mirrorUpdate(dt);
     }
     if (session.active) this._netUpdate(dt);
     if (session.active) this._netCivilians();
@@ -4894,6 +4936,7 @@ class Game {
     // vector copies per car per substep and removes all of it.
     const alpha = clamp01(this.accumulator / FIXED);
     let wi = 0;
+    this.wheelPool.begin();
     this.lights.begin(dt);
     this.hazards.begin(dt);
     this._fogCull();
@@ -4975,10 +5018,13 @@ class Game {
         _qA.setFromAxisAngle(AXIS_Y, w.front ? w.steer - (v.lookYaw || 0) * DRIFT_LOOK_LOCK : w.steer);
         _qB.setFromAxisAngle(AXIS_X, -w.spin);
         _qC.copy(_wheelQ).multiply(_qA).multiply(_qB);
-        const width = !w.front && s.wheelWidthRear ? s.wheelWidthRear : s.wheelWidth;
+        // How wide it is drawn: the spec's look if it has one (a fire engine's twin rear tyres), else the tyre the physics runs on.
+        const width = w.front ? (s.wheelLookWidth || s.wheelWidth)
+          : (s.wheelLookWidthRear || s.wheelWidthRear || s.wheelLookWidth || s.wheelWidth);
         _scale.set(width / 0.26, rs, rs);
         _m.compose(_v, _qC, _scale);
-        this.wheelMesh.setMatrixAt(wi++, _m);
+        this.wheelPool.add(wheelStyleOf(s, w.front), _m);
+        wi++;
       }
 
       // Lit in a chase, or for the second of a "move along" blip from a patrol
@@ -5005,10 +5051,9 @@ class Game {
       if (v.hazards) this.hazards.place(v, _drawn);
     }
 
-    this.wheelMesh.count = wi;
+    this.wheelPool.end();
     if (replaying) this.replay.aim(this.camera, dt);
     else if (this.slowMo) this._slowMoAim();
-    this.wheelMesh.instanceMatrix.needsUpdate = true;
     if (this.parkedCars) this.parkedCars.lights(this.hazards);
     this.lights.end();
     this.hazards.end();

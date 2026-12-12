@@ -12405,3 +12405,55 @@ at most); a second hurt driver is no longer ignored while another call is waitin
 asked again until it comes. Tested wanted, you 600 m off: it stayed (0.3 m) and the ambulance went to it.
 
 allmaps city, Wexbury, Haldon, daily: 0 errors.
+
+### Multiplayer fires, taken cars, a bent car, wheels and engines
+
+*"I don't think even the fire truck's synced with multiplayer. Also, the fire itself doesn't sync with multiplayer."* Neither was:
+a guest's game had its own three engines parked at the station through every fire and no fire at all. The host now sends its
+engines, ambulance and road-closure cars as cars (`#e`, `#a`, `#k`), and the fire twice a second: each square's heat, which engines
+are spraying where, and where each closure's cones went down. A guest's Emergency is a mirror (`mirrorUpdate`): flames, smoke,
+water from the host's engines' cannons, its own cones to knock about, and the fire hurts their car as it does the host's. Tested with
+two tabs (`?net=local`): 9 squares and two closures of 12 cones on both screens, the three engines driving in and two spraying.
+
+Taking cars in a two-player game: the car the escapee got out of vanished from the other screen (it is sent now, `#l`), and the car
+they took came out a random colour there (it carries its traffic id, so it is the same colour; tested t290, both 0x5b6f86). The
+ambulance in the traffic was sent as a patrol car (kind not on the wire list).
+
+*"When I wreck my friend's car at 100% damage, he can't bust me ... You shouldn't be able to tell any different that he's at 100%
+damage. He should still be able to bust me, and it shouldn't show anything on the map."* A police car somebody is driving is never
+marked wrecked now (`keepGoing`); only the driving says so. Tested: the guest at 100% is a unit on the host's machine, not disabled.
+
+*"It kind of just swerves, not very realistic ... it should kind of lean one way ... it rapidly decreases your turning on one either
+left or right. It can't turn anywhere near as far. Also ... much worse, the 100% damage when it gets into the red zone."* The wobble
+is gone (`window.__oldPull` has it back). Bent (from 12% damage, sooner with a side stoved in) the steering pulls one way and lock the
+other way is cut. Yaw rate at 20 m/s, hands off / full left / full right, deg/s, side-damaged car:
+
+| damage | before | now |
+|---|---|---|
+| none | 0 / 27 / -28 | same |
+| 30% | 0.7 / 27 / -28 | 4.6 / 28 / -24 |
+| 60% | 1.0 / 27 / -28 | 9.6 / 28 / -12 |
+| 85% | | 11 / 28 / -6 |
+| 100% | 2.2 / 29 / -26 | 13 / 31 / -1 (at 8 m/s: -17, clean -49) |
+
+A first try had 100% unable to turn that way at all (+7 at full right lock): eased to the above. In the red the top speed is a third
+of top gear's (half) and the engine cuts out 1.4 times a second (0.7): 10 s of full throttle at 100%, 83 km/h before, 75 now.
+
+*"I didn't see any difference on the wheels of the interceptors. They kind of still look kind of bad, and also the fire engines should
+not have that type of wheels ... custom wheels for each one."* game/wheels.js: a style each, one instanced mesh and one draw a style
+(a shader reads metal and roughness off the shape): the Interceptor gloss black twin spokes on a low-profile tyre, the ambulance
+painted steel with vents and a chrome dome, the fire engine polished deep dishes with twin tyres at the back, everybody else a
+silver five-spoke with a brake disc behind it. 2,100 to 4,200 triangles a wheel; the parked and far-off cars keep the old 700-triangle
+one. A drilled disc came out as jagged triangles and was dropped; a polished disc took the sky's colour and read olive.
+
+*"Every single vehicle should have a custom engine noise ... Especially that fire engine needs to be much deeper."* The ambulance and
+fire engine had none of their own. Now every voice has its own pitch on the recording; the ambulance a turbo-diesel V8, the fire
+engine a big six heard at 0.55 of its revs and half the pitch with a heavy low wave; diesels (them, the van, the Badger) an injector
+clatter, a click a firing. Synthesised over the one recording, not new recordings.
+
+Performance, nothing to see: with no fire (nearly always) the fire's flames, glow, scorch, embers, smoke and water are not drawn or
+sent to the graphics card (they were, every frame, empty); the car smoke the same with no car smoking; a wheel style with none about
+is not drawn; the list of sirens traffic checks is made once a frame, not once a car. Measured on this machine: the fire's own
+update 0.36 ms a frame mid-fire; most of a frame is the cars' physics and traffic, as before.
+
+allmaps city, Wexbury, Haldon, daily: 0 errors. Fire crew mode on the city: 0 errors.

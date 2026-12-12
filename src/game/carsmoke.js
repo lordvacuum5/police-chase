@@ -53,6 +53,8 @@ export class CarSmoke {
     if (window.__noCarSmoke) { this.points.geometry.setDrawRange(0, 0); return; }
     this._pick -= dt;
     if (this._pick <= 0) { this._pick = 0.5; this._choose(); }
+    // No car smoking and no puff left in the air (most of the time): nothing to do, nothing sent to the graphics card, no draw.
+    if (!this.cars.length && !this._alive) { this.points.visible = false; return; }
     // Each car's share of new puffs this frame, thicker the worse it is.
     const emit = this.cars.map((c) => ({ c, n: (6 + 16 * Math.min(1, (c.hurt - SMOKE_FROM) / (1 - SMOKE_FROM))) * dt }));
     const pos = this.points.geometry.attributes.position, col = this.points.geometry.attributes.color;
@@ -84,6 +86,8 @@ export class CarSmoke {
       col.setXYZ(n, k, k, k * 1.02);
       n++;
     }
+    this._alive = n;
+    this.points.visible = n > 0;
     this.points.geometry.setDrawRange(0, n);
     pos.needsUpdate = true;
     col.needsUpdate = true;

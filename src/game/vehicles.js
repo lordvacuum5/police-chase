@@ -382,6 +382,9 @@ export const SPECS = {
     frontWeight: 0.545,
     dims: { w: 1.96, h: 1.22, l: 4.90 },
     wheelbase: 2.92,
+    // Its own wheels (game/wheels.js): gloss black twin spokes, low profile.
+    wheelStyle: 'sport',
+    wheelLookWidth: 0.29,
     suspension: Object.assign({}, baseSuspension, { arbFront: 13200, arbRear: 9400 }),
     // Genuinely more engine than the runner, and slipperier -- an interceptor
     // that cannot out-accelerate the car it is chasing is just scenery.
@@ -585,6 +588,9 @@ export const SPECS = {
     trackRear: 1.75,
     wheelRadius: 0.40,
     wheelWidth: 0.26,
+    // The ambulance's own: a van's painted steel wheels (game/wheels.js).
+    wheelStyle: 'steel',
+    wheelLookWidth: 0.28,
     wheelMass: 30,
     drive: 'rwd',
     inertiaScale: { yaw: 1.25, roll: 1.35, pitch: 1.2 },
@@ -641,6 +647,11 @@ export const SPECS = {
     trackRear: 1.85,
     wheelRadius: 0.53,
     wheelWidth: 0.26,
+    // A truck's (game/wheels.js): polished deep dishes, twin tyres at the back. Drawn wider than the physics' tyre.
+    wheelStyle: 'truck',
+    wheelStyleRear: 'truckDual',
+    wheelLookWidth: 0.34,
+    wheelLookWidthRear: 0.6,
     wheelMass: 30,
     drive: 'rwd',
     inertiaScale: { yaw: 1.25, roll: 1.35, pitch: 1.2 },
@@ -828,6 +839,7 @@ export function stolenSpec(kind) {
   return Object.assign({}, b, {
     name: t.name, body: t.body, dims: t.dims, colliderY: t.colliderY, wheelbase: t.wheelbase, trackFront: t.trackFront,
     trackRear: t.trackRear, wheelRadius: t.wheelRadius, wheelWidth: t.wheelWidth, wheelMass: t.wheelMass,
+    wheelStyle: t.wheelStyle, wheelStyleRear: t.wheelStyleRear, wheelLookWidth: t.wheelLookWidth, wheelLookWidthRear: t.wheelLookWidthRear,
     suspension: Object.assign({}, b.suspension, { mountY: t.suspension.mountY, rest: t.suspension.rest, travel: t.suspension.travel }),
     durability: r.durability, wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, stolen: true,
     // Not `traffic`: that lets the body through the hills (physics/vehicle.js), and a stolen car went into the ground: "it just seems to go

@@ -24,6 +24,7 @@ import { Driver, SKILL } from '../ai/driver.js';
 import { Officer } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
 import { addCone } from '../physics/world.js';
+import { session } from '../net/session.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
 export const EMS_HIT = 15;
@@ -126,14 +127,20 @@ export class Emergency {
     this.cordons = [];
     const lm = game.landmarks;
     if (!lm || window.__noEmergency) return;
-    const mine = game.serviceMode;
+    // A multiplayer guest: the host's fire, engines, ambulance and cordons, as it says (applyNet, mirrorUpdate). "I don't think even the
+    // fire truck's synced with multiplayer. Also, the fire itself doesn't sync." Its own parked here never moved while the host's went.
+    this.mirror = !!(session.active && !session.isHost);
+    /** On a guest: the host's last word on the fire, and its cordons' cones, by cordon id. */
+    this.netFire = null;
+    this.netCones = new Map();
+    const mine = this.mirror ? 'none' : game.serviceMode;
     if (lm.hospital && lm.hospital.site) {
       const h = lm.hospital;
       this.hospital = h;
       /** Where the ambulance parks, and where yours starts and delivers (game/servicemode.js). */
       this.ambulanceBay = spot(h, 18.5, -1.5);
       // Yours, when you are the ambulance: no second one of the computer's.
-      if (mine !== 'ambulance') this.ambulance = new Responder(game, 'ambulance', this.ambulanceBay);
+      if (mine !== 'ambulance' && !this.mirror) this.ambulance = new Responder(game, 'ambulance', this.ambulanceBay);
     }
     if (lm.fire && lm.fire.site) {
       const f = lm.fire;
@@ -142,7 +149,7 @@ export class Emergency {
       // station when called, they appeared in front of a player waiting there.
       // With you in one (Game.serviceMode), the other two: yours is the middle bay's.
       this.engineBays = [-6, -12, 0].map((u) => spot(f, u, -6));
-      for (const [i, b] of this.engineBays.entries()) if (!(mine === 'fireengine' && i === 0)) this.engines.push(new Responder(game, 'fireengine', b));
+      for (const [i, b] of this.engineBays.entries()) if (!(mine === 'fireengine' && i === 0) && !this.mirror) this.engines.push(new Responder(game, 'fireengine', b));
     }
     this._buildFx();
   }
@@ -343,6 +350,7 @@ export class Emergency {
     v.setVelocity({ x: 0, y: 0, z: 0 });
     v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     const k = {
+      id: (this._cordonIds = (this._cordonIds || 0) + 1), coneAt: [],
       x: p.x, z: p.z, ox, oz, width: w, v, cones: [], state: carAt ? 'arrive' : 'block', driver: new Driver(v, SKILL.regular),
       block: { x: p.x, z: p.z, heading }, clearFor: 0, edge: e, gy, arriveFor: 0,
       // Out of the way: straight on, nose first, to the kerb, and then straight back. "They could just go forwards to get out of the way
@@ -370,6 +378,7 @@ export class Emergency {
       const mesh = new THREE.Mesh(this._coneGeo, this._coneMat);
       mesh.castShadow = true;
       g.scene.add(mesh);
+      k.coneAt.push(Math.round(cx * 100) / 100, Math.round(cz * 100) / 100);
       const body = addCone(g.world, cx, k.gy(cx, cz) + 0.01, cz, CONE_R, CONE_H);
       body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
       const t = body.translation();
@@ -791,6 +800,119 @@ export class Emergency {
     }
   }
 
+  // ------------------------------------------------------------------ multiplayer
+
+  /**
+   * What a guest needs to draw the fire (the host, Game._netSend, twice a second): each square [i, j, heat in hundredths, burning],
+   * the engines spraying [which, x, z], and each cordon's cones where they were put down [id, x, z, x, z ...]. The engines, the
+   * ambulance and the cordons' cars go as cars (`#e`, `#a`, `#k`). Null with nothing to say.
+   */
+  netState() {
+    const f = this.fire || (this._lastFire && this.game.clock < (this._scorchedUntil || 0) ? this._lastFire : null);
+    const jets = [];
+    this.engines.forEach((e, i) => {
+      if (e.spraying && e.target && e.v && !e.v.removed) jets.push([i, Math.round(e.target.x * 10) / 10, Math.round(e.target.z * 10) / 10]);
+    });
+    const cones = this.cordons.filter((k) => k.coneAt.length).map((k) => [k.id, ...k.coneAt]);
+    if (!f && !jets.length && !cones.length) return this._netWasIdle ? null : ((this._netWasIdle = true), { c: null, j: [], k: [] });
+    this._netWasIdle = false;
+    const cells = [];
+    for (const c of f ? f.cells.values() : []) cells.push([c.i, c.j, Math.round(c.heat * 100), c.burning ? 1 : 0]);
+    return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones };
+  }
+
+  /** On a guest: the host's netState, kept for mirrorUpdate. */
+  applyNet(msg) {
+    if (!this.mirror) return;
+    this.netFire = msg;
+    this.netFireAt = this.game.clock;
+  }
+
+  /**
+   * A guest's frame: the host's fire put into this.fire (so the flames, the smoke and _burn work as they do on the host), its cones put
+   * down here as cones of this machine's own to knock about, its engines' water from the cars the host sends, and the drawing.
+   */
+  mirrorUpdate(dt) {
+    const g = this.game, m = this.netFire;
+    // Heard nothing for a while (the host's page gone quiet): what it last said stands, as a car stands.
+    if (m) {
+      if (m.c && !m.out) {
+        const f = this.fire && !this.fire.out ? this.fire : (this.fire = { x: m.x, z: m.z, t: 0, size: 99, cells: new Map(), called: true, out: false });
+        f.x = m.x; f.z = m.z;
+        const live = new Set();
+        for (const [i, j, heat, burning] of m.c) {
+          const key = `${i},${j}`;
+          live.add(key);
+          let c = f.cells.get(key);
+          if (!c) {
+            const x = i * CELL, z = j * CELL;
+            c = { i, j, x, z, y: g.groundAt ? g.groundAt(x, z) : 0, heat: heat / 100, burning: !!burning, phase: Math.random() * 10 };
+            f.cells.set(key, c);
+          }
+          // Eased to it, not stepped twice a second.
+          c.target = heat / 100;
+          c.burning = !!burning;
+        }
+        for (const key of [...f.cells.keys()]) if (!live.has(key)) f.cells.delete(key);
+      } else if (this.fire) {
+        // Out: scorched for a while, as on the host.
+        this.fire.out = true;
+        if (m.c) for (const [i, j] of m.c) { const c = this.fire.cells.get(`${i},${j}`); if (c) { c.burning = false; c.heat = 0; } }
+        this._lastFire = this.fire;
+        this._scorchedUntil = g.clock + 240;
+        this.fire = null;
+      }
+      this._mirrorCones(m.k || []);
+      this._netJetsFrom = m.j || [];
+    }
+    // The water: from whichever of the host's engines this machine has as a car; the rest with their cannons turned home.
+    const jets = [];
+    for (const [id, v] of g.netCars || []) {
+      if (!id.startsWith('#e') || v.removed || !v.cannon) continue;
+      const on = (this._netJetsFrom || []).find((j) => `#e${j[0]}` === id);
+      const target = on ? { x: on[1], y: g.groundAt ? g.groundAt(on[1], on[2]) : 0, z: on[2] } : null;
+      jets.push({ v, cannon: v.cannon, spraying: !!on, target });
+    }
+    this.netJets = jets;
+    if (this.fire) for (const c of this.fire.cells.values()) if (c.target !== undefined) c.heat += (c.target - c.heat) * Math.min(1, dt * 2);
+    this._burn(dt);
+    this._drawFx(dt);
+  }
+
+  /** The host's cones, by cordon: put down when a cordon is new, taken up when it has gone. */
+  _mirrorCones(list) {
+    const g = this.game, live = new Set();
+    if (!this._coneGeo) this._coneGeo = coneGeometry();
+    if (!this._coneMat) this._coneMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    for (const [id, ...at] of list) {
+      live.add(id);
+      if (this.netCones.has(id)) continue;
+      const cones = [];
+      for (let n = 0; n + 1 < at.length; n += 2) {
+        const cx = at[n], cz = at[n + 1];
+        const mesh = new THREE.Mesh(this._coneGeo, this._coneMat);
+        mesh.castShadow = true;
+        g.scene.add(mesh);
+        const body = addCone(g.world, cx, (g.groundAt ? g.groundAt(cx, cz) : 0) + 0.01, cz, CONE_R, CONE_H);
+        body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+        cones.push({ mesh, body });
+      }
+      this.netCones.set(id, cones);
+    }
+    for (const [id, cones] of [...this.netCones]) {
+      if (live.has(id)) continue;
+      for (const c of cones) { g.scene.remove(c.mesh); g.world.removeRigidBody(c.body); }
+      this.netCones.delete(id);
+    }
+    for (const cones of this.netCones.values()) {
+      for (const c of cones) {
+        const t = c.body.translation(), r = c.body.rotation();
+        c.mesh.position.set(t.x, t.y, t.z);
+        c.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ update
 
   update(dt) {
@@ -836,7 +958,15 @@ export class Emergency {
 
   /** Cars with their sirens going, for the sound (GameAudio.update). */
   sounding() {
-    const out = [];
+    // Asked by every traffic car every frame (Traffic._sirenNear): worked out once a frame.
+    const now = this.game.clock;
+    if (this._soundAt === now && this._sound) return this._sound;
+    this._soundAt = now;
+    const out = this._sound = [];
+    if (this.mirror) {
+      for (const [id, v] of this.game.netCars || []) if ((id.startsWith('#e') || id.startsWith('#a')) && !v.removed && v.sirenOn) out.push(v);
+      return out;
+    }
     for (const r of [this.ambulance, ...this.engines]) if (r && r.v && !r.v.removed && r.v.sirenOn) out.push(r.v);
     return out;
   }
@@ -899,6 +1029,8 @@ export class Emergency {
       this.game.renderer.compile(scene, this.game.camera);
       for (const o of [this.flames, this.scorch, this.glow]) o.count = 0;
     } catch (err) { /* compiled when first drawn, as before */ }
+    // Out of the frame until there is a fire: an instanced mesh of none is still a draw.
+    for (const o of [this.flames, this.scorch, this.glow, this.embers, this.smoke, this.water]) o.visible = false;
     this._waterP = Array.from({ length: 360 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
   }
 
@@ -906,7 +1038,7 @@ export class Emergency {
   _aimCannons(dt) {
     const k = Math.min(1, dt * 3);
     // Yours (game/servicemode.js) too, quicker to follow the aim: it is your hand on it.
-    for (const e of this.playerJet ? [...this.engines, this.playerJet] : this.engines) {
+    for (const e of this.mirror ? (this.netJets || []) : this.playerJet ? [...this.engines, this.playerJet] : this.engines) {
       const c = e.cannon;
       if (!c || !e.v || e.v.removed) continue;
       let yaw = 0, pitch = -0.12;
@@ -931,7 +1063,16 @@ export class Emergency {
   _drawFx(dt) {
     if (!this.flames) return;
     const f = this.fire || null, t = this.game.clock;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    // Nothing burning, scorched, flying or spraying: nothing to work out (the cannons still come home).
+    const scorched = this._lastFire && t < (this._scorchedUntil || 0);
+    const live = (ps) => ps.some((o) => o.life > 0);
+    if (!f && !scorched && !this.flames.count && !this.scorch.count && !live(this._emberP) && !live(this._smokeP) && !live(this._waterP)
+      && !(this.mirror ? (this.netJets || []).some((e) => e.spraying) : this.engines.some((e) => e.spraying))
+      && !(this.playerJet && this.playerJet.spraying)) {
+      this._aimCannons(dt);
+      return;
+    }
+    const m = _fxM, q = _fxQ, s = _fxS, p = _fxP;
     let n = 0, ns = 0, ng = 0;
     // Facing the camera, turned about the upright only.
     const cam = this.game.camera;
@@ -970,7 +1111,8 @@ export class Emergency {
       this.glow.setMatrixAt(ng++, m);
     }
     this.glow.count = ng;
-    this.glow.instanceMatrix.needsUpdate = true;
+    this.glow.visible = ng > 0;
+    if (ng) this.glow.instanceMatrix.needsUpdate = true;
     // Embers: up fast, drifting, out in a second or two.
     const ep = this._emberP;
     let eEmit = burningCells.length ? Math.min(80, burningCells.length * 5) * dt : 0;
@@ -989,9 +1131,12 @@ export class Emergency {
     }
     writePoints(this.embers, ep);
     this.flames.count = n;
-    this.flames.instanceMatrix.needsUpdate = true;
+    this.flames.visible = n > 0;
+    if (n) this.flames.instanceMatrix.needsUpdate = true;
+    // The scorch only changes as squares catch or go out: sent when its count does, or while anything burns.
+    if (ns !== this.scorch.count || burningCells.length) this.scorch.instanceMatrix.needsUpdate = true;
     this.scorch.count = ns;
-    this.scorch.instanceMatrix.needsUpdate = true;
+    this.scorch.visible = ns > 0;
 
     // Smoke off the burning squares.
     const sp = this._smokeP;
@@ -1014,7 +1159,7 @@ export class Emergency {
     this._aimCannons(dt);
     // Water from each engine spraying.
     const wp = this._waterP;
-    const jets = this.engines.filter((e) => e.spraying && e.target && e.v && !e.v.removed);
+    const jets = this.mirror ? (this.netJets || []).filter((e) => e.spraying) : this.engines.filter((e) => e.spraying && e.target && e.v && !e.v.removed);
     if (this.playerJet && this.playerJet.spraying && this.playerJet.v && !this.playerJet.v.removed) jets.push(this.playerJet, this.playerJet);
     let wEmit = jets.length * 90 * dt;
     for (const o of wp) {
@@ -1044,6 +1189,7 @@ export class Emergency {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const _fxM = new THREE.Matrix4(), _fxQ = new THREE.Quaternion(), _fxS = new THREE.Vector3(), _fxP = new THREE.Vector3();
 const _tip = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _d = new THREE.Vector3();
@@ -1531,7 +1677,10 @@ function writePoints(pts, list) {
   const a = pts.geometry.attributes.position;
   let n = 0;
   for (const o of list) if (o.life > 0) a.setXYZ(n++, o.x, o.y, o.z);
+  // Nothing to draw (no fire, which is nearly always): nothing sent to the graphics card, and no draw. It was every buffer every frame.
+  if (!n && !pts.visible) return;
   pts.geometry.setDrawRange(0, n);
+  pts.visible = n > 0;
   a.needsUpdate = true;
 }
 
