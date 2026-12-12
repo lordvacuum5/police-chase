@@ -12262,3 +12262,54 @@ out up to 0.7 times a second, the steering wandering up to 0.05 rad. Not measure
 
 Checked: allmaps on city, Wexbury, Haldon and the daily, 0 errors. A Haldon fire by the B-road: both cordons put down out of sight
 within 11 s of the report, both cars pulled aside as the engines came through.
+
+## Emergency services, round three: grip, a way out of the bay, a cordon that holds, hurt drivers (2026-12-12)
+
+*"The fire engines are still crap ... you can probably put like loads of grip on them. As long as they don't go too fast round
+corners ... give them like better turning circle and much more grip. And they don't need to follow the roads that much ... It can cut
+corners ... they were very slow."* Applied to the ambulance as well ("just apply that to the ambulance").
+- Grip x1.6 (fire engine) and x1.45 (ambulance); lock 0.55 -> 0.72 / 0.68 rad (a fire engine's tightest circle 8.5 -> 6 m); the fire
+  engine's torque back above where it was. Top speed 22 / 27 m/s (16 / 21 were "very slow").
+- Corners held down by the driver instead (Responder._cornerCap): the tightest bend in the next 45 m of route, its radius from the
+  turn over each 8 m, taken at 4.2 m/s/s sideways (fire engine) or 5.5 (ambulance), and braked for in time. So it never pivots.
+- On a call it may leave the line as a police car on a call does (Driver.allowOffRoad); never between buildings.
+- Out of its bay: either way along the road, whichever is shorter, and no three-point turn or U-turn for its first 10 s. It had been
+  reversing into the station wall at Wexbury and being put back off the apron; or, nose to the road, going the long way round the
+  block (20 s lost).
+- tests/emergency.js drive(), Wexbury, the same 600 m call, game time: yesterday 101 s, put back 0, 11.7 s off the road; with the grip
+  and corner cap but the old way out of the bay 104.7 s, 3.3 s off (the block detour); now 84.3 s, put back 0, 2.7 s off, no sliding.
+  The Albion Road corner that had it in circles: through in 4 s. Ambulance, 600 m from the Wexbury hospital: there in about 78 s, put
+  back 0.
+
+*"If the police roadblocked, just civilian cars were just like going past the police roadblock ... The civilian car should wait at
+the roadblock."* Traffic coming in towards a fire cordon stops 25 m out from its car (past the cones' taper) and waits there, queued as
+at a light, and is not counted as stuck (Traffic._cordonCap). One placed 70 m out on Haldon: stopped at 25 m and stayed.
+
+*"I had a criminal profile ... I went past that police, right past it, and sat next to it ... It should have just zoomed after me,
+and then the traffic cars just wait where it was."* The cordon car was a prop the dispatcher never looked through. Now, with you in
+plain view within 45 m in a car on file (or while you are wanted, not disguised), it becomes a police unit like any other and comes
+for you (Known.suspect at no stars); the cones and the waiting traffic stay. Tested with the car forced recognisable: handed over and
+on you inside 4 s, the waiting car still waiting.
+
+*"If you look from it from the side, you can see you've put it half on one bit and half on another, so it's sort of floating."* The
+roof cannon is put where the roof is flat: rays cast down at the plate's middle and four points round it, the first spot going
+forward where the five agree within 4 cm.
+
+*"I hit a traffic vehicle really hard ... they said, EMS has been called. And then they also said that there's a hit and run ... how
+did they know? There were no other cars nearby ... if the driver was injured, they're not going to be going to call police."*
+A hard hit (the EMS one) hurts the driver, who rings nobody. If anyone saw it (a police car as before, or another car within 70 m
+with a line to it) the call comes 6-15 s on; if nobody did, it comes 3-9 s after the first car to pass within 22 m finds it (up to 5
+minutes). The hit and run waits on that same call.
+*"Then the police car went up to them and said, take any details now. They shouldn't really say that ... wait behind their car ...
+and have their sirens on."* At a hurt driver the unit says so ("Driver's hurt. Staying with them until the ambulance gets here"),
+keeps its lights on, and stays until the ambulance has been and gone (150 s at most). *"Then the supposedly injured civilian car just
+started driving off."* It stays on the verge with its hazards on and is let go only once seen to and out of sight. Code and radio
+lines in (voice pack rebuilt); not rig-tested, which needs a staged crash.
+
+*"On the preview version, the wheels looked good ... in the game ... everyone's wheels ... look the same, and they're kind of odd."*
+The reason: the game throws the model's own wheels away and draws every car's from one shape, so the physics can spin and steer them
+and two hundred wheels are one draw. That shape was a 14-sided cylinder with grey faces. Now: a tyre with rounded shoulders and a
+tread, and on each face a dark dish, a bright rim lip, five spokes and a hub cap (about 700 triangles). `window.__oldWheel` gives the
+old one.
+
+Checked: allmaps on city, Wexbury, Haldon and the daily, 0 errors.

@@ -57,6 +57,10 @@ const reportDelay = () => REPORT_MIN + Math.random() * (REPORT_MAX - REPORT_MIN)
 const PULL_UP = 7;
 const PACE = 30;
 const CHAT_FOR = 10;
+/** With a hurt driver: stays until the ambulance has been, or this long at most, s. */
+const INJURED_WAIT = 150;
+/** A hurt driver's car stays where it stopped until then, and is let go only once nobody can see it, s after the crash at most. */
+const WRECK_KEEP = 300;
 /** The ticket: you within this of the scene or the unit when it gets there, m; this long stopped, s; driven this far, m, faster than this, m/s. */
 const TICKET_NEAR = 60;
 const TICKET_FOR = 10;
@@ -162,8 +166,26 @@ export class Crashes {
     return p && !g.outcome && !g.daily && !g.runner && !g.openWorld && !p.isPolice && !p.isAircraft && g.dispatcher && g.heat.value <= 0;
   }
 
+  /** Hurt drivers' cars, stopped where they were: let go once seen to (or WRECK_KEEP on) and nobody is looking. */
+  _wrecks() {
+    const g = this.game;
+    if (!this.wrecks || !this.wrecks.length) return;
+    for (const c of this.wrecks.slice()) {
+      const v = c.v;
+      const done = v.removed || ((v.treated || g.clock - (v._injuredAt || 0) > WRECK_KEEP) && !g.seenByAnyone(v.position));
+      if (!done) { if (!v.removed) c.crash = true; continue; }
+      this.wrecks.splice(this.wrecks.indexOf(c), 1);
+      if (v.removed) continue;
+      v.injured = false;
+      c.crash = false;
+      v.hazards = false;
+      if (g.traffic._route) g.traffic._route(c);
+    }
+  }
+
   update(dt) {
     this._hookParked();
+    this._wrecks();
     const g = this.game, p = g.player;
     if (!this._allowed()) { if (this.scenes.length) this.reset(); return; }
     this._carHit(dt);
@@ -277,6 +299,8 @@ export class Crashes {
       return;
     }
     if (s.phase === 'reporting') {
+      // A driver who was hurt cannot report you: it waits on whoever does ring it in (Emergency._calls), and comes after that.
+      if (v.injured && !v.emsReported) return;
       s.delay -= dt;
       if (s.delay <= 0) {
         // Control told, and a car to the one you hit; your car is on file only once it is there and has the details (below).
@@ -295,19 +319,37 @@ export class Crashes {
     const u = s.unit, uv = u.vehicle;
     if (s.phase === 'coming') {
       if (!this._drive(u, v.position, dt, PULL_UP + 2)) return;
-      uv.onCall = false;
       s.phase = 'chat';
       // The details taken, and only now: the car symbol. "They recognize my car instantly ... maybe it needs to be a tiny bit more
       // delayed."
       this._file('hitrun', s.seen);
-      g.say('crashScene', [
-        (x) => `${x.cs}, at the scene. Other driver's gone. Taking details.`,
-        (x) => `${x.cs}, on scene. Speaking to the driver now.`,
-      ], { cs: u.callsign }, false, { every: 15 });
+      if (v.injured && !v.treated) {
+        // Hurt: no details to take. It stays with them, lights on so the traffic gives them room, until the ambulance has been. "They
+        // shouldn't really say that ... they should kind of just like wait behind their car, basically, and have their sirens on."
+        g.say('crashInjured', [
+          (x) => `${x.cs}, at the scene. Driver's hurt. Staying with them until the ambulance gets here.`,
+          (x) => `${x.cs}, on scene. Driver's injured, other vehicle's gone. Holding here with lights on.`,
+        ], { cs: u.callsign }, false, { every: 15 });
+      } else {
+        uv.onCall = false;
+        g.say('crashScene', [
+          (x) => `${x.cs}, at the scene. Other driver's gone. Taking details.`,
+          (x) => `${x.cs}, on scene. Speaking to the driver now.`,
+        ], { cs: u.callsign }, false, { every: 15 });
+      }
     }
     this._hold(uv);
     this._blip(s, uv, dt);
     s.wait += dt;
+    if (v.injured && s.wait < INJURED_WAIT && !v.treated) return;
+    if (v.injured && s.wait >= CHAT_FOR) {
+      g.say('crashInjuredDone', [
+        (x) => `${x.cs}, ambulance has been. Clearing the scene, back on patrol.`,
+        (x) => `${x.cs}, casualty's been seen to. Resuming patrol.`,
+      ], { cs: u.callsign }, false, { every: 15 });
+      this._end(s);
+      return;
+    }
     if (s.wait >= CHAT_FOR) {
       g.say('crashDone', [
         (x) => `${x.cs}, details taken. Back on patrol.`,
@@ -637,6 +679,13 @@ export class Crashes {
     if (s.v) s.v._crashDoneAt = this.game.clock;
     const i = this.scenes.indexOf(s);
     if (i >= 0) this.scenes.splice(i, 1);
+    // A hurt driver does not drive off: "the supposedly injured civilian car just started driving off". Left on the verge with its
+    // hazards on, and let go out of sight (_wrecks).
+    if (s.c && s.v && s.v.injured) {
+      (this.wrecks || (this.wrecks = [])).push(s.c);
+      this._release(s.unit);
+      return;
+    }
     if (s.c) {
       s.c.crash = false;
       s.c.v.hazards = false;

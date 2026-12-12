@@ -21,6 +21,7 @@
 // and two point clouds (smoke, water), whose buffers are made once.
 import * as THREE from 'three';
 import { Driver, SKILL } from '../ai/driver.js';
+import { Officer } from '../ai/officer.js';
 import { dist2 } from '../util/math.js';
 import { addCone } from '../physics/world.js';
 
@@ -31,6 +32,10 @@ const SERVICE_HIT = 2.5;
 /** A member of the public hurt is called in this long after, s; by a unit only if one is this near with a clear line, m. */
 const EMS_DELAY = [6, 15];
 const EMS_SEEN = 100;
+/** Another car this near with a line to it saw it, m; nobody did: the first car this near it finds it, m, waited for this long, s. */
+const WITNESS_NEAR = 70;
+const PASSER_NEAR = 22;
+const PASSER_WAIT = 300;
 /** The ambulance: stops this far short, m; waits there, s; drives at most this fast, m/s. */
 const ARRIVE = 9;
 const EMS_WAIT = 12;
@@ -45,8 +50,13 @@ const LOST_CRAWL = 2.5;
 const CORDON_NEAR = 26, CORDON_OUT = 55;
 /** A cordon's car pulls aside for a responder coming through within this, m. */
 const CORDON_MAKE_WAY = 70;
+/** A cordon's officer knows a car it has in plain view within this, m. */
+const CORDON_SEE = 45;
 /** The most each goes on a call, m/s (PACE was for both: 86 km/h in a fire engine). */
-const TOP = { ambulance: 21, fireengine: 16 };
+// 16 and 21 were "very slow". With the grip and lock they have now, the corners are held down by _cornerCap instead.
+const TOP = { ambulance: 27, fireengine: 22 };
+/** How hard each takes a corner, sideways m/s/s (a police car's driver goes to about 9): a fire engine never looks as if it pivots. */
+const CORNER_G = { ambulance: 5.5, fireengine: 4.2 };
 /** Hardly moving this long, s, out of sight (STUCK_SEEN in sight): put back on its way (Responder._unstick). */
 const STUCK_FOR = 6;
 const STUCK_SEEN = 25;
@@ -90,6 +100,8 @@ const FLAMES_PER = 5;
  * and spent a minute and a half wedged at the mouth of it.
  */
 const BIG_ROADS = { weight: (e) => (e.kind === 'alley' || e.width < 8 ? 8 : 1) };
+const NO_UTURN = { ...BIG_ROADS, noUTurn: true };
+const LEAVING = { noTurnRound: true };
 
 export class Emergency {
   constructor(game) {
@@ -127,8 +139,9 @@ export class Emergency {
    * A serious crash at `at`: the ambulance, if it is home. `who`: 'public' (one of yours with somebody's car) or 'officer' (a
    * police car smashed), and the unit saying it.
    */
-  callEMS(at, who, unit) {
+  callEMS(at, who, unit, forV = null) {
     const g = this.game, a = this.ambulance;
+    if (forV) forV.emsReported = true;
     if (!a || !a.v || a.v.removed || a.state !== 'home') return false;
     const road = g.roadName(at);
     if (who === 'officer' && unit) {
@@ -148,6 +161,8 @@ export class Emergency {
       ], { road }, true, { every: 20, final: true });
     }
     a.send(at, EMS_WAIT);
+    // The car it is for: treated once it has been and gone (Crashes: the unit with it waits for that).
+    a.forV = forV;
     this.calls++;
     return true;
   }
@@ -193,7 +208,16 @@ export class Emergency {
         // Put out of it by a big smash: one that was all but wrecked already and only knocked is left where it is.
         if (v.disabled && !this.pending.some((c) => c.v === v)) this.pending.push({ at, v, who: 'officer', unit, t: 2 + Math.random() * 3 });
       } else if (near && !this.pending.length) {
-        this.pending.push({ at, v, who: 'public', t: EMS_DELAY[0] + Math.random() * (EMS_DELAY[1] - EMS_DELAY[0]) });
+        // Hurt: the driver cannot ring anybody. Somebody who saw it does, after a while; or, with nobody about, the first car to come
+        // past it. "There were no other cars nearby. Like, how did they know? Because if the driver was injured, they're not going to
+        // be going to call police, are they? Or EMS." The hit and run waits on the same call (Crashes, `injured`).
+        v.injured = true;
+        v.treated = false;
+        v.emsReported = false;
+        v._injuredAt = g.clock;
+        const seen = this._witness(at, v);
+        this.pending.push({ at, v, who: 'public', passer: !seen, left: PASSER_WAIT,
+          t: EMS_DELAY[0] + Math.random() * (EMS_DELAY[1] - EMS_DELAY[0]) });
       }
     }
   }
@@ -262,7 +286,7 @@ export class Emergency {
     v.setVelocity({ x: 0, y: 0, z: 0 });
     v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     const k = {
-      x: p.x, z: p.z, v, cones: [], state: 'block', driver: new Driver(v, SKILL.regular),
+      x: p.x, z: p.z, ox, oz, width: w, v, cones: [], state: 'block', driver: new Driver(v, SKILL.regular),
       block: { x: p.x, z: p.z, heading },
       // Aside: in to the kerb on the fire's side of the cones, along the road.
       aside: { x: p.x - ox * 9 + nx * (w * 0.5 - 1.7), z: p.z - oz * 9 + nz * (w * 0.5 - 1.7) },
@@ -290,6 +314,7 @@ export class Emergency {
   _cordonCar(k, dt) {
     const v = k.v;
     if (!v || v.removed || v.disabled) return;
+    if (this._cordonSees(k)) { this._handOver(k); return; }
     const coming = [this.ambulance, ...this.engines].some((r) => {
       if (!r || !r.v || r.v.removed || (r.state !== 'going' && r.state !== 'back')) return false;
       if (dist2(r.v.position.x, r.v.position.z, k.x, k.z) > CORDON_MAKE_WAY) return false;
@@ -311,6 +336,31 @@ export class Emergency {
     v.setControls(k.driver.driveTo({ x: to.x, z: to.z }, Math.min(4, 1 + gap * 0.4), dt));
   }
 
+  /**
+   * The cordon's officer has seen you, in a car they know or while you are wanted, near and in plain view. "I had a criminal profile, so I
+   * knew the colour and everything ... I went past that police, right past it, and sat next to it, watching the fire engine ... It
+   * should have just zoomed after me, and then the traffic cars just wait where it was." The car was a prop the dispatcher never
+   * looked through, so nothing could know it.
+   */
+  _cordonSees(k) {
+    const g = this.game, p = g.player, v = k.v, known = g.known;
+    if (!p || p.isPolice || p.isAircraft || g.outcome || g.daily || !g.dispatcher) return false;
+    const wanted = g.heat && g.heat.value > 0;
+    if (!(wanted ? !(known && known.disguised) : known && known.recognisable)) return false;
+    if (dist2(v.position.x, v.position.z, p.position.x, p.position.z) > CORDON_SEE) return false;
+    return !g._sees || g._sees(v.position, p.position);
+  }
+
+  /** The cordon's car given to the dispatcher as a unit like any other, which goes for you (Known.suspect at no stars); the cones stay. */
+  _handOver(k) {
+    const g = this.game, v = k.v;
+    const unit = new Officer(g, v, { skill: SKILL.advanced, kind: 'patrol' });
+    g.dispatcher.adopt(unit);
+    if (!(g.heat && g.heat.value > 0) && g.known) g.known.suspect(unit);
+    k.v = null;
+    k.handed = (k.handed || 0) + 1;
+  }
+
   _removeCordon(k) {
     const g = this.game;
     if (k.v && !k.v.removed) { k.v.removed = true; g.removeVehicle(k.v); }
@@ -318,14 +368,36 @@ export class Emergency {
     this.cordons.splice(this.cordons.indexOf(k), 1);
   }
 
+  /** Somebody who saw it happen at `at`: a police car (as _nearestUnit) or another car within WITNESS_NEAR with a clear line to it. */
+  _witness(at, v) {
+    const g = this.game;
+    if (this._nearestUnit(at)) return true;
+    for (const c of g.traffic ? g.traffic.cars : []) {
+      const o = c.v;
+      if (o === v || o.removed || o.dormant) continue;
+      if (dist2(o.position.x, o.position.z, at.x, at.z) < WITNESS_NEAR && (!g._sees || g._sees(o.position, at))) return true;
+    }
+    return false;
+  }
+
   /** The calls waiting to come in. */
   _calls(dt) {
+    const g = this.game;
     for (const c of this.pending.slice()) {
+      // Nobody saw: waiting for a car to come by and find it.
+      if (c.passer) {
+        c.left -= dt;
+        if (c.left <= 0 || !c.v || c.v.removed) { this.pending.splice(this.pending.indexOf(c), 1); continue; }
+        const by = (g.traffic ? g.traffic.cars : []).some((t) => t.v !== c.v && !t.v.dormant && !t.v.removed
+          && dist2(t.v.position.x, t.v.position.z, c.v.position.x, c.v.position.z) < PASSER_NEAR);
+        if (by) { c.passer = false; c.t = 3 + Math.random() * 6; }
+        continue;
+      }
       c.t -= dt;
       if (c.t > 0) continue;
       this.pending.splice(this.pending.indexOf(c), 1);
       if (c.who === 'officer') this.callEMS(c.at, 'officer', c.unit && c.unit.vehicle && !c.unit.vehicle.removed ? c.unit : null);
-      else this.callEMS(c.at, 'public', this._nearestUnit(c.at));
+      else this.callEMS(c.at, 'public', this._nearestUnit(c.at), c.v);
     }
   }
 
@@ -855,8 +927,26 @@ function addCannon(v) {
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
   const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m; };
   const root = new THREE.Group();
-  // A little forward of the middle, on the roof.
-  root.position.set(cx + f.x * len * 0.12, box.max.y, cz + f.z * len * 0.12);
+  // On a flat piece of roof. A little forward of the middle it stood across the step from the cab to the body, "half on one bit and
+  // half on another, so it's sort of floating slightly. You could just put it a bit far forward". The roof's height felt for with rays
+  // straight down at the plate's middle and four points round it; the first spot going forward whose five agree within 4 cm.
+  const rc = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0).transformDirection(view.matrixWorld);
+  const top = (lx, lz) => {
+    const o = new THREE.Vector3(lx, box.max.y + 1, lz).applyMatrix4(view.matrixWorld);
+    rc.set(o, down);
+    const hit = rc.intersectObject(view, true)[0];
+    return hit ? view.worldToLocal(hit.point.clone()).y : -Infinity;
+  };
+  const r = 0.42 / s, sx = -f.z, sz = f.x;
+  let at = null;
+  for (let k = 0.16; k <= 0.42 && !at; k += 0.02) {
+    const px = cx + f.x * len * k, pz = cz + f.z * len * k;
+    const hs = [top(px, pz), top(px + f.x * r, pz + f.z * r), top(px - f.x * r, pz - f.z * r), top(px + sx * r, pz + sz * r), top(px - sx * r, pz - sz * r)];
+    if (Math.max(...hs) - Math.min(...hs) < 0.04 / s && Number.isFinite(hs[0])) at = { x: px, y: Math.max(...hs), z: pz };
+  }
+  at = at || { x: cx + f.x * len * 0.3, y: box.max.y, z: cz + f.z * len * 0.3 };
+  root.position.set(at.x, at.y, at.z);
   root.rotation.y = Math.atan2(f.x, f.z);
   root.scale.setScalar(1 / s);
   const plate = mesh(P.plate, P.dark); plate.position.y = 0.03; root.add(plate);
@@ -876,6 +966,13 @@ function addCannon(v) {
   pitch.rotation.x = -0.12;
   view.add(root);
   return { root, yaw, pitch, tip };
+}
+
+/** A route's length, m. */
+function pathLength(pts) {
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += dist2(pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z);
+  return L;
 }
 
 /** The point `along` m down an edge's polyline. */
@@ -935,6 +1032,7 @@ class Responder {
     this.wait = wait;
     this.fire = fire;
     this.delay = delay;
+    if (this.state === 'home') this.leftHomeAt = this.game.clock + delay;
     this.state = 'going';
     this.v.sirenOn = true;
     this.v.serviceLit = true;
@@ -956,7 +1054,10 @@ class Responder {
   /** Towards `to` along the roads (as Crashes._drive), true when within `stop` m. */
   _drive(to, dt, stop, cap = PACE) {
     const g = this.game, v = this.v, d = this.driver;
-    if (!this.oldDrive) cap = Math.min(cap, TOP[this.kind] || PACE);
+    if (!this.oldDrive) cap = Math.min(cap, TOP[this.kind] || PACE, this._cornerCap());
+    // Off the line where it helps, as a police car on a call: "they don't need to follow the roads that much ... It can cut corners".
+    // Through gardens and between buildings never (no cuts in the route), and not when merely driving home.
+    d.allowOffRoad = !this.oldDrive && !!v.sirenOn && !window.__noResponderCut;
     const gap = dist2(v.position.x, v.position.z, to.x, to.z) - v.spec.dims.l * 0.5;
     if (gap < stop) { this._hold(); return true; }
     d.avoid(g.vehicles, dt, null);
@@ -979,13 +1080,59 @@ class Responder {
       const n = e ? g.graph.nodes[to.along < e.length * 0.5 ? e.a : e.b] : g.graph.nearestNode(to.x, to.z);
       g.graph.queryY = v.position.y - 0.9;
       const call = v.sirenOn && !this.oldDrive;
-      const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, call ? 0 : 3.0, Infinity, v.speed,
-        call ? (window.__callCorner || CALL_CORNER) : 9, BIG_ROADS);
+      // Just out of its bay, nose to the road: either way along it, whichever is the shorter, and never a turn-round where it stands
+      // (a wall behind it: seen leaving the Wexbury station backwards and put back off the apron). Pointed only the way its nose
+      // happened to fall, it went the long way round the block, 20 s.
+      const leaving = this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10;
+      const route = (fx, fz) => g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
+        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS);
+      let pts = n && route(v.forward.x, v.forward.z);
+      if (n && leaving && v.speed < 4 && !window.__oneWayOut) {
+        const s = g.graph.nearestEdge(v.position.x, v.position.z, 40);
+        if (s) {
+          const t = g.graph.edgeDirection(s.edge, s.along, { x: 0, z: 1 });
+          for (const k of [1, -1]) {
+            const alt = route(t.x * k, t.z * k);
+            if (alt.length > 1 && (!pts || pts.length < 2 || pathLength(alt) < pathLength(pts))) pts = alt;
+          }
+        }
+      }
       g.graph.queryY = null;
       if (pts && pts.length > 1) d.setPath(this._onTo(pts, n, to));
     }
-    v.setControls(d.hasPath ? d.followPath(dt, this._follow(cap)) : d.driveTo({ x: to.x, z: to.z }, 12, dt));
+    // Out of the bay forwards: no three-point turn backing it into the station wall.
+    const out = this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10 ? LEAVING : undefined;
+    v.setControls(d.hasPath ? d.followPath(dt, this._follow(cap), out) : d.driveTo({ x: to.x, z: to.z }, 12, dt, out));
     return false;
+  }
+
+  /**
+   * The fastest it may take what is ahead in the next 45 m: the tightest bend's radius, from the change of direction over each 8 m of the
+   * route, at CORNER_G sideways. Started early enough to brake for (4 m/s/s).
+   */
+  _cornerCap() {
+    const d = this.driver, pts = d.path, v = this.v;
+    if (!pts || pts.length < 3) return Infinity;
+    let best = Infinity, run = 0;
+    const g = CORNER_G[this.kind] || 5;
+    for (let i = Math.max(1, d.pathIndex); i < pts.length - 1 && run < 45; i++) {
+      run += dist2(pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z);
+      // The bend over the next 8 m of route.
+      let j = i, s = 0;
+      while (j < pts.length - 1 && s < 8) { s += dist2(pts[j].x, pts[j].z, pts[j + 1].x, pts[j + 1].z); j++; }
+      if (s < 3) break;
+      const a1 = Math.atan2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      const a2 = Math.atan2(pts[j].x - pts[j - 1].x, pts[j].z - pts[j - 1].z);
+      let da = Math.abs(a2 - a1);
+      if (da > Math.PI) da = 2 * Math.PI - da;
+      if (da < 0.05) continue;
+      const radius = s / da;
+      const vCorner = Math.sqrt(g * radius);
+      // Braking down to it in the distance there is.
+      const dist = dist2(v.position.x, v.position.z, pts[i].x, pts[i].z);
+      best = Math.min(best, Math.sqrt(vCorner * vCorner + 2 * 4 * dist));
+    }
+    return Math.max(3, best);
   }
 
   /**
@@ -1115,7 +1262,10 @@ class Responder {
         return;
       }
       this.t += dt;
-      if (this.t >= this.wait) this.goHome();
+      if (this.t >= this.wait) {
+        if (this.forV) { this.forV.treated = true; this.forV = null; }
+        this.goHome();
+      }
       return;
     }
     if (this.state === 'back') {

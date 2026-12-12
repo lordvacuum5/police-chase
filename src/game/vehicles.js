@@ -607,11 +607,13 @@ export const SPECS = {
     shiftTime: 0.2,
     brakes: { maxTorque: 7600, frontBias: 0.62, handbrakeTorque: 5000, abs: 1, gripBonus: 1.4 },
     steering: {
-      maxAngle: 0.55, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
+      maxAngle: 0.68, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
       slipAllowance: 0.06, rate: 2.0, returnRate: 3.2,
     },
     aero: { dragArea: 1.9, downforce: 0.1 },
-    gripScale: 0.93 * POLICE_GRIP,
+    // Much more grip and a tighter lock: "you can probably put like loads of grip on them. As long as they don't go too fast round
+    // corners ... give them like better turning circle and much more grip." The corners' speed is the driver's (Responder._cornerCap).
+    gripScale: 0.93 * POLICE_GRIP * 1.45,
     // More at the back: a long, heavy, rear-driven body stepped out at every corner, "the back of the fire engine kept sliding out".
     gripBias: { front: 1.08, rear: 1.22 },
     offRoadGrip: 1.7,
@@ -649,7 +651,7 @@ export const SPECS = {
       brakeTorque: 90,
       inertia: 0.45,
       torqueCurve: [
-        [700, 900], [1500, 1300], [2500, 1420], [3500, 1360], [4500, 1150], [5200, 900],
+        [700, 1100], [1500, 1650], [2500, 1800], [3500, 1720], [4500, 1450], [5200, 1130],
       ],
     }),
     gears: [0, 4.6, 2.9, 1.95, 1.42, 1.0, 0.8],
@@ -659,11 +661,13 @@ export const SPECS = {
     shiftTime: 0.2,
     brakes: { maxTorque: 14000, frontBias: 0.62, handbrakeTorque: 5000, abs: 1, gripBonus: 1.4 },
     steering: {
-      maxAngle: 0.55, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
+      maxAngle: 0.72, minAngle: 0.05, latLimit: 9.5, overshoot: 1.15,
       slipAllowance: 0.06, rate: 2.0, returnRate: 3.2,
     },
     aero: { dragArea: 1.9, downforce: 0.1 },
-    gripScale: 0.93 * POLICE_GRIP,
+    // Much more grip and a tighter lock: "you can probably put like loads of grip on them. As long as they don't go too fast round
+    // corners ... give them like better turning circle and much more grip." The corners' speed is the driver's (Responder._cornerCap).
+    gripScale: 0.93 * POLICE_GRIP * 1.6,
     // More at the back: "the back of the fire engine kept sliding out. And kept just kind of going around in circles."
     gripBias: { front: 1.1, rear: 1.35 },
     offRoadGrip: 1.7,
@@ -1597,25 +1601,89 @@ export const LAMP_OFFSETS = [
   new THREE.Vector3(-0.38, 1.040, -0.14),
 ];
 
-/** One wheel, oriented so its axle runs along X (the car's left/right axis). */
+/**
+ * One wheel, oriented so its axle runs along X (the car's left/right axis). Every car's wheels are drawn from this one shape (Game's
+ * wheelMesh, instanced), not the model files' own: the physics spins and steers them, and two hundred wheels cost one draw. It was a
+ * 14-sided cylinder with grey faces. "On the preview version, the wheels looked good ... And then we go into the game, and everyone's
+ * wheels ... just look the same, and they're kind of odd." Now a tyre with rounded shoulders and a tread, and on each face a dark dish,
+ * a bright rim lip, five spokes and a hub cap. About 700 triangles. `window.__oldWheel` (read at load) gives the old one.
+ */
 export function buildWheelGeometry(radius = 0.34, width = 0.26, rimColour = 0x50575f) {
+  if (typeof window !== 'undefined' && window.__oldWheel) return oldWheelGeometry(radius, width, rimColour);
+  const R = radius, w = width / 2, parts = [];
+  const paint = (geo, fn) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    g.deleteAttribute('uv');
+    const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const c = fn(pos.getX(i), pos.getY(i), pos.getZ(i), i);
+      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    parts.push(g);
+  };
+  // The tyre: a profile turned round the axle (Y for LatheGeometry, X once rotated). Rounded shoulders, so the edge catches the light.
+  const prof = [[0.79, -w], [0.9, -w], [0.97, -w * 0.93], [1.0, -w * 0.72], [1.0, w * 0.72], [0.97, w * 0.93], [0.9, w], [0.79, w]]
+    .map(([r, y]) => new THREE.Vector2(r * R, y));
+  const SEG = 30;
+  const tyre = new THREE.LatheGeometry(prof, SEG);
+  tyre.rotateZ(Math.PI / 2);
+  paint(tyre, (x, y, z) => {
+    const r = Math.hypot(y, z), a = Math.atan2(y, z);
+    // The tread: blocks across the face, lighter and darker by turns.
+    if (r > R * 0.985) { const k = Math.cos(a * 15) > 0 ? 0.075 : 0.035; return [k, k, k * 1.08]; }
+    // The sidewall: rubber with a faint lighter band where the lettering would be.
+    const k = r > R * 0.86 && r < R * 0.93 ? 0.085 : 0.05;
+    return [k, k, k * 1.08];
+  });
+  const metal = new THREE.Color(0xc2c7cd), dark = new THREE.Color(0x202326), hub = new THREE.Color(rimColour).lerp(metal, 0.55);
+  const flat = (c, shade = 1) => () => [c.r * shade, c.g * shade, c.b * shade];
+  for (const side of [1, -1]) {
+    const face = (geo, at) => { geo.rotateY(side * Math.PI / 2); geo.translate(side * at, 0, 0); return geo; };
+    // The dish, set back: what is seen between the spokes.
+    paint(face(new THREE.RingGeometry(R * 0.2, R * 0.8, SEG), w * 0.7), flat(dark));
+    // The rim's lip, bright, at the tyre's bead.
+    paint(face(new THREE.RingGeometry(R * 0.7, R * 0.8, SEG), w * 0.96), flat(metal));
+    // Five spokes, hub to lip, standing out of the dish.
+    for (let k = 0; k < 5; k++) {
+      const sp = new THREE.BoxGeometry(w * 0.26, R * 0.5, R * 0.13);
+      sp.translate(0, R * 0.46, 0);
+      sp.rotateX((k / 5) * Math.PI * 2);
+      sp.translate(side * w * 0.86, 0, 0);
+      paint(sp, (x, y, z) => { const lit = Math.abs(x) > w * 0.9 ? 1 : 0.7; return [metal.r * lit, metal.g * lit, metal.b * lit]; });
+    }
+    // The hub cap.
+    const cap = new THREE.CylinderGeometry(R * 0.2, R * 0.23, w * 0.3, 16);
+    cap.rotateZ(Math.PI / 2);
+    cap.translate(side * w * 0.88, 0, 0);
+    paint(cap, (x) => (Math.abs(x) > w * 0.99 ? [hub.r * 1.1, hub.g * 1.1, hub.b * 1.1] : [hub.r * 0.8, hub.g * 0.8, hub.b * 0.8]));
+  }
+  // One geometry of them all.
+  let n = 0;
+  for (const g of parts) n += g.attributes.position.count;
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const arr = new Float32Array(n * 3);
+    let o = 0;
+    for (const g of parts) { arr.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
+  }
+  out.computeBoundingSphere();
+  return out;
+}
+
+/** The wheel as it was: a 14-sided cylinder, its faces grey (`window.__oldWheel`). */
+function oldWheelGeometry(radius, width, rimColour) {
   const tyre = new THREE.CylinderGeometry(radius, radius, width, 14, 1);
   tyre.rotateZ(Math.PI / 2);
   const pos = tyre.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const rim = new THREE.Color(rimColour);
   for (let i = 0; i < pos.count; i++) {
-    // Rubber is very dark; only the wheel face itself should catch the light,
-    // otherwise the tyres read as white discs under a bright sun.
     const onFace = Math.abs(pos.getX(i)) > width * 0.49;
     const r = Math.hypot(pos.getY(i), pos.getZ(i));
-    // Now that the arches are cut away the wheel is actually on show, so the
-    // alloy runs most of the way out to the rim rather than being a small
-    // hub cap. The outermost band stays dark: that is the tyre sidewall.
     const isRim = onFace && r < radius * 0.80;
     if (isRim) {
-      // A little radial shading so the face is not one flat disc -- it reads
-      // as spokes catching the light without needing any extra geometry.
       const t = r / (radius * 0.80);
       const k = 0.72 + 0.28 * Math.abs(Math.cos(Math.atan2(pos.getY(i), pos.getZ(i)) * 5)) * t;
       colors[i * 3] = rim.r * k; colors[i * 3 + 1] = rim.g * k; colors[i * 3 + 2] = rim.b * k;

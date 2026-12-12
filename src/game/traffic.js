@@ -87,6 +87,8 @@ const PULL_HOLD = 4;
 const RED_RUN = 0.1;
 /** Pull over for blue lights within this, m. */
 const PULL_RANGE = 70;
+/** Traffic stops this far out from a fire cordon's police car, m: past the end of its cones (Emergency._buildCordon, 21 m). */
+const CORDON_STOP = 25;
 /**
  * Of the road's speed limit, how much a traffic car drives at, and never more
  * than TOP_SPEED, m/s. "Sometimes the cars seem to go way too fast": at 85%
@@ -742,6 +744,7 @@ export class Traffic {
     }
 
     cap = Math.min(cap, this._giveWay(c));
+    cap = Math.min(cap, this._cordonCap(c));
 
     // Queueing behind what is in front, and nothing else: Driver.avoid sweeps
     // for scenery and other cars to dodge, which a car keeping to its lane at
@@ -762,11 +765,35 @@ export class Traffic {
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     } else v.setControls(d.followPath(dt, cap));
 
-    c.stuckFor = v.speed < 0.5 && c.pullFor <= 0 && !d.heldBy ? c.stuckFor + dt : 0;
+    c.stuckFor = v.speed < 0.5 && c.pullFor <= 0 && !d.heldBy && !c.atCordon ? c.stuckFor + dt : 0;
     if (v.grounded >= 4 && v.up.y > 0.9) {
       const up = v.position.y - g.sim.heightAt(v.position.x, v.position.z);
       if (Math.abs(up - c.rideY) < 0.3) c.rideY += (up - c.rideY) * 0.05;
     }
+  }
+
+  /**
+   * Stopped short of a road closed at a fire (Emergency._buildCordon), CORDON_STOP m out from its police car, and waiting there: "the
+   * civilian cars were just like going past the police roadblock ... The civilian car should wait at the roadblock." Only coming in
+   * towards the fire; one already inside drives out. Queued behind it by holdBehind as at a light.
+   */
+  _cordonCap(c) {
+    c.atCordon = false;
+    const ks = this.game.emergency && this.game.emergency.cordons;
+    if (!ks || !ks.length) return Infinity;
+    const v = c.v;
+    for (const k of ks) {
+      const dx = v.position.x - k.x, dz = v.position.z - k.z;
+      const out = dx * k.ox + dz * k.oz;
+      if (out < 0 || out > 90) continue;
+      // Within the road's width of its line, and heading in.
+      if (Math.abs(dx * k.oz - dz * k.ox) > k.width * 0.5 + 3) continue;
+      if (v.forward.x * k.ox + v.forward.z * k.oz > -0.3) continue;
+      const room = out - CORDON_STOP;
+      if (room < 6) c.atCordon = true;
+      return Math.sqrt(2 * 3.4 * Math.max(0, room - 1));
+    }
+    return Infinity;
   }
 
   /** A car within a couple of metres of this one's nose, ahead of it: what it is waiting on, or null. */
