@@ -59,7 +59,14 @@ const ROUTE_BENDS = 1.35, AMB_PACE = 14, LIFE_SPARE = 25;
  * into a wall head on: 3 m/s nothing, 5 m/s 1.4%, 8 m/s 3%, 12 m/s 4.4%, 16 m/s 6%, 22 m/s 8.6%. So a tap at 18 km/h costs a tenth of
  * their time, 30 km/h a quarter, and about 50 km/h into something kills them.
  */
-const JOLT_LOSS = 8, JOLT_KILL = 0.055;
+// "When you have a crash in the ambulance, it should suddenly lower the HP of the patient." It was 8 (a 30 km/h knock, a quarter of
+// their time, and the gauge only moved the same as the seconds did): 14 now, so the same knock is 40% of it, and the gauge flashes red
+// with what it cost (_paintGauge).
+const JOLT_LOSS = 14, JOLT_KILL = 0.055;
+/** A new call is offered (_offer): T or its button to take it, G to pass it to one of the hospital's other two; untouched, passed. */
+const OFFER_FOR = 15;
+/** The other ambulance at a call it was passed: s there before the casualty is in (Emergency's EMS_WAIT is the same). */
+const PASSED_WAIT = 12;
 
 export class ServiceMode {
   constructor(game, kind) {
@@ -111,6 +118,9 @@ export class ServiceMode {
 
   /** Game.restart: no call, the first a little way off, as at the start. */
   reset() {
+    this._closeOffer();
+    for (const v of this.police || []) if (v && !v.removed) { v.removed = true; this.game.removeVehicle(v); }
+    this.police = [];
     this.call = null;
     this.queue = [];
     this.nextCall = CALL_FIRST;
@@ -462,12 +472,13 @@ export class ServiceMode {
   /** A hurt driver of your own making (Emergency.callEMS): your call, now or after the one you are on. */
   emsCall(at, forV) {
     const c = { at: { x: at.x, y: at.y, z: at.z }, cars: forV ? [forV] : [], state: 'going', t: 0, made: false };
-    if (this.call) this.queue.push(c);
-    else this._start(c);
+    if (this.call || this.offered) this.queue.push(c);
+    else if (this.game.daily) this._start(c);
+    else this._offer(c);
     return true;
   }
 
-  _start(c) {
+  _start(c, said = false) {
     const g = this.game;
     this.call = c;
     const road = g.roadName(c.at);
@@ -481,7 +492,7 @@ export class ServiceMode {
     }
     c.max = c.life = this._lifeFor(c.at);
     // The line Control always says for a crash, so the voice pack has it (tools/voice/build.py).
-    g.say('emsControl', [
+    if (!said) g.say('emsControl', [
       (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
       (x) => `Control, all units, a member of the public injured ${x.road}. EMS have been called.`,
     ], { road }, true, { every: 1, final: true });
@@ -532,21 +543,125 @@ export class ServiceMode {
         v._injuredAt = g.clock;
         v.hazards = true;
       }
-      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), state: 'going', t: 0, made: true };
+      const police = this._scenePolice(q, e, h, nx, nz, rng);
+      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), police, state: 'going', t: 0, made: true };
     }
     return null;
+  }
+
+  /**
+   * "There should be either like 1 or 2 police cars already at the scene. That spawned in with the crash." One behind the wrecks and,
+   * half the time, one past them on the other side, each turned a little across its lane with its lights going, stopped. Taken away
+   * with the wrecks, when nobody is looking, once the casualty is seen to.
+   */
+  _scenePolice(q, e, h, nx, nz, rng) {
+    const g = this.game, out = [];
+    const spots = [[-13, e.width * 0.18, h + 0.3], [15, -e.width * 0.18, h + Math.PI - 0.3]];
+    const n = rng() < 0.5 ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const [along, side, heading] = spots[i];
+      const x = q.x + q.tx * along + nx * side, z = q.z + q.tz * along + nz * side;
+      if (g.vehicles.some((v) => !v.removed && dist2(v.position.x, v.position.z, x, z) < 4.5)) continue;
+      const v = g.createVehicle('patrol', 'patrol', { x, y: g.groundAt(x, z) + 0.95, z }, heading, { police: true, spawn: true });
+      if (!v) continue;
+      v.onCall = true;
+      v.lampPhase = rng();
+      v.setVelocity({ x: 0, y: 0, z: 0 });
+      v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+      out.push(v);
+    }
+    this.police = (this.police || []).concat(out);
+    return out;
+  }
+
+  // ------------------------------------------------------------------ take it, or pass it on
+
+  /**
+   * "There should be an option to take the call or just give it to another ambulance. Yeah, so if you give it to another ambulance,
+   * it goes there and everything." Offered on screen with two buttons (T, G); the casualty's time runs from when it is taken.
+   */
+  _offer(c) {
+    const g = this.game;
+    this.offered = { c, t: 0 };
+    const road = g.roadName(c.at);
+    const p = g.player.position, m = Math.round(dist2(p.x, p.z, c.at.x, c.at.z) / 10) * 10;
+    let el = document.getElementById('calloffer');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'calloffer';
+      el.style.cssText = `position:fixed;left:50%;top:24%;transform:translateX(-50%);z-index:46;pointer-events:auto;text-align:center;
+        width:min(420px,90vw);padding:14px 16px 16px;border-radius:14px;background:rgba(10,14,20,.92);border:1px solid rgba(60,200,255,.5);
+        border-top:4px solid #3cc8ff;box-shadow:0 12px 34px rgba(0,0,0,.6);color:#e8eef5;font:14px/1.4 system-ui,"Segoe UI",sans-serif;`;
+      el.innerHTML = `<div style="font-weight:800;letter-spacing:3px;color:#7fd8ff;font-size:13px">NEW CALL</div>
+        <div class="what" style="margin:6px 0 2px;font-size:16px;font-weight:700"></div><div class="far" style="color:#9fb0c2;font-size:12px"></div>
+        <div style="display:flex;gap:10px;margin-top:12px">
+          <button type="button" class="take" style="flex:1;padding:12px 8px;border:0;border-radius:10px;cursor:pointer;font:800 14px system-ui,sans-serif;letter-spacing:1.5px;color:#03190c;background:#2ccf7c">TAKE IT <small>(T)</small></button>
+          <button type="button" class="pass" style="flex:1;padding:12px 8px;border:1px solid rgba(255,255,255,.25);border-radius:10px;cursor:pointer;font:800 14px system-ui,sans-serif;letter-spacing:1.5px;color:#e8eef5;background:rgba(255,255,255,.08)">PASS IT ON <small>(G)</small></button>
+        </div><div class="left" style="height:3px;margin-top:12px;border-radius:2px;background:#3cc8ff;transform-origin:left"></div>`;
+      document.body.appendChild(el);
+      el.querySelector('.take').addEventListener('click', () => this._decide(true));
+      el.querySelector('.pass').addEventListener('click', () => this._decide(false));
+    }
+    const touch = document.body.classList.contains('touch');
+    for (const s of el.querySelectorAll('small')) s.style.display = touch ? 'none' : '';
+    el.querySelector('.what').textContent = `Serious collision ${road}`;
+    el.querySelector('.far').textContent = `${m.toLocaleString()} m away · one of the other ambulances can go instead`;
+    el.style.display = 'block';
+    g.say('emsControl', [
+      (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
+      (x) => `Control, all units, a member of the public injured ${x.road}. EMS have been called.`,
+    ], { road }, true, { every: 1, final: true });
+  }
+
+  _offerTick(dt) {
+    const o = this.offered, i = this.game.input;
+    o.t += dt;
+    const el = document.getElementById('calloffer');
+    if (el) el.querySelector('.left').style.transform = `scaleX(${Math.max(0, 1 - o.t / OFFER_FOR).toFixed(3)})`;
+    if (i && i.tapped && i.tapped('KeyT')) this._decide(true);
+    else if (i && i.tapped && i.tapped('KeyG')) this._decide(false);
+    else if (o.t >= OFFER_FOR) this._decide(false);
+  }
+
+  _closeOffer() {
+    this.offered = null;
+    const el = document.getElementById('calloffer');
+    if (el) el.style.display = 'none';
+  }
+
+  _decide(take) {
+    const o = this.offered;
+    if (!o) return;
+    this._closeOffer();
+    const g = this.game, c = o.c, em = g.emergency;
+    const a = !take && em && em._freeAmbulance();
+    if (take || !a) {
+      if (!take && g.hud) g.hud.toast('No other ambulance free · this one is yours', 'warn');
+      this._start(c, true);
+      return;
+    }
+    // The other ambulance goes, lights and siren, waits while they are put in the back, and brings them in; the scene is cleared after.
+    a.send({ x: c.at.x, y: c.at.y, z: c.at.z }, PASSED_WAIT);
+    const left = [...c.cars, ...(c.police || [])];
+    a.onDone = () => {
+      for (const v of c.cars) if (v) v.treated = true;
+      this.wrecks.push(...left.filter((v) => v && !v.removed));
+    };
+    this.nextCall = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
+    if (g.hud) g.hud.toast('Passed on · another ambulance is going', 'good');
   }
 
   _ambulance(dt) {
     const g = this.game, p = g.player, em = g.emergency;
     if (!this.call) {
-      if (this.queue.length) { this._start(this.queue.shift()); return; }
+      if (this.offered) { this._offerTick(dt); return; }
+      if (this.queue.length) { const q = this.queue.shift(); if (q.kind === 'fire' || g.daily) this._start(q); else this._offer(q); return; }
       // The daily challenge's one call is its own (dailyCall).
       if (g.daily) return;
       this.nextCall -= dt;
       if (this.nextCall <= 0) {
         const c = this._makeCrash();
-        if (c) this._start(c);
+        if (c) this._offer(c);
         else this.nextCall = 5;
       }
       return;
@@ -559,7 +674,10 @@ export class ServiceMode {
     if (c.max && !g.outcome) {
       c.life -= dt;
       if (c.state === 'hospital' && hit > 0.002) {
-        c.life -= hit >= JOLT_KILL ? c.life : hit * JOLT_LOSS * c.max;
+        const lost = hit >= JOLT_KILL ? c.life : Math.min(c.life, hit * JOLT_LOSS * c.max);
+        c.life -= lost;
+        this._joltAt = g.clock;
+        this._joltLost = lost;
         if (g.hud && g.clock - (this._joltSaid || -9) > 1.5) { this._joltSaid = g.clock; g.hud.toast(hit >= JOLT_KILL ? 'You crashed with the patient on board' : 'Careful · the patient felt that', 'warn'); }
       }
       if (c.life <= 0) {
@@ -589,7 +707,7 @@ export class ServiceMode {
         // The car stays where it is and goes when nobody is looking, yours too: let go, its driver now in the back of the
         // ambulance, it drove off.
         for (const o of c.cars) if (o) o.treated = true;
-        this.wrecks.push(...c.cars.filter((o) => o && !o.removed));
+        this.wrecks.push(...c.cars.filter((o) => o && !o.removed), ...(c.police || []).filter((o) => o && !o.removed));
         if (c.tr) c.tr.state = 'rescued';
         const b = em && em.ambulanceBay;
         if (g.hud) {
@@ -666,7 +784,9 @@ export class ServiceMode {
     if (!show) return;
     const k = Math.max(0, Math.min(1, left / max));
     if (label !== this._gLabel) { this._gLabel = label; G.lbl.textContent = label; }
-    const sec = `${Math.ceil(left)}s`;
+    const jolt = this._joltAt != null && this.game.clock - this._joltAt < 1.2;
+    if (jolt !== this._gJolt) { this._gJolt = jolt; G.el.firstElementChild.nextElementSibling.style.boxShadow = jolt ? '0 0 0 3px #ff3b30, 0 0 26px 6px rgba(255,59,48,.8)' : ''; }
+    const sec = jolt ? `−${Math.round(this._joltLost)}s` : `${Math.ceil(left)}s`;
     if (sec !== this._gSec) { this._gSec = sec; G.sec.textContent = sec; }
     G.fill.style.height = `${(k * 100).toFixed(1)}%`;
     const col = k > 0.5 ? '#4cd964' : k > 0.25 ? '#ffb020' : (k > 0.12 || Math.sin(this.game.clock * 10) > 0) ? '#ff3b30' : '#7a1510';

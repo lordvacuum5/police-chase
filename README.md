@@ -1,4 +1,4 @@
-# Police Chase
+# First Responders (was Police Chase)
 
 A 3D police pursuit game. You are the escapee; the police coordinate to stop you.
 
@@ -12503,5 +12503,39 @@ running out, or 6 minutes, is the end. The same place every attempt (tested: R, 
 
 The fire on a guest's screen: the host sends the building and its front, so the guest lays out the same windows (to 0.1 m), and who is
 trapped.
+
+allmaps city, Wexbury, Haldon, daily: 0 errors.
+
+### First Responders: the new name and menu; the ambulance's crashes, passing a call on, police at the scene (2026-12-12)
+
+*"First responders. And can you get rid of the leaderboard about who has the highest score? ... I'm not talking about the daily
+challenge."* The game is **First Responders** now: the page title, the app's name and its description (manifest), the menu, the
+loading screen, the install line. Code names, storage keys and the Azure app keep "police-chase". The menu's BEST SCORES table is gone
+(the run's score and its NEW BEST line on the end screen stay; the daily table stays).
+
+*"Can you rebrand the menu? I think the blue flashing lights look pretty good. But it'd be nice to even have cool road animation ...
+Make the menu really nice and good."* Then, mid-way: *"Maybe rethink the look of the menu, try and make it look better."*
+- Behind it, a town's high street at night driven down on blue lights (`src/core/menuscene.js`, a 2D canvas, so the menu is still
+  up at once): buildings with lit windows and shop fronts, street lamps, double yellow lines, the road bending one way and the other
+  and the skyline sliding across as it does, cars ahead indicating and pulling over for us, cars coming the other way slowing. The
+  menu's DRY / RAIN / SNOW turns it to rain streaking past on a wet road, or snow coming at the glass. It runs only while the menu
+  shows, skips drawing under the shop, holds still for "reduce motion", and drops to 1 pixel per point if a frame takes over 9 ms.
+- The name in heavy italic, FIRST over RESPONDERS, with a light bar under it: five red lamps, five blue, two quick flashes a side
+  each second. The name and the street are lit by the same beat, smoothed: under three flashes a second, the screen-flash limit.
+- The buttons with pictures; each job its colour, carried to its button, the chosen cards and START (orange getaway, blue police,
+  red fire crew, green ambulance, gold daily). Two job buttons a row on a phone.
+- First go: near windows were slabs of light across half the screen, so up close they draw at 22%; and the whole street darker.
+
+*"When you have a crash in the ambulance, it should suddenly lower the HP of the patient."* JOLT_LOSS 8 to 14: a 3% knock (the
+ambulance into a wall at 8 m/s) took 68 s of a 163 s patient, and the gauge flashes red with "−68s". Kill at 5.5% as before.
+
+*"There should be an option to take the call or just give it to another ambulance ... if you give it to another ambulance, it goes
+there and everything."* Every new crash call (not the daily's) comes up as NEW CALL with TAKE IT (T) and PASS IT ON (G), for 15 s,
+then passed. Passed: one of the hospital's other two goes, lights and siren, 12 s at the scene, and the scene is cleared once nobody
+is looking. Tested: passed at 530 m, it went, came back, the wrecks and police taken away. None free: it is yours. The patient's
+time starts when you take it.
+
+*"There should be either like 1 or 2 police cars already at the scene. That spawned in with the crash."* One patrol car 13 m behind
+the wrecks, and half the time one 15 m past them on the other side, angled across the lane, lights on. Gone with the wrecks.
 
 allmaps city, Wexbury, Haldon, daily: 0 errors.

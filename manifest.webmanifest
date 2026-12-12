@@ -1,7 +1,7 @@
 {
-  "name": "Police Chase",
-  "short_name": "Police Chase",
-  "description": "Get away from the police, or be them.",
+  "name": "First Responders",
+  "short_name": "First Responders",
+  "description": "Run from the police or be them, fight fires, drive the ambulance.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -94,7 +94,7 @@ function installButton() {
   const help = (html) => { const h = document.getElementById('installhelp'); if (h) { h.innerHTML = html; h.hidden = false; } };
   const show = () => { const b = btn(); if (b) b.hidden = false; };
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; show(); });
-  window.addEventListener('appinstalled', () => { const b = btn(); if (b) b.hidden = true; offer = null; help('Installed. Open <b>Police Chase</b> from your home screen.'); });
+  window.addEventListener('appinstalled', () => { const b = btn(); if (b) b.hidden = true; offer = null; help('Installed. Open <b>First Responders</b> from your home screen.'); });
   const wire = () => {
     const b = btn();
     if (!b) { setTimeout(wire, 300); return; }

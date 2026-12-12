@@ -37,7 +37,7 @@
 import { MAPS, mapById, mapsOnMenu } from '../world/maps.js';
 import { session } from '../net/session.js';
 import { prefersTouch } from './touch.js';
-import { bestScores } from '../game/score.js';
+import { startMenuScene } from './menuscene.js';
 import { openShop } from '../game/cosmetics.js';
 import { coins, inApp } from '../game/coins.js';
 import { chosenConditions, setConditions } from '../game/weather.js';
@@ -323,12 +323,23 @@ function remember(key, id) {
   try { localStorage.setItem(key, id); } catch (e) { /* storage blocked */ }
 }
 
+/** The street behind the menu (core/menuscene.js), while it shows. */
+let scene = null;
+
 export function showMenu(onPick) {
   const menu = document.getElementById('menu');
   menu.classList.remove('gone');
+  if (!scene) {
+    const shop = document.getElementById('shop');
+    scene = startMenuScene(document.getElementById('menuroad'), {
+      brand: document.getElementById('brand'),
+      covered: () => !!(shop && !shop.hidden),
+    });
+    const c = chosenConditions();
+    scene.weather(c.snow ? 'snow' : c.rain ? 'rain' : 'dry');
+  }
   buildMaps();
   buildConditions();
-  buildBestScores();
   buildVoicePicker();
   buildModes(onPick);
   buildShop();
@@ -407,6 +418,7 @@ function buildShop() {
 
 export function hideMenu() {
   document.getElementById('menu').classList.add('gone');
+  if (scene) { scene.stop(); scene = null; }
 }
 
 /**
@@ -527,6 +539,24 @@ const MODE_HINT = {
   join: 'You are a police unit in a game somebody else is hosting.',
 };
 
+/** A picture for each button: line drawings, in the button's own colour. */
+const ICONS = {
+  solo: '<circle cx="12" cy="7.5" r="3.8"/><path d="M4.5 20.5c0-4.2 3.4-7.5 7.5-7.5s7.5 3.3 7.5 7.5"/>',
+  multi: '<circle cx="8.5" cy="8" r="3.3"/><path d="M2.5 20c0-3.5 2.7-6.3 6-6.3s6 2.8 6 6.3"/><circle cx="16.5" cy="8.5" r="2.8"/><path d="M15.6 13.9c.3 0 .6-.1.9-.1 2.9 0 5 2.4 5 5.6"/>',
+  daily: '<path d="M7.5 3.5h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.5a3 3 0 0 0 3.3 4.2M16.5 5.5h3a3 3 0 0 1-3.3 4.2M12 13v4M8 20.5h8M9.5 17h5"/>',
+  run: '<path d="M4 15.5v-2.3l2.2-.8 2.3-3.4h6.2l3.1 3.3 2.7.7v2.5z"/><circle cx="8" cy="16" r="1.7"/><circle cx="16.5" cy="16" r="1.7"/><path d="M1 9.5h3M0.5 12h2"/>',
+  police: '<path d="M7 18v-4.5a5 5 0 0 1 10 0V18"/><path d="M5 18h14v3H5z"/><path d="M12 2.5v2.2M4.6 5.6l1.5 1.5M19.4 5.6l-1.5 1.5M2.5 12h2M19.5 12h2"/>',
+  fire: '<path d="M12 2.5c.8 3.4 5.5 5.8 5.5 11a5.5 5.5 0 0 1-11 0c0-2.6 1.3-4.3 2.7-5.6.2 1.7 1 2.9 2.1 3.4-.4-3.2.1-6 .7-8.8z"/>',
+  ems: '<path d="M2 12.5h4.2l2.2-5.5 4 11 2.6-7 1.6 3.5H22"/>',
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+/** The colour of each job, carried to its chip, the chosen cards and START: and the ink that reads on it. */
+const ACCENT = {
+  single: ['#ff8a2a', '#1c0d00'], create: ['#ff8a2a', '#1c0d00'], chase: ['#4ea3ff', '#fff'], join: ['#4ea3ff', '#fff'],
+  fire: ['#ff4a32', '#fff'], ems: ['#2ccf7c', '#03190c'], daily: ['#ffcb52', '#241800'],
+};
+const SIDE_ICON = { single: 'run', create: 'run', chase: 'police', join: 'police', fire: 'fire', ems: 'ems' };
+
 /** Which modes put you in a police car rather than the getaway car. */
 const POLICE_SIDE = { join: true, chase: true };
 
@@ -566,7 +596,7 @@ function buildModes(onPick) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `toptile t-${value}`;
-    b.textContent = label;
+    b.innerHTML = `${icon(value)}<span>${label}</span>`;
     b.addEventListener('click', () => {
       if (value === 'daily') { setMode('daily'); return; }
       // The side last used on that row, or its first.
@@ -587,7 +617,8 @@ function buildModes(onPick) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'sidetile';
-      b.innerHTML = small ? `${label}<small>${small}</small>` : label;
+      b.style.setProperty('--c', ACCENT[value][0]);
+      b.innerHTML = `${icon(SIDE_ICON[value])}<span>${small ? `${label}<small>${small}</small>` : label}</span>`;
       b.classList.toggle('on', value === mode);
       b.addEventListener('click', () => setMode(value));
       sub.appendChild(b);
@@ -606,6 +637,9 @@ function buildModes(onPick) {
     const service = mode === 'fire' || mode === 'ems';
     const daily = mode === 'daily';
     const group = TOP_OF[mode];
+    const menuEl = document.getElementById('menu');
+    menuEl.style.setProperty('--accent', ACCENT[mode][0]);
+    menuEl.style.setProperty('--accent-ink', ACCENT[mode][1]);
     if (SIDES[group]) lastSide[group] = mode;
     for (const [value, b] of topButtons) b.classList.toggle('on', value === group);
     paintSides(group, mode);
@@ -758,6 +792,7 @@ function buildConditions() {
         cond[key] = value;
         if (key === 'sky') { cond.rain = value === 'rain'; cond.snow = value === 'snow'; }
         setConditions(cond);
+        if (scene && key === 'sky') scene.weather(value);
         for (const x of buttons) x.classList.toggle('on', x === b);
       });
       b.classList.toggle('on', cond[key] === value);
@@ -770,24 +805,6 @@ function buildConditions() {
   // Dry, rain or snow: one choice of three, kept as two flags (game/weather.js).
   cond.sky = cond.snow ? 'snow' : cond.rain ? 'rain' : 'dry';
   seg('sky', [['DRY', 'dry'], ['RAIN', 'rain'], ['SNOW', 'snow']]);
-}
-
-/** The best five runs so far, if there are any. */
-function buildBestScores() {
-  const wrap = document.getElementById('bestwrap');
-  const holder = document.getElementById('bestscores');
-  if (!wrap || !holder) return;
-  // Not the scores from a map the menu is keeping quiet about: its name is in them.
-  const shown = new Set(mapsOnMenu().map((m) => m.name));
-  const hiddenNames = new Set(MAPS.filter((m) => !shown.has(m.name)).map((m) => m.name));
-  const list = bestScores().filter((r) => !hiddenNames.has(r.map)).slice(0, 5);
-  wrap.hidden = !list.length;
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  holder.innerHTML = list.map((r, i) => {
-    const mins = Math.floor((r.seconds || 0) / 60), secs = String((r.seconds || 0) % 60).padStart(2, '0');
-    return `<span class="rank">${i + 1}</span><b>${Number(r.score).toLocaleString()}</b>`
-      + `<span>${esc(r.car || '')} · ${esc(r.map || '')}</span><span>${mins}:${secs} · ${'★'.repeat(r.peak || 0)}</span>`;
-  }).join('');
 }
 
 /**

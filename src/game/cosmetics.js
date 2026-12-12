@@ -464,7 +464,7 @@ export function openShop(onClose) {
   const close = () => { window.removeEventListener('pc-coins', sum); if (pv) pv.dispose(); pv = null; el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
   const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${app ? `${coins().toLocaleString()} COINS` : 'LOOK ONLY'}</div></div>`;
   const note = app ? 'Coins come from getaway jobs and from getting away. Looks only: nothing here makes a car faster.'
-    : 'Coins and looks are for the app. Install Police Chase to earn coins and buy these; here you can see how each one looks.';
+    : 'Coins and looks are for the app. Install First Responders to earn coins and buy these; here you can see how each one looks.';
   const view = () => {
     if (pv) { pv.dispose(); pv = null; }
     const c = el.querySelector('canvas.shopview');
