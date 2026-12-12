@@ -130,7 +130,10 @@ const WOOD_TREES = 4;
 // computer's engines' pace, which they kept), seconds left when it went out: alone 25, 3, 16 and one lost (18 windows); with the other
 // two engines 4, 10, 17. So it was only easy driven faster than that, as a player does: TRAPPED_PACE 14 to 17 (a fifth less drive time),
 // and TRAPPED_HOT 1.25 to 1.6 (the fire next to them: the clock goes much faster, so where you point matters).
-const TRAPPED_PACE = window.__oldTrapped ? 14 : 17, TRAPPED_BASE = 60, TRAPPED_PER = 2, TRAPPED_HOT = window.__oldTrapped ? 1.25 : 1.6;
+// "Make it so that you have a bit less time." TRAPPED_BASE 60 to 55 (window.__trappedBase to try others). trapped(5, base, 4, false, 17,
+// 17), arriving at a player's 17 m/s, reloaded between: 60, four out of five saved with 21, 3, 50, 29 s left; 55, four with 21, 5,
+// 25, 21; 50, one (4 s left) and four lost. 50 was much more than a bit.
+const TRAPPED_PACE = window.__oldTrapped ? 14 : 17, TRAPPED_BASE = 55, TRAPPED_PER = 2, TRAPPED_HOT = window.__oldTrapped ? 1.25 : 1.6;
 /**
  * In your fire engine's game the other two are backup, leaving this long after the call: the fire is yours to beat. With them going at
  * once, a run sat at the station still saved the person trapped.
@@ -973,7 +976,7 @@ export class Emergency {
       if (!tr.max) {
         const st = this.station && this.station.site;
         const d = st ? this._roadLength({ x: st.cx, z: st.cz }, f.face.road) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
-        tr.max = tr.left = (window.__trappedTime || (d / TRAPPED_PACE + TRAPPED_BASE + TRAPPED_PER * f.slots.length));
+        tr.max = tr.left = (window.__trappedTime || (d / TRAPPED_PACE + (window.__trappedBase || TRAPPED_BASE) + TRAPPED_PER * f.slots.length));
         this._standby(f);
       }
       if (this.trappedClock && burning) {

@@ -12631,3 +12631,18 @@ deep dish are new styles in game/wheels.js, built like the alloy. Fitted wheels 
 dressCar, read in Game._render), show on the turning car in the shop, count as part of how the police know your car (not the
 underglow) and reach the other players with the rest (the new items are at the end of ITEMS, so the old bits in looksMask hold).
 Checked in game on the Runner: gold, mesh and deep dish drawn, and gold on the shop's preview.
+
+### The hose on a roof; a little less time for the trapped
+
+*"The roofs of buildings aren't actually properly counted as solid walls, are they? ... when I tried to put my marker up on the
+roof to say where to spray, it just went straight through. It didn't work. That's why."* Two faults. The pointer was tested against
+the burning building's collision box, whose top is the eaves: a pitched roof stands above it, and a pointer on it went on to the
+ground behind (on one Wexbury house: aimed 1 m over the box top, the water landed 380 m away). And a pointer that did hit the box's
+top was put back down at the ground, or on the lowest window still burning, never on the roof. Now the roof is felt for once a fire
+with three rays down onto the town's meshes, one a frame (ridge height, which way it falls, how steeply), the pointer is tested
+against that shape, and a hit on the roof keeps the water there (`window.__oldRoofAim` for the old). Same house: 0.2 m and 1 m over
+the eaves now land on the roof at 8.1 and 8.8 m (ridge 9.56); 2 m and more, over the ridge, go past, as they should.
+
+*"Make it so that you have a bit less time. I think the ambulance timing feels more ... it feels much more time critical."*
+TRAPPED_BASE 60 -> 55 s. tests/firehose.js trapped(5, base, 4, false, 17, 17), reloaded between: 60 saved four of five (21, 3, 50,
+29 s left); 55 four of five (21, 5, 25, 21); 50 one of five (4 s left). 50 was far more than a bit, so 55.

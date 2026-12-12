@@ -54,6 +54,7 @@ const HOSE_DOUSE_BUILDING = 0.12;
 const HOSE_SPLASH = 5;
 /** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
 const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
+const _bb = new THREE.Box3(), _v3 = new THREE.Vector3(), _dn = new THREE.Vector3(0, -1, 0);
 /** The phone's stick: turn, rad/s, and reach, m/s, at full push (squared, so small pushes are fine). */
 const STICK_TURN = 1.7;
 const STICK_REACH = 32;
@@ -206,6 +207,7 @@ export class ServiceMode {
       em.nextFire = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
     }
     // The hose.
+    this._feelRoof();
     this._aimHose(dt);
     const j = this.jet;
     j.spraying = !!(this.aim && this.spraying && !p.disabled && !g.outcome);
@@ -289,6 +291,14 @@ export class ServiceMode {
       this.spraying = this.mouseDown;
       return;
     }
+    // On its roof: the water there. "The roofs of buildings aren't actually properly counted as solid ... when I tried to put my
+    // marker up on the roof to say where to spray, it just went straight through." It hit the roof and was then put down at the
+    // ground below it, or on the lowest window still burning, never the roof (`window.__oldRoofAim`).
+    if (this._hitRoof && d <= HOSE_MAX && !window.__oldRoofAim) {
+      this.aim = { x: hit.x, z: hit.z, y: hit.y };
+      this.spraying = this.mouseDown;
+      return;
+    }
     const r = Math.max(HOSE_MIN, Math.min(HOSE_MAX, d));
     dx *= r / d; dz *= r / d;
     this.aim = this._raise({ x: p.position.x + dx, z: p.position.z + dz });
@@ -313,29 +323,88 @@ export class ServiceMode {
     return a;
   }
 
-  /** Where a ray meets the burning building's box, if it does: { t, x, y, z, nx, nz }. */
+  /** Where a ray meets the burning building's box, or the roof on top of it, if it does: { t, x, y, z, nx, nz, top }. */
   _wallHit(ray) {
     const f = this.game.emergency && this.game.emergency.fire, B = f && f.bld;
     if (!B) return null;
     const c = Math.cos(B.yaw), s = Math.sin(B.yaw), o = ray.origin, d = ray.direction;
     const ox = o.x - B.x, oz = o.z - B.z;
     const lo = [ox * c - oz * s, o.y, ox * s + oz * c], ld = [d.x * c - d.z * s, d.y, d.x * s + d.z * c];
-    const lo3 = [-B.hx, (f.ground ?? 0) - 3, -B.hz], hi3 = [B.hx, B.top, B.hz];
-    let t0 = 0, t1 = 1e9, axis = -1, sign = 0;
-    for (let k = 0; k < 3; k++) {
-      if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < lo3[k] || lo[k] > hi3[k]) return null; continue; }
-      let ta = (lo3[k] - lo[k]) / ld[k], tb = (hi3[k] - lo[k]) / ld[k], sg = -1;
-      if (ta > tb) { const q = ta; ta = tb; tb = q; sg = 1; }
-      if (ta > t0) { t0 = ta; axis = k; sign = sg; }
-      t1 = Math.min(t1, tb);
-      if (t0 > t1) return null;
+    const bottom = (f.ground ?? 0) - 3;
+    /** The ray through a box from y0 to y1: where it goes in and out, and the face it goes in by. */
+    const slab = (y1) => {
+      const lo3 = [-B.hx, bottom, -B.hz], hi3 = [B.hx, y1, B.hz];
+      let t0 = 0, t1 = 1e9, axis = -1, sign = 0;
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < lo3[k] || lo[k] > hi3[k]) return null; continue; }
+        let ta = (lo3[k] - lo[k]) / ld[k], tb = (hi3[k] - lo[k]) / ld[k], sg = -1;
+        if (ta > tb) { const q = ta; ta = tb; tb = q; sg = 1; }
+        if (ta > t0) { t0 = ta; axis = k; sign = sg; }
+        t1 = Math.min(t1, tb);
+        if (t0 > t1) return null;
+      }
+      return axis < 0 ? null : { t0, t1, axis, sign };
+    };
+    const at = (t, nx, nz, top) => ({ t, x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t, nx, nz, top });
+    // The roof over the box (_roofOf): a ridge, sloping down to the box's top either side. A pitched roof stood above the box, and
+    // the pointer on it went through to the ground behind: "the roofs of buildings aren't actually properly counted as solid".
+    const R = window.__oldRoofAim ? null : this._roofOf(f);
+    if (R && R.ridge > B.top + 0.2) {
+      const e = slab(R.ridge);
+      if (e) {
+        const half = R.axis === 0 ? B.hx : B.hz;
+        for (let t = e.t0; t <= e.t1; t += 0.15) {
+          const ly = lo[1] + ld[1] * t, u = Math.abs(R.axis === 0 ? lo[0] + ld[0] * t : lo[2] + ld[2] * t);
+          if (ly <= B.top) break;                       // under the eaves: the box's own faces, below
+          if (ly <= Math.max(B.top, R.ridge - R.slope * Math.min(u, half))) return at(t, 0, 0, true);
+        }
+      }
     }
-    if (axis < 0) return null;
+    const h = slab(B.top);
+    if (!h) return null;
     // The face's outward normal, back into the world.
     const ln = [0, 0, 0];
-    ln[axis] = sign;
-    const nx = ln[0] * c + ln[2] * s, nz = -ln[0] * s + ln[2] * c;
-    return { t: t0, x: o.x + d.x * t0, y: o.y + d.y * t0, z: o.z + d.z * t0, nx, nz, top: axis === 1 };
+    ln[h.axis] = h.sign;
+    return at(h.t0, ln[0] * c + ln[2] * s, -ln[0] * s + ln[2] * c, h.axis === 1);
+  }
+
+  /**
+   * The burning building's roof, felt for with three rays down onto the town's meshes, one a frame: the ridge's height, which way
+   * across it slopes (0: along the building's x, 2: its z), and how steeply, m a m. Null until measured, or with no roof above the box.
+   */
+  _roofOf(f) {
+    const B = f.bld;
+    if (this._roof && this._roof.f === f) return this._roof.done ? this._roof : null;
+    if (!this._roof || this._roof.f !== f) {
+      const meshes = [];
+      this.game.scene.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh || !o.visible || !o.geometry) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        const bb = _bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        if (bb.min.x < B.x + 8 && bb.max.x > B.x - 8 && bb.min.z < B.z + 8 && bb.max.z > B.z - 8 && bb.max.y > B.top - 1) meshes.push(o);
+      });
+      this._roof = { f, meshes, h: [], done: false };
+      return null;
+    }
+    return null;
+  }
+
+  /** One of the roof's rays this frame, if it is still being measured. */
+  _feelRoof() {
+    const r = this._roof, f = this.game.emergency && this.game.emergency.fire;
+    if (!r || r.done || r.f !== f || !f || !f.bld) return;
+    const B = f.bld, c = Math.cos(B.yaw), s = Math.sin(B.yaw);
+    const k = r.h.length, lx = k === 1 ? B.hx * 0.7 : 0, lz = k === 2 ? B.hz * 0.7 : 0;
+    const x = B.x + lx * c + lz * s, z = B.z - lx * s + lz * c;
+    this._down = this._down || new THREE.Raycaster();
+    this._down.set(_v3.set(x, B.top + 25, z), _dn);
+    const hit = this._down.intersectObjects(r.meshes, false)[0];
+    r.h.push(hit ? hit.point.y : B.top);
+    if (r.h.length < 3) return;
+    const [hc, hx, hz] = r.h;
+    // It falls away across the ridge, not along it.
+    const axis = hx < hz ? 0 : 2, fall = hc - Math.min(hx, hz), across = (axis === 0 ? B.hx : B.hz) * 0.7;
+    Object.assign(r, { done: true, meshes: null, ridge: Math.min(hc, B.top + 8), axis, slope: Math.max(0, fall / across) });
   }
 
   /**
@@ -350,8 +419,10 @@ export class ServiceMode {
     // The burning building in the way: the water onto it.
     const w = this._wallHit(ray);
     this._hitWall = null;
+    this._hitRoof = false;
     if (w && (b < 0 || w.t < b)) {
       this._hitWall = w.top ? null : { nx: w.nx, nz: w.nz };
+      this._hitRoof = !!w.top;
       return this._hit.set(w.x, w.y, w.z);
     }
     if (b < 0) {
