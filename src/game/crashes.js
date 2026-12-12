@@ -647,9 +647,10 @@ export class Crashes {
       // At the scene's height and from the car's own: on Ashfield a crash beside the raised ring road, asked flat, could find the
       // ring's junction over it, and the car went round the edge of the map with its lights on ("they didn't actually come to the
       // civilian cars ... just driving around the edge of the map").
-      const n = g.graph.nearestNode(to.x, to.z, to.y !== undefined ? to.y : null);
-      g.graph.queryY = v.position.y - 0.9;
-      const pts = n && g.graph.pathFromPosition(v.position.x, v.position.z, v.forward.x, v.forward.z, n.id, 3.0, Infinity, v.speed, 9);
+      // To the scene itself, along its road (RoadGraph.pathToPoint): to the nearest junction only, a crash halfway down a long street
+      // was never reached.
+      g.graph.queryY = to.y !== undefined ? to.y : v.position.y - 0.9;
+      const pts = g.graph.pathToPoint(v.position.x, v.position.z, v.forward.x, v.forward.z, to, 3.0, Infinity, v.speed, 9);
       g.graph.queryY = null;
       if (pts && pts.length > 1) d.setPath(pts);
     }

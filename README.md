@@ -12313,3 +12313,21 @@ tread, and on each face a dark dish, a bright rim lip, five spokes and a hub cap
 old one.
 
 Checked: allmaps on city, Wexbury, Haldon and the daily, 0 errors.
+
+### The hurt driver, rig-tested (2026-12-12)
+
+tests/emergency.js hurt(witness, passerAt) stages it: a traffic car on a quiet city street (no traffic within 200 m, no police within
+250 m), you against its back bumper, a 20 m/s hit on both, then you gone 200 m. The rig steps the game (stepHeadless). It found three
+faults:
+- **No passer-by was ever counted.** Once you have gone, the traffic round the crash is only glided along its roads (dormant), and the
+  check skipped dormant cars, so a crash nobody saw was never found. Now any car within 22 m counts.
+- **The ambulance never reached it.** Responders and the attending unit were routed to the nearest *junction*; with the crash halfway
+  down a 220 m street the ambulance went round 130 m short, and the police car wandered off to 500 m. New RoadGraph.pathToPoint routes
+  to either end of the road the point is on, then along it to the point, whichever is shorter (EMS calls, home, crash scenes).
+- The rig itself: a car placed the instant you are teleported is taken straight back by traffic, and one left alone drives off before
+  the hit; it now waits 2.5 s and holds the car on its brake (`taking`) until hit.
+
+After the fixes, unwitnessed (game time from the hit): no call for 38 s while nobody was near (right: nobody saw it); a car sent past at
+30 s, the call 3-9 s after it came within 22 m (emsControl at 39 s), hit and run and the unit sent at 55 s, unit there and
+"crashInjured" at 103 s, ambulance there at 120 s, "crashInjuredDone" at 146 s, then the car released. Witnessed (a police car in
+range): call in 17 s, unit there 84 s, ambulance 120 s, done 146 s. updateErrors 0. allmaps city, Wexbury, Haldon, daily: 0 errors.

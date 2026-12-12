@@ -1162,6 +1162,41 @@ export class RoadGraph {
   }
 
   /**
+   * A drivable path to a point part way along a road, not to a junction: a route to each end of the road `to` is on, then along it to
+   * the point, whichever is the shorter. Routed only to the nearest junction, a car sent to a crash in the middle of a 220 m street got
+   * to the junction and had nowhere left to go: the ambulance went round it 130 m short, and the police car sent with it wandered off
+   * (tests/emergency.js hurt()). Falls back to the nearest junction when `to` is nowhere near a road.
+   */
+  pathToPoint(x, z, dirX, dirZ, to, laneOffset = 0, speedCap = Infinity, speed = 0, corner = 9, opts = null) {
+    const snap = this.nearestEdge(to.x, to.z, 40);
+    if (!snap) {
+      const n = this.nearestNode(to.x, to.z, to.y !== undefined ? to.y : null);
+      return n ? this.pathFromPosition(x, z, dirX, dirZ, n.id, laneOffset, speedCap, speed, corner, opts) : [];
+    }
+    const e = snap.edge;
+    let best = null, bestL = Infinity;
+    for (const end of [e.a, e.b]) {
+      const pts = this.pathFromPosition(x, z, dirX, dirZ, end, laneOffset, speedCap, speed, corner, opts);
+      if (pts.length < 2) continue;
+      // Along the road from that end to the point.
+      const line = end === e.a ? e.points : e.points.slice().reverse();
+      const stop = end === e.a ? snap.along : e.length - snap.along;
+      const out = pts.slice();
+      let run = 0;
+      for (let i = 1; i < line.length; i++) {
+        run += Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z);
+        if (run >= stop) break;
+        out.push({ x: line[i].x, z: line[i].z });
+      }
+      out.push({ x: snap.x, z: snap.z });
+      let L = 0;
+      for (let i = 1; i < out.length; i++) L += Math.hypot(out[i].x - out[i - 1].x, out[i].z - out[i - 1].z);
+      if (L < bestL) { bestL = L; best = out; }
+    }
+    return best || [];
+  }
+
+  /**
    * A route that turns off at the junction the car is standing in, or null.
    *
    * The path above always starts at the junction *ahead*, which is right

@@ -388,7 +388,9 @@ export class Emergency {
       if (c.passer) {
         c.left -= dt;
         if (c.left <= 0 || !c.v || c.v.removed) { this.pending.splice(this.pending.indexOf(c), 1); continue; }
-        const by = (g.traffic ? g.traffic.cars : []).some((t) => t.v !== c.v && !t.v.dormant && !t.v.removed
+        // Asleep or not: once you have gone, the traffic round it is only glided along its roads (Traffic._glide), and it was never
+        // counted, so a crash nobody saw was never found (tests/emergency.js hurt()).
+        const by = (g.traffic ? g.traffic.cars : []).some((t) => t.v !== c.v && !t.v.removed && !t.crash
           && dist2(t.v.position.x, t.v.position.z, c.v.position.x, c.v.position.z) < PASSER_NEAR);
         if (by) { c.passer = false; c.t = 3 + Math.random() * 6; }
         continue;
@@ -1084,8 +1086,11 @@ class Responder {
       // (a wall behind it: seen leaving the Wexbury station backwards and put back off the apron). Pointed only the way its nose
       // happened to fall, it went the long way round the block, 20 s.
       const leaving = this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10;
-      const route = (fx, fz) => g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
-        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS);
+      // A point with no road given (an EMS call, home): along its road to it (RoadGraph.pathToPoint), not to the nearest junction.
+      const route = (fx, fz) => (e ? g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
+        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS)
+        : g.graph.pathToPoint(v.position.x, v.position.z, fx, fz, to, call ? 0 : 3.0, Infinity, v.speed,
+          call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS));
       let pts = n && route(v.forward.x, v.forward.z);
       if (n && leaving && v.speed < 4 && !window.__oneWayOut) {
         const s = g.graph.nearestEdge(v.position.x, v.position.z, 40);

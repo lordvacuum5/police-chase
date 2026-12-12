@@ -124,3 +124,94 @@ export function cordon(from = 300) {
   watch(() => `${Math.round(g.clock)} plan ${em.cordonPlan.length} built ${em.cordons.length}: ${em.cordons.map((k) => `${k.state}:${Math.round(Math.hypot(k.v.position.x - k.block.x, k.v.position.z - k.block.z))}`).join(',')} | ${em.engines.map((e) => e.state + ':' + Math.round(Math.hypot(e.v.position.x - at.x, e.v.position.z - at.z))).join(',')} | burning ${em.fire ? [...em.fire.cells.values()].filter((c) => c.burning).length : 'out'}`);
   return [Math.round(at.x), Math.round(at.z)];
 }
+
+/**
+ * A hurt driver, staged: a traffic car put down on a quiet road (no traffic within 200 m, no police within 250 m), your car against its
+ * back bumper, and a hit of 20 m/s on both at the same moment (what Emergency._watchHits and Crashes._carHit read). You then leave
+ * (teleported 200 m off, out of sight): a hit and run. `witness`: a second traffic car parked 40 m off with a line to it. Without one,
+ * a car is sent past it `passerAt` s in. m.log() every 2 s: the scene's phase, the call waiting, the car's injured / reported / treated,
+ * the ambulance, and the radio lines said (keys).
+ */
+export async function hurt(witness = false, passerAt = 30) {
+  const g = window.__game, em = g.emergency, gr = g.graph, p = g.player;
+  const far = (x, z, list, d) => list.every((o) => Math.hypot(o.position.x - x, o.position.z - z) > d);
+  const traffic = g.traffic.cars.map((c) => c.v), police = g.dispatcher.units.map((u) => u.vehicle).filter(Boolean);
+  let site = null;
+  for (const e of gr.edges) {
+    if (e.dead || e.cut || e.kind === 'alley' || e.kind === 'track' || e.width < 8 || e.length < 220) continue;
+    const m = gr.pointAt(e, e.length / 2);
+    if (far(m.x, m.z, traffic, 200) && far(m.x, m.z, police, 250) && Math.hypot(m.x - em.ambulance.home.x, m.z - em.ambulance.home.z) > 300) { site = { e, m }; break; }
+  }
+  if (!site) return 'no quiet road';
+  const { e, m } = site;
+  const heading = Math.atan2(m.tx, m.tz);
+  const side = 2.2, sx = -m.tz * side, sz = m.tx * side;
+  const at = { x: m.x + sx, z: m.z + sz };
+  // You first, so the traffic near you wakes; then the car you hit, 5.2 m ahead of your middle.
+  p.teleport({ x: at.x - m.tx * 5.2, y: g.groundAt(at.x, at.z) + 1.2, z: at.z - m.tz * 5.2 }, heading);
+  p.setVelocity({ x: 0, y: 0, z: 0 });
+  // Traffic near where you were is let go, and a car put down before it knows you have moved is taken straight back.
+  await new Promise((r) => setTimeout(r, 2500));
+  const c = g.traffic.place({ x: at.x, y: g.groundAt(at.x, at.z) + 1, z: at.z }, heading, 'hatchback');
+  if (!c) return 'could not place';
+  c.v.setVelocity({ x: 0, y: 0, z: 0 });
+  // Held on its brake until it is hit (Traffic: `taking`, as when a car is being stolen), so it is where it was put.
+  c.taking = true;
+  let wit = null;
+  if (witness) {
+    const wx = m.x - sx + m.tx * 40, wz = m.z - sz + m.tz * 40;
+    wit = g.traffic.place({ x: wx, y: g.groundAt(wx, wz) + 1, z: wz }, heading + Math.PI, 'estate');
+    if (wit) wit.v.setVelocity({ x: 0, y: 0, z: 0 });
+  }
+  const said = [];
+  if (!g.__sayHooked) {
+    const say = g.say.bind(g);
+    g.say = (key, ...rest) => { (window.__said || []).push(`${Math.round(g.clock)}:${key}`); return say(key, ...rest); };
+    g.__sayHooked = true;
+  }
+  window.__said = said;
+  const t0 = g.clock;
+  const st = { hit: false, left: false, passer: null, cars: () => g.traffic.cars.includes(c) && g.vehicles.includes(c.v) };
+  out.length = 0;
+  clearInterval(timer);
+  timer = setInterval(() => {
+    const t = g.clock - t0, v = c.v;
+    if (!st.hit && t > 1.5) {
+      st.hit = true;
+      // Against its back bumper, as it was hit.
+      p.teleport({ x: v.position.x - v.forward.x * 4.9, y: v.position.y + 0.3, z: v.position.z - v.forward.z * 4.9 }, Math.atan2(v.forward.x, v.forward.z));
+      p.setVelocity({ x: 0, y: 0, z: 0 });
+      st.gap = +(Math.hypot(p.position.x - v.position.x, p.position.z - v.position.z) - (v.spec.dims.l + p.spec.dims.l) / 2).toFixed(2);
+      const now = performance.now();
+      c.taking = false;
+      v.lastHit = { x: 0, y: 0, z: 1, dv: 20, ground: false, edge: false, at: now };
+      p.lastHit = { x: 0, y: 0, z: -1, dv: 20, ground: false, edge: false, at: now };
+      st.witnessed = em._witness({ x: v.position.x, z: v.position.z }, v);
+    }
+    if (st.hit && !st.left && t > 5) {
+      st.left = true;
+      const ax = m.x - m.tz * 200, az = m.z + m.tx * 200;
+      p.teleport({ x: ax, y: g.groundAt(ax, az) + 1.2, z: az }, 0);
+      p.setVelocity({ x: 0, y: 0, z: 0 });
+    }
+    if (!witness && !st.passer && t > passerAt) {
+      // A car down the same road, through the scene.
+      const pts = [];
+      const start = Math.max(4, e.length / 2 - 90);
+      for (let a = start; a < Math.min(e.length - 2, e.length / 2 + 120); a += 4) { const q = gr.pointAt(e, a); pts.push({ x: q.x + m.tz * 2.2, z: q.z - m.tx * 2.2 }); }
+      const q0 = pts[0], q1 = pts[1];
+      st.passer = g.traffic.place({ x: q0.x, y: g.groundAt(q0.x, q0.z) + 1, z: q0.z }, Math.atan2(q1.x - q0.x, q1.z - q0.z), 'estate') || 'failed';
+      if (st.passer !== 'failed') { st.passer.driver.setPath(pts); st.passerT = Math.round(t); }
+    }
+    const s = g.crashes.scenes.find((x) => x.v === v);
+    const call = em.pending.find((x) => x.v === v);
+    const a = em.ambulance;
+    const pd = st.passer && st.passer !== 'failed' ? Math.round(Math.hypot(st.passer.v.position.x - v.position.x, st.passer.v.position.z - v.position.z)) : '-';
+    const u = s && s.unit && s.unit.vehicle;
+    if (Math.round(t) % 3 !== 0 && out.length) return;
+    out.push(`${Math.round(t)} scene:${s ? s.phase : 'none'} call:${call ? (call.passer ? 'waiting-passer' : call.t.toFixed(0)) : '-'} inj:${v.injured ? 1 : 0} rep:${v.emsReported ? 1 : 0} tr:${v.treated ? 1 : 0} car:${Math.round(v.speed * 3.6)}km/h crash:${c.crash ? 1 : 0} amb:${a.state}:${Math.round(Math.hypot(a.v.position.x - v.position.x, a.v.position.z - v.position.z))} unit:${u ? Math.round(Math.hypot(u.position.x - v.position.x, u.position.z - v.position.z)) + (u.onCall ? 'L' : '') : '-'} passer:${pd}`);
+    if (out.length > 200) out.shift();
+  }, 1000);
+  window.__hurt = { c, st, said, site: [Math.round(at.x), Math.round(at.z)] };
+  return [Math.round(at.x), Math.round(at.z), e.kind];
+}
