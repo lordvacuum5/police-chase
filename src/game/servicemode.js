@@ -45,6 +45,12 @@ const HOSE_MAX = 46;
 // 1.6 over 6.5 m (and a third as much 3.5 m beyond) had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s,
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.
 const HOSE_DOUSE = 0.8;
+// A building, slower: "it also should be hard to [put out]. It should take a bit more time than it currently does, but it should be
+// easier with the positioning." With the easier aim (HOSE_FLOOR, HOSE_NEAR) a house fire went out in 2-7 s at 0.8, and 4-7 s at
+// 0.4 and 0.25 too (a few windows, all in the splash at once). After a minute's burning, aim up to 4 m off: 0.12 took 21 s (4
+// windows) and 39 s (9); 0.08, 43 s (4). A forest fire at 0.12 grew to 15 squares in two minutes of spraying and never went out,
+// so forests keep 0.8.
+const HOSE_DOUSE_BUILDING = 0.12;
 const HOSE_SPLASH = 5;
 /** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
 const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
@@ -215,7 +221,7 @@ export class ServiceMode {
       this.ring.material.color.setHex(j.spraying ? 0x8fd0ff : 0xffffff);
     }
     if (!j.spraying || !f) return;
-    const douse = window.__hoseDouse || HOSE_DOUSE, R = window.__hoseSplash || HOSE_SPLASH;
+    const douse = window.__hoseDouse || (f.kind === 'building' ? HOSE_DOUSE_BUILDING : HOSE_DOUSE), R = window.__hoseSplash || HOSE_SPLASH;
     // A floor either way, as this always said: it was 3 m, and floors are 3.3 m apart, so it was the one floor only.
     const UP = window.__oldHose ? 3 : HOSE_FLOOR;
     let hitAny = false, near = null, nearD = Infinity;

@@ -12562,3 +12562,9 @@ it creeps at 0.45.
 *"Some of the voice lines with the fire engine, just in the different stages of there's someone trapped, the fire's out ... they're
 just the same basically every single time ... add like 2 more for each one."* Fire reported, someone trapped and fire out each have
 two more lines (four for fire out), recorded with the rest of the radio.
+
+*"It also should be hard to [put out]. It should take a bit more time than it currently does, but it should be easier with the
+positioning."* The easier aim stays; the water on a building is weaker, `HOSE_DOUSE_BUILDING` 0.12 (forests keep 0.8). With aim up
+to 4 m off: at 0.8 a house fire went out in 2-7 s, and at 0.4 and 0.25 still 4-7 s (a few windows, all in the splash at once). After
+a minute's burning, 0.12 took 21 s (4 windows) and 39 s (9); 0.08, 43 s. A forest fire at 0.12 grew to 15 squares in two minutes
+of spraying and never went out, hence the split. Someone trapped gets 25 s more to match (`TRAPPED_BASE` 35 to 60).

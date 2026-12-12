@@ -123,7 +123,8 @@ const WOOD_TREES = 4;
  * TRAPPED_PER a window that can burn; TRAPPED_HOT times as fast with the fire at a window next to theirs. Off the straight line it was
  * unfair both ways: the computer's two engines alone put out a fire 894 m off with 68 s of 169 to spare, and took 129 s to one 735 m off.
  */
-const TRAPPED_PACE = 14, TRAPPED_BASE = 35, TRAPPED_PER = 2, TRAPPED_HOT = 1.25;
+// TRAPPED_BASE 35 to 60 with the slower hose on a building (servicemode HOSE_DOUSE_BUILDING): putting it out went from 2-7 s to 21-39 s.
+const TRAPPED_PACE = 14, TRAPPED_BASE = 60, TRAPPED_PER = 2, TRAPPED_HOT = 1.25;
 /**
  * In your fire engine's game the other two are backup, leaving this long after the call: the fire is yours to beat. With them going at
  * once, a run sat at the station still saved the person trapped.
