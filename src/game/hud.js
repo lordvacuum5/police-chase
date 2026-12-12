@@ -743,8 +743,9 @@ export class Hud {
     const nav = this.nav, p = this.game.player, gr = this.game.graph;
     if (!nav || !p || !gr) return;
     if (Math.hypot(p.position.x - nav.x, p.position.z - nav.z) < NAV_THERE) {
+      // The route just goes; no toast. "When I go near the fire station, it says 'You have arrived' at the bottom. That should not
+      // appear ... with the getaway job as well, it appears on the side of the screen, but it also appears at the bottom."
       this.nav = null;
-      this.toast('YOU HAVE ARRIVED');
       return;
     }
     const t = performance.now() / 1000;

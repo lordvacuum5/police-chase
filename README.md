@@ -12331,3 +12331,12 @@ After the fixes, unwitnessed (game time from the hit): no call for 38 s while no
 30 s, the call 3-9 s after it came within 22 m (emsControl at 39 s), hit and run and the unit sent at 55 s, unit there and
 "crashInjured" at 103 s, ambulance there at 120 s, "crashInjuredDone" at 146 s, then the car released. Witnessed (a police car in
 range): call in 17 s, unit there 84 s, ambulance 120 s, done 146 s. updateErrors 0. allmaps city, Wexbury, Haldon, daily: 0 errors.
+
+### All three engines; no "You have arrived" (2026-12-12)
+
+*"The fire department should send all 3 fire engines at all times."* Every fire gets all three (it was one, unless the fire was big or
+over 700 m from the station). A small fire 95 m from the Wexbury station: going, going, going.
+
+*"When I go near the fire station, it says 'You have arrived' at the bottom. That should not appear ... with the getaway job as well,
+it appears on the side of the screen, but it also appears at the bottom."* The toast at the end of a route tapped on the map is gone;
+the route just clears. allmaps city, Wexbury, Haldon, daily: 0 errors.

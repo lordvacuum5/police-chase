@@ -78,8 +78,6 @@ const FIRE_SMALL = [10, 18];
 const FIRE_BIG = [28, 42];
 const SPREAD = 0.18;
 const CATCH = 1 / 6;
-/** A big fire, or one further than this from the station, m: three engines. */
-const FAR_FIRE = 700;
 /** An engine sprays what is within this, m; puts out this much of a square a second. */
 const REACH = 42;
 /** A square catches only this near a road's middle, m: in reach of an engine on it. */
@@ -525,8 +523,9 @@ export class Emergency {
         (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
         (x) => `Control, all units, a grass fire has been reported ${x.road}. Fire crews are on their way.`,
       ], { road }, true, { every: 30, final: true });
-      const n = f.big || dist2(f.x, f.z, this.station.site.cx, this.station.site.cz) > FAR_FIRE ? 3 : 1;
-      this._sendEngines(n);
+      // All three, every fire: "the fire department should send all 3 fire engines at all times." (It was one, unless the fire was
+      // big or over 700 m from the station.)
+      this._sendEngines(this.engines.length);
       if (!window.__noCordon) this._planCordon(f);
     }
     if (!burning) {
