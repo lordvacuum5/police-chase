@@ -395,7 +395,10 @@ export class Emergency {
       // ... and then once the fire engines have come past, then they should just go backwards. They don't need to kind of go round in
       // a weird pattern." (It drove itself round to a spot by the kerb and back, three-point turns and all.) Across the road at 0.4 of a
       // half-turn, its front corner then stops just over the kerb and the middle of the road is open.
-      clearBy: Math.max(2.2, Math.min(4.2, w * 0.5 - 1.2)),
+      // "The police car didn't move out the way enough for the ambulance and me." It went w/2 - 1.2 m on (2.2 to 4.2): on an 8 m road
+      // that left about 4.4 m, and an engine or an ambulance down the middle of it touched the car. Now w/2 + 0.4 (3.4 to 6), its front
+      // up on the pavement: about 6 m left on the same road.
+      clearBy: window.__oldClear ? Math.max(2.2, Math.min(4.2, w * 0.5 - 1.2)) : Math.max(3.4, Math.min(6, w * 0.5 + 0.4)),
     };
     if (!carAt) this._layCones(k);
     return k;
@@ -495,10 +498,15 @@ export class Emergency {
     if (k.state === 'block') { v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 }); return; }
     // How far on from its place across the road, along its own nose.
     const f = { x: Math.sin(k.block.heading), z: Math.cos(k.block.heading) };
-    const on = (v.position.x - k.block.x) * f.x + (v.position.z - k.block.z) * f.z;
+    // (Along the car's own nose as it is now, not the heading it was put down at: one's nose was 0.22 of the way along that heading, it
+    // went 6 m the other way, and stopped there, 6 m out of its place, since "on" said it was already back.)
+    const nf = window.__oldClear || !v.forward ? f : v.forward;
+    const on = (v.position.x - k.block.x) * nf.x + (v.position.z - k.block.z) * nf.z;
     const slow = v.speed < 2.2;
     if (k.state === 'aside') {
-      if (on < k.clearBy - 0.25) v.setControls({ throttle: slow ? 0.45 : 0, brake: 0, steer: 0, handbrake: 0 });
+      // Into first: it sat in reverse (from braking to a stop), and the gearbox only comes out of it for more than half throttle, so at
+      // 0.45 it never moved at all. "The police car didn't move out the way enough for the ambulance and me."
+      if (on < k.clearBy - 0.25) { if (v.gear < 1 && !window.__oldClear) v.gear = 1; v.setControls({ throttle: slow ? 0.45 : 0, brake: 0, steer: 0, handbrake: 0 }); }
       else v.setControls({ throttle: 0, brake: v.forwardSpeed > 0.3 ? 1 : 0, steer: 0, handbrake: v.speed < 0.4 ? 1 : 0 });
       return;
     }
@@ -918,12 +926,17 @@ export class Emergency {
       f.called = true;
       const road = g.roadName({ x: f.x, z: f.z });
       if (f.trapped) {
+        // Two more of each: "they're just the same basically every single time ... add like 2 more for each one."
         g.say('fireTrapped', [
           (x) => `Control, all units, a building fire ${x.road}, persons reported trapped. Fire and ambulance are on their way.`,
+          (x) => `Control, all units, house fire ${x.road}, we have a person trapped at a window. Fire and ambulance responding.`,
+          (x) => `Control, all units, building alight ${x.road}, someone is still inside. Fire crews and an ambulance are en route.`,
         ], { road }, true, { every: 1, final: true });
       } else {
         g.say('fireReport', [
           (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
+          (x) => `Control, all units, smoke and flames seen ${x.road}. Fire crews are on their way.`,
+          (x) => `Control, all units, fire reported ${x.road} by members of the public. Fire service responding.`,
         ], { road }, true, { every: 30, final: true });
       }
       // All three, every fire: "the fire department should send all 3 fire engines at all times." (It was one, unless the fire was
@@ -958,6 +971,8 @@ export class Emergency {
         g.say('fireOut', [
           (x) => `Control, all units, fire department reports the fire ${x.road} is out.`,
           (x) => `Control, fire crews report the fire ${x.road} is under control.`,
+          (x) => `Control, all units, the fire ${x.road} has been put out. Crews are damping down.`,
+          (x) => `Control, fire service confirms the fire ${x.road} is out. Thanks, all.`,
         ], { road: g.roadName({ x: f.x, z: f.z }) }, false, { every: 30, final: true });
       }
       for (const e of this.engines) if (e.state !== 'home') e.goHome();

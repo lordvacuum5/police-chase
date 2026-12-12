@@ -12539,3 +12539,26 @@ time starts when you take it.
 the wrecks, and half the time one 15 m past them on the other side, angled across the lane, lights on. Gone with the wrecks.
 
 allmaps city, Wexbury, Haldon, daily: 0 errors.
+
+### Putting a fire out, the cordon car, more on the radio
+
+*"I somehow failed to put out the fire. I don't know why ... it was really hard to put out the fire. As it was on kind of different
+sides, and it didn't just go out as easily as it should have."* `tests/firehose.js` sprays the hottest flame in reach after the
+fire has burned for a while, with the aim a few metres off, like a hand on a mouse. Aimed right on it, a house fire is out in 4-9 s,
+old hose or new, and a forest fire 9 s after 60 s of growing; so the water was fine and the aim was the trouble. A window or roof only
+got water when the aim was within 3 m of it up or down; floors are 3.3 m apart, so that was one floor only, and the auto-aim and the
+pointer often sit a floor low. Seen in the rig: the aim 3.4 m below the last burning window, and nothing at all happening to it. With
+aim up to 4 m off, three like-for-like pairs: old 6 s, 4 s and **never** (3 left after 92 s); new 5 s, 4 s and 3 s. Now:
+- a floor either way is 4.5 m up or down, so it is a floor either way;
+- water that hits no flame at all goes on the nearest one within 11 m, at 0.8 strength (running down and across a wall).
+
+*"The police car didn't move out the way enough for the ambulance and me."* It pulled forward w/2 − 1.2 m (2.2 to 4.2 m); now
+w/2 + 0.4 (3.4 to 6 m), its front up on the pavement. `tests/cordonclear.js`, a responder coming at each car: old 4.4 m, new 6.2 m
+for all four, and back to within 0.3-0.8 m of their spot 15 s later. Two traps found: how far it had gone was measured along the
+heading it was put down at, not its nose, and one car whose nose was 0.22 off that line drove 6 m and stayed there; it is now
+measured along the nose. And it is put in first gear before it moves, since the gearbox only leaves reverse above half throttle and
+it creeps at 0.45.
+
+*"Some of the voice lines with the fire engine, just in the different stages of there's someone trapped, the fire's out ... they're
+just the same basically every single time ... add like 2 more for each one."* Fire reported, someone trapped and fire out each have
+two more lines (four for fire out), recorded with the rest of the radio.

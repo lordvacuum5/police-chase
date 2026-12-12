@@ -46,6 +46,8 @@ const HOSE_MAX = 46;
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.
 const HOSE_DOUSE = 0.8;
 const HOSE_SPLASH = 5;
+/** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
+const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
 /** The phone's stick: turn, rad/s, and reach, m/s, at full push (squared, so small pushes are fine). */
 const STICK_TURN = 1.7;
 const STICK_REACH = 32;
@@ -214,15 +216,28 @@ export class ServiceMode {
     }
     if (!j.spraying || !f) return;
     const douse = window.__hoseDouse || HOSE_DOUSE, R = window.__hoseSplash || HOSE_SPLASH;
+    // A floor either way, as this always said: it was 3 m, and floors are 3.3 m apart, so it was the one floor only.
+    const UP = window.__oldHose ? 3 : HOSE_FLOOR;
+    let hitAny = false, near = null, nearD = Infinity;
     for (const c of f.cells.values()) {
       if (!c.burning) continue;
       const d = dist2(c.x, c.z, this.aim.x, this.aim.z);
-      // A building's window or roof: only what the water reaches up there, a floor either way.
-      if ((c.wall || c.roof) && (Math.abs(c.y - y) > 3 || d > R)) continue;
+      const d3 = Math.hypot(d, (c.wall || c.roof) ? c.y - y : 0);
+      if (d3 < nearD) { nearD = d3; near = c; }
+      // A building's window or roof: only what the water reaches up there.
+      if ((c.wall || c.roof) && (Math.abs(c.y - y) > UP || d > R)) continue;
       if (d > R + 3) continue;
       const k = d < R ? 1 - 0.4 * (d / R) : 0.25;
       c.heat -= douse * k * dt;
       c.doused = true;
+      hitAny = true;
+    }
+    // Near enough is good enough: "it was really hard to put out the fire. As it was on kind of different sides, and it didn't just go
+    // out as easily as it should have." Water a little off a flame (another floor, a column along, the side of the building) still goes
+    // on the nearest one within HOSE_NEAR, as water running down and across a wall would.
+    if (!hitAny && near && nearD < HOSE_NEAR && !window.__oldHose) {
+      near.heat -= douse * 0.8 * dt;
+      near.doused = true;
     }
   }
 
