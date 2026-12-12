@@ -12621,3 +12621,13 @@ lamp checked in close-ups drawn purple (tests/lamps.js, `window.__lampDebugOn`).
 in turn), ambulance 16 (the cab's 8 and the box's 8 red corner lamps), patrol 12 (6 a face: red, red, white, white, blue, blue,
 the other way round behind), cruiser 14 (7 a face), van 6 (with two white takedowns), interceptor 4, SUV 4. A lamp now carries its
 own size, colour and flash group (carmodel.js LAMPS; effects.js draws up to 16 a car). `window.__oldLamps` for the old two.
+
+### Customization, and wheels to fit
+
+*"In the customization menu, call it customization, not looks, and also make it so you can change the wheel, change it how the
+wheels look."* The garage's LOOKS button, the menu's SHOP button and the shop's title now say CUSTOMIZATION. A new WHEELS slot
+sells six styles (steel 700, chrome 1200, black sport 1400, mesh 1600, deep dish 1800, gold 2000 coins); chrome, gold, mesh and
+deep dish are new styles in game/wheels.js, built like the alloy. Fitted wheels go on all four (Vehicle.wheelLook, set by
+dressCar, read in Game._render), show on the turning car in the shop, count as part of how the police know your car (not the
+underglow) and reach the other players with the rest (the new items are at the end of ITEMS, so the old bits in looksMask hold).
+Checked in game on the Runner: gold, mesh and deep dish drawn, and gold on the shop's preview.

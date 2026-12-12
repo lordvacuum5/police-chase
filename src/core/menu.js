@@ -410,7 +410,7 @@ function buildMaps() {
 function buildShop() {
   const b = document.getElementById('shopbtn');
   if (!b) return;
-  const label = () => { b.innerHTML = inApp() ? `SHOP &middot; <span>${coins().toLocaleString()} coins</span>` : 'SHOP &middot; <span>looks</span>'; };
+  const label = () => { b.innerHTML = inApp() ? `CUSTOMIZATION &middot; <span>${coins().toLocaleString()} coins</span>` : 'CUSTOMIZATION'; };
   label();
   window.addEventListener('pc-coins', label);
   b.onclick = () => openShop(label);

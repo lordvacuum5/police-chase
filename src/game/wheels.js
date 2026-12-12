@@ -26,6 +26,12 @@ export const WHEEL_STYLES = {
   sport: { bead: 0.83, tread: 22, depth: 0.010, spokes: 5, twin: true, spokeCol: 0x15171a, dish: 0.25, disc: 0x8e9195, nuts: 5, cap: 0x202326, lip: 0xe6e9ec, caliper: 0xb3121b },
   steel: { bead: 0.66, tread: 16, depth: 0.016, steel: true, face: 0xd9dcdf, disc: 0x6f7275, nuts: 6, cap: 0xd5d9de, lip: 0xc4c8cc },
   truck: { bead: 0.6, tread: 14, depth: 0.02, truck: true, face: 0xd2d6db, nuts: 10, cap: 0xe4e7ea, lip: 0xe4e7ea },
+  // Yours to fit, in the customization menu (game/cosmetics.js, the WHEELS slot): "make it so you can change the wheel, change it
+  // how the wheels look." Built like the alloy, in other colours, counts and depths.
+  chrome: { bead: 0.74, tread: 18, depth: 0.012, spokes: 5, twin: false, spokeCol: 0xf2f5f8, dish: 0.4, disc: 0x8a8d90, nuts: 5, cap: 0xf2f5f8, lip: 0xf4f6f8 },
+  gold: { bead: 0.78, tread: 20, depth: 0.011, spokes: 6, twin: false, spokeCol: 0xc99a2e, dish: 0.3, disc: 0x8a8d90, nuts: 5, cap: 0xd9ad45, lip: 0xe9c56a },
+  mesh: { bead: 0.8, tread: 20, depth: 0.011, spokes: 10, twin: true, spokeCol: 0xc4cad1, dish: 0.18, disc: 0x8a8d90, nuts: 5, cap: 0xc4cad1, lip: 0xe6e9ec },
+  deepdish: { bead: 0.8, tread: 22, depth: 0.010, spokes: 8, twin: false, spokeCol: 0x1b1d20, dish: 0.6, disc: 0x8e9195, nuts: 5, cap: 0x202326, lip: 0xf4f6f8 },
   truckDual: { bead: 0.6, tread: 14, depth: 0.02, truck: true, dual: true, face: 0xd2d6db, nuts: 10, cap: 0xe4e7ea, lip: 0xe4e7ea },
 };
 

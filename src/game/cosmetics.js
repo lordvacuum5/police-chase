@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { coins, spendCoins, inApp } from './coins.js';
 import { standing } from './carlod.js';
 import { SPECS } from './vehicles.js';
+import { wheelGeometry, wheelMaterials } from './wheels.js';
 
 const KEY = 'pc.looks';
 const OWN_CARS = new Set(['runner', 'supercar', 'offroad']);
@@ -26,6 +27,8 @@ export const SLOTS = [
   { id: 'bonnet', name: 'BONNET' },
   { id: 'front', name: 'FRONT' },
   { id: 'sides', name: 'SIDES' },
+  // "Make it so you can change the wheel, change it how the wheels look." A style from game/wheels.js on all four.
+  { id: 'wheels', name: 'WHEELS' },
 ];
 
 /**
@@ -52,6 +55,13 @@ export const ITEMS = [
   { id: 'bullbar', slot: 'front', name: 'BULL BAR', price: 1600 },
   { id: 'skirts', slot: 'sides', name: 'SIDE SKIRTS', price: 1000 },
   { id: 'stripes', slot: 'sides', name: 'RACING STRIPES', price: 2200 },
+  // At the end: what is fitted goes to the other players as a bit for each entry (looksMask), so the old ones keep their bits.
+  { id: 'wheels-steel', slot: 'wheels', name: 'STEEL WHEELS', price: 700, wheel: 'steel' },
+  { id: 'wheels-chrome', slot: 'wheels', name: 'CHROME', price: 1200, wheel: 'chrome' },
+  { id: 'wheels-black', slot: 'wheels', name: 'BLACK SPORT', price: 1400, wheel: 'sport' },
+  { id: 'wheels-mesh', slot: 'wheels', name: 'MESH', price: 1600, wheel: 'mesh' },
+  { id: 'wheels-deep', slot: 'wheels', name: 'DEEP DISH', price: 1800, wheel: 'deepdish' },
+  { id: 'wheels-gold', slot: 'wheels', name: 'GOLD', price: 2000, wheel: 'gold' },
 ];
 
 const byId = new Map(ITEMS.map((t) => [t.id, t]));
@@ -313,6 +323,8 @@ export function dressCar(v, mask = null) {
   const old = v.view.userData.looks;
   if (old) { v.view.remove(old); old.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); v.view.userData.looks = null; }
   if (mask === null) v.looksKey = canDress(v) ? visibleKey() : '';
+  // The wheels fitted, drawn by Game._render in place of the car's own style.
+  v.wheelLook = null;
   if (!OWN_CARS.has(v.specKey) || v.isPolice || (v.spec && v.spec.stolen)) return;
   let on;
   if (mask !== null) {
@@ -324,6 +336,8 @@ export function dressCar(v, mask = null) {
     const s = load();
     on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
   }
+  const wh = on.map((id) => byId.get(id)).find((t) => t && t.wheel);
+  if (wh) v.wheelLook = wh.wheel;
   if (!on.length) return;
   const sh = v.view.userData.shape || (v.view.userData.shape = shape(v.view));
   if (sh.ground === undefined) sh.ground = groundOf(v.spec);
@@ -386,6 +400,7 @@ export function makePreview(canvas) {
   const sh = src.userData.shape || (src.userData.shape = shape(src));
   // Its wheels, the game's own, where the car stands on them (game/carlod.js standing).
   let lift = -sh.y0;
+  const wheelsOn = [];
   if (spec && g.wheelMesh) {
     const { wheels } = standing(spec);
     let low = Infinity;
@@ -395,6 +410,7 @@ export function makePreview(canvas) {
       wm.position.set(wx, wy, wz);
       wm.scale.set(width / 0.26, rs, rs);
       car.add(wm);
+      wheelsOn.push(wm);
       low = Math.min(low, wy - spec.wheelRadius);
     }
     if (Number.isFinite(low)) lift = -low;
@@ -438,6 +454,9 @@ export function makePreview(canvas) {
       parts = new THREE.Group();
       for (const id of ids) if (id) parts.add(part(id, sh));
       car.add(parts);
+      // The wheels picked, or the car's own.
+      const wh = ids.map((id) => id && byId.get(id)).find((t) => t && t.wheel);
+      for (const wm of wheelsOn) { wm.geometry = wh ? wheelGeometry(wh.wheel) : g.wheelMesh.geometry; wm.material = wh ? wheelMaterials() : g.wheelMesh.material; }
     },
     size,
     dispose() { cancelAnimationFrame(raf); if (parts) parts.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); renderer.dispose(); },
@@ -463,7 +482,7 @@ export function openShop(onClose) {
   window.addEventListener('pc-coins', sum);
   const close = () => { window.removeEventListener('pc-coins', sum); if (pv) pv.dispose(); pv = null; el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
   const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${app ? `${coins().toLocaleString()} COINS` : 'LOOK ONLY'}</div></div>`;
-  const note = app ? 'Coins come from getaway jobs and from getting away. Looks only: nothing here makes a car faster.'
+  const note = app ? 'Coins come from getaway jobs and from getting away. For show only: nothing here makes a car faster.'
     : 'Coins and looks are for the app. Install First Responders to earn coins and buy these; here you can see how each one looks.';
   const view = () => {
     if (pv) { pv.dispose(); pv = null; }
@@ -473,7 +492,7 @@ export function openShop(onClose) {
   };
   const worn = () => SLOTS.map((sl) => fitted(sl.id));
   const home = () => {
-    el.innerHTML = `${head('SHOP')}<canvas class="shopview"></canvas><div class="shopnote">${note}</div>
+    el.innerHTML = `${head('CUSTOMIZATION')}<canvas class="shopview"></canvas><div class="shopnote">${note}</div>
       <div class="shopgrid">${SLOTS.map((sl) => {
         const f = fitted(sl.id);
         return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}` : 'NOTHING FITTED'}</small></button>`;

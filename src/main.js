@@ -5041,7 +5041,8 @@ class Game {
           : (s.wheelLookWidthRear || s.wheelWidthRear || s.wheelLookWidth || s.wheelWidth);
         _scale.set(width / 0.26, rs, rs);
         _m.compose(_v, _qC, _scale);
-        this.wheelPool.add(wheelStyleOf(s, w.front), _m);
+        // Yours as fitted in the customization menu (game/cosmetics.js dressCar), else the car's own.
+        this.wheelPool.add(v.wheelLook || wheelStyleOf(s, w.front), _m);
         wi++;
       }
 
