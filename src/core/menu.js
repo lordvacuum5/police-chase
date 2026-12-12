@@ -297,14 +297,18 @@ export function chosenPoliceCar() {
  */
 export function soloRole() {
   try {
-    return sessionStorage.getItem(ROLE_KEY) === 'police' ? 'police' : 'runner';
+    const r = sessionStorage.getItem(ROLE_KEY);
+    return SOLO_ROLES.includes(r) ? r : 'runner';
   } catch (e) {
     return 'runner';
   }
 }
 
+/** 'fire' and 'ems': the fire engine or the ambulance, yours (Game.serviceMode, game/servicemode.js). On your own only. */
+const SOLO_ROLES = ['runner', 'police', 'fire', 'ems'];
+
 export function setSoloRole(role) {
-  try { sessionStorage.setItem(ROLE_KEY, role === 'police' ? 'police' : 'runner'); }
+  try { sessionStorage.setItem(ROLE_KEY, SOLO_ROLES.includes(role) ? role : 'runner'); }
   catch (e) { /* storage blocked */ }
 }
 
@@ -510,13 +514,15 @@ function netStatus(text, kind) {
 
 const START_LABEL = {
   daily: 'START THE CHALLENGE',
-  single: 'START THE RUN', chase: 'START THE PURSUIT',
+  single: 'START THE RUN', chase: 'START THE PURSUIT', fire: 'START THE SHIFT', ems: 'START THE SHIFT',
   create: 'CREATE & START', join: 'JOIN GAME',
 };
 const MODE_HINT = {
   daily: 'The same run for everyone today. Five stars from the start, and only street furniture may be touched.',
   single: 'You are the getaway driver, on your own against the whole force.',
   chase: 'You are the police. The getaway car drives itself.',
+  fire: 'You drive a fire engine. Get to the fires and put them out with the hose.',
+  ems: 'You drive the ambulance. Get to the crashes and take the hurt to hospital.',
   create: 'You run. Everyone who joins is a police unit chasing you.',
   join: 'You are a police unit in a game somebody else is hosting.',
 };
@@ -544,10 +550,12 @@ function buildModes(onPick) {
     ['DAILY CHALLENGE', 'daily'],
   ];
   const SIDES = {
-    solo: [['RUN FROM THE POLICE', 'single'], ['BE THE POLICE', 'chase']],
+    // The fire engine and the ambulance, on your own only: "make the fire engine and ambulance playable ... in their own special mode,
+    // a bit like Be the Police" (game/servicemode.js).
+    solo: [['RUN FROM THE POLICE', 'single'], ['BE THE POLICE', 'chase'], ['FIRE CREW', 'fire'], ['AMBULANCE', 'ems']],
     multi: [['BE THE CRIMINAL', 'create', 'host game'], ['BE THE POLICE', 'join', 'join game']],
   };
-  const TOP_OF = { single: 'solo', chase: 'solo', create: 'multi', join: 'multi', daily: 'daily' };
+  const TOP_OF = { single: 'solo', chase: 'solo', fire: 'solo', ems: 'solo', create: 'multi', join: 'multi', daily: 'daily' };
   const top = document.createElement('div');
   top.className = 'modetop';
   const sub = document.createElement('div');
@@ -593,7 +601,9 @@ function buildModes(onPick) {
     startBtn.disabled = false;
     // Recorded here rather than on START, so a refresh restores the side even
     // though `launch` never asks the menu anything.
-    setSoloRole(mode === 'chase' ? 'police' : 'runner');
+    setSoloRole(mode === 'chase' ? 'police' : mode === 'fire' ? 'fire' : mode === 'ems' ? 'ems' : 'runner');
+    // The fire engine and the ambulance: no car to choose.
+    const service = mode === 'fire' || mode === 'ems';
     const daily = mode === 'daily';
     const group = TOP_OF[mode];
     if (SIDES[group]) lastSide[group] = mode;
@@ -615,13 +625,13 @@ function buildModes(onPick) {
       el.hidden = !on;
       if (text !== undefined) el.textContent = text;
     };
-    show('netpanel', mode !== 'single' && mode !== 'chase' && !daily);
+    show('netpanel', mode !== 'single' && mode !== 'chase' && !service && !daily);
     // The day picks the car, the ground and the weather: nothing to choose but whether to go.
-    show('cars', !daily);
+    show('cars', !daily && !service);
     show('dailypanel', daily);
     if (daily) paintDaily();
     show('netlabel', true, mode === 'create' ? 'NAME YOUR GAME' : 'GAME TO JOIN');
-    show('carsub', !daily, police ? 'CHOOSE YOUR POLICE CAR' : 'CHOOSE YOUR CAR');
+    show('carsub', !daily && !service, police ? 'CHOOSE YOUR POLICE CAR' : 'CHOOSE YOUR CAR');
     show('conditions', !joining && !daily);
     show('menusub', !joining && !daily);
     show('maps', !joining && !daily);
@@ -640,7 +650,7 @@ function buildModes(onPick) {
     if (nameBox) nameBox.placeholder = mode === 'create' ? 'NEW GAME NAME' : 'GAME NAME';
     startBtn.textContent = START_LABEL[mode];
     netStatus(mode === 'create' || mode === 'join' ? MODE_HINT[mode] : '');
-    if (mode !== 'single' && nameBox) nameBox.focus();
+    if ((mode === 'create' || mode === 'join') && nameBox) nameBox.focus();
   }
 
   const start = async () => {
@@ -658,7 +668,7 @@ function buildModes(onPick) {
       return;
     }
     setDaily(null);
-    if (netMode === 'single' || netMode === 'chase') {
+    if (netMode === 'single' || netMode === 'chase' || netMode === 'fire' || netMode === 'ems') {
       hideMenu();
       onPick(mapById(chosenMap()) || MAPS[0]);
       return;

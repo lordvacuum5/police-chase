@@ -94,6 +94,8 @@ import { TouchControls } from './core/touch.js';
 import { SkidMarks, LightBars, HazardLights } from './game/effects.js';
 import { session, packCar, AI_ID, FLAG } from './net/session.js';
 import { GameAudio } from './game/audio.js';
+import { CarSmoke } from './game/carsmoke.js';
+import { ServiceMode } from './game/servicemode.js';
 import { Commentary } from './game/commentary.js';
 import { Phrasebook } from './game/phrases.js';
 import { vertexColorMaterial, shinyVertexMaterial } from './util/meshbuild.js';
@@ -446,6 +448,11 @@ class Game {
      */
     this.soloPolice = false;
     /**
+     * Yours the fire engine or the ambulance ('fireengine', 'ambulance'), on your own only: "make the fire engine and ambulance playable
+     * ... in their own special mode, a bit like Be the Police". Played as the open world is (nobody is wanted); game/servicemode.js.
+     */
+    this.serviceMode = null;
+    /**
      * The police side on your own, with no getaway car: "if I'm the police car,
      * right, in single player, can you make it so it removes the runner, so
      * you almost just act like a patrol car ... it's more open world, less set
@@ -464,6 +471,11 @@ class Game {
     // by which point the menu has recorded the choice -- see menu.soloRole.
     this.soloPolice = !session.active && !SOLO_AIR && soloRole() === 'police';
     this.openWorld = this.soloPolice;
+    {
+      const role = soloRole();
+      this.serviceMode = !session.active && !SOLO_AIR && (role === 'fire' || role === 'ems') ? (role === 'fire' ? 'fireengine' : 'ambulance') : null;
+      if (this.serviceMode) this.openWorld = true;
+    }
     // The daily challenge (game/daily.js): on your own, in the getaway car, on the day's map.
     this.dailyDay = !session.active && !SOLO_AIR ? dailyActive() : null;
     // Lone Unit and Eyes in the Sky put you in the police, chasing the computer's getaway car, with no open world.
@@ -471,6 +483,7 @@ class Game {
       // (Not Air Rescue: the helicopter, and nobody to chase.)
       this.soloPolice = !['escape', 'rescue'].includes(dailyPlan(this.dailyDay).type);
       this.openWorld = false;
+      this.serviceMode = null;
     }
     boot.set(0.05, 'starting physics…');
     await initPhysics();
@@ -591,6 +604,9 @@ class Game {
     this.landmarks = new Landmarks(this);
     // The ambulance and the fire engine parked outside them, and what calls them out (game/emergency.js).
     this.emergency = new Emergency(this);
+    this.carSmoke = new CarSmoke(this);
+    // The fire engine or the ambulance as yours (game/servicemode.js): after the emergency services, whose station and hospital it uses.
+    this.service = this.serviceMode ? new ServiceMode(this, this.serviceMode) : null;
     this.honks = new Honks(this);
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
@@ -837,6 +853,15 @@ class Game {
     // machines and a friend, and it is the only way to fly it in single
     // player -- in an ordinary game you are the one being chased.
     if (SOLO_AIR) { this._spawnAircraft(place); return; }
+
+    // The fire engine or the ambulance: made here, moved to the station or the hospital once those exist (ServiceMode).
+    if (this.serviceMode) {
+      const kind = this.serviceMode;
+      this.player = this.createVehicle(kind, kind, place.position, place.heading, {});
+      this.player.isService = kind;
+      this.startPlace = place;
+      return;
+    }
 
     // Being the police on your own takes the same seat as being the police in
     // somebody else's game -- the difference is only who is in the car being
@@ -3350,6 +3375,10 @@ class Game {
     // A getaway job's pickup first (game/jobs.js), when you are stopped at it.
     if (me && i.tapped('KeyF') && !this.jobs.press()) this.steal.press();
     // Giving up with your hazards (Q, at one or two stars) is gone: "Remove being able to give up and like turn on your hazards."
+    if (me && me.isService && !me.isPolice && i.tapped('KeyQ') && !this.outcome) {
+      me.sirenOn = !me.sirenOn;
+      this.hud.toast(me.sirenOn ? 'SIRENS ON' : 'SIRENS OFF');
+    }
     if (me && me.isPolice && !me.isAircraft) {
       // Switched on for you when somebody becomes wanted, as the lights always
       // were in a multiplayer chase; from then on Q has the last word.
@@ -4411,6 +4440,8 @@ class Game {
         this._openWorldMarker();
         // As police too: the ambulance and the fire engines, and the horns.
         if (this.emergency) this.emergency.update(dt);
+        // Yours the fire engine or the ambulance: the calls, the hose (game/servicemode.js).
+        if (this.service) this.service.update(dt);
         if (this.honks) this.honks.update(dt);
       } else {
         this.heat.update(dt, hunted, this.dispatcher);
@@ -4843,6 +4874,8 @@ class Game {
     this.roadblocks.syncVisuals();
     // And anything loose the map put down: the bales on Haldon Vale.
     if (this.world.__map && this.world.__map.update) this.world.__map.update(this);
+    // Smoke off the two worst-hurt cars about (game/carsmoke.js).
+    if (this.carSmoke && !this.paused) this.carSmoke.update(dt);
 
     // ---- car transforms ----
     //

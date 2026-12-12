@@ -12340,3 +12340,67 @@ over 700 m from the station). A small fire 95 m from the Wexbury station: going,
 *"When I go near the fire station, it says 'You have arrived' at the bottom. That should not appear ... with the getaway job as well,
 it appears on the side of the screen, but it also appears at the bottom."* The toast at the end of a route tapped on the map is gone;
 the route just clears. allmaps city, Wexbury, Haldon, daily: 0 errors.
+
+## Fire crew and ambulance modes; cordons that always come; smoke; fire hurts (2026-12-12)
+
+*"Make the fire engine and ambulance playable ... in their own special mode, a bit like Be the Police ... don't make it so you can
+play on multiplayer ... relatively often, there's a fire. You spawn at the fire station ... with an ambulance ... same oftenness ...
+severe car crash ... you just sit there and wait for it to be loaded on ... then you have to drive to the hospital ... with the fire
+engine, make it so you can control the actual hose, either using touchpad, or mouse, or on a phone like a joystick, and make it good
+sensitivity."* (game/servicemode.js)
+- Single player now has FIRE CREW and AMBULANCE beside the other two (no car to choose; map and weather as ever). Not on the
+  multiplayer screen. Played as the open world is: nobody is wanted, no coins, no score; the traffic's pursuits are switched off.
+- Fire crew: you start on the station's apron, the other two engines in their bays. A fire 15 s in, then 30-55 s after each is out,
+  called in within a few seconds; the route on the map. The roof cannon follows the mouse pointer (the ground under it, 6-46 m from
+  the engine) and fires while the left button is held; a ring shows where the water lands. On a phone, a HOSE stick next to the pedals:
+  held it sprays, pushed it swings the aim round and out (squared, so a small push is a fine adjustment), and a new touch starts on the
+  nearest flames. Measured: 1.6 a second over 6.5 m had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s;
+  0.7 over 5 m lost ground to a fourteen-square one. 0.8 over 5 m. The aim first met a flat plane at the engine's height and put
+  the water 9 m off a fire down a bank; it is stepped down the camera ray onto the real ground now.
+- Ambulance: a bad crash every 30-55 s, 320-900 m off, out of sight: two cars, one into the other's side, hazards on, smoking. Your own
+  hurt drivers come to you as calls too (Emergency.callEMS), queued if you are busy. Stop within 15 m for 10 s while they are loaded
+  (moving off pauses it), then to the hospital doors for 3 s. The wrecks go once nobody is looking.
+- Both: Q or SIRENS for lights and siren; traffic pulls over for you as for a police player. The chase camera sits back 6.5 m further
+  for the fire engine and 3.4 m for the ambulance (on the fire engine's ladder otherwise). Started in the bay, the camera was inside
+  the station: you start out on the apron (the ambulance in front of its canopy).
+- Tested: both from the menu and on all three maps; a whole ambulance call (crash, loading, hospital, delivered, wrecks cleared); the
+  hose by mouse on Wexbury and by stick on Haldon in a phone-sized window.
+
+*"Sometimes when a fire happens, the police roadblock doesn't appear."* A fire is up to 34 m from its road; a cordon was only made
+within 26, and none on a side with less than 22 m of road before a junction, and none at all if the spot stayed in view for 90 s. Now:
+every fire; 55 m out along the roads, on through a junction by the straightest road; and if the spot is in view for 8 s, the car is
+put down out of sight further out (90-330 m) and drives in with its lights on, put across the road with its cones the moment nobody
+is looking (20 s at most). Wexbury: both built, 14 cones each.
+
+*"They could just go forwards to get out of the way ... and then once the fire engines have come past, then they should just go
+backwards. They don't need to kind of go round in a weird pattern."* Straight on, nose first, to just over the kerb (4.2 m on a 9 m
+road), held there, then straight back: measured 4.4 m on, heading unchanged, and back to its place. It makes way for you too, in the
+fire engine or ambulance with lights on.
+
+*"The cones look a little bit too small, and there's loads of them, a bit messily placed. It needs to be bigger and more proper."*
+1 m tall (0.75) with a black foot and two white bands, 1.8 m apart (1 m) in one line across, and a three-cone taper each side (four):
+14 a cordon, about 20 before.
+
+*"Sometimes the fire engines also pile up, so one will just stop in the middle of the road and it's not spraying right, and then the
+other one will come behind it and just start ramming it."* An engine in reach of the fire that is held up behind another (or you), or
+has stood still 2 s, stops and sprays from where it is. And one still on its way home from the last fire is turned round for the next
+(they were left out, so a fire could get none).
+
+*"One of the police cars that was in the police roadblock got destroyed, but then it didn't show it was destroyed on my map. Then I
+hit it a few more times, and then it vanished."* The cordon's car was not on the map at all; it is now, as a patrol car. A wrecked
+police car (any) is a grey cross where it lies rather than nothing.
+
+*"If you go through the fire, you take a small amount of damage, or if you sit in the fire, you start taking quite a lot."* 4% a
+second at first rising to 14% after 4 s in it: through a square at speed about 2%, ten seconds in it most of a car.
+
+*"Just add smoke when cars are damaged, my car, etc. ... make sure it doesn't affect performance too much. Just have 2 smoking cars."*
+game/carsmoke.js: from 55% damage, out of the bonnet, darker the worse it is; the two worst within 170 m of the camera only, 90 puffs
+in one draw.
+
+*"If I hit the civilian car and they're injured, then it shouldn't move. And then the paramedics need to go to that location."* It was
+held only by a crash scene, which needs you not wanted, so wanted it drove on, or went once you were far enough off. A hurt driver's
+car is now held where it stopped, hazards on, not pulled over for sirens and not taken away, until the ambulance has been (7 minutes
+at most); a second hurt driver is no longer ignored while another call is waiting; and a call made while the ambulance is out is
+asked again until it comes. Tested wanted, you 600 m off: it stayed (0.3 m) and the ambulance went to it.
+
+allmaps city, Wexbury, Haldon, daily: 0 errors.

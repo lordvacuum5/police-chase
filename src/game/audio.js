@@ -1916,7 +1916,7 @@ export class GameAudio {
     }
     // Your own, switched on with Q: heard as a car 60 m off, the wail -- right
     // on top of you it would drown the engine and the radio.
-    if (player.isPolice && player.sirenOn && nearest > 60) { nearest = 60; blip = false; sirenCar = player; }
+    if ((player.isPolice || player.isService) && player.sirenOn && nearest > 60) { nearest = 60; blip = false; sirenCar = player; }
     if (nearest < 190) {
       this.sirenPhase += dt;
 

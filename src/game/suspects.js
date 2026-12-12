@@ -711,6 +711,8 @@ export class Suspects {
   /** Watching for traffic offences: a hit on a police car, or one sat in its way. */
   _spotOffences(dt) {
     const g = this.game, d = g.dispatcher;
+    // In the fire engine or the ambulance (Game.serviceMode): the traffic's pursuits are nothing to do with you.
+    if (g.serviceMode) return;
     const now = performance.now();
     // And now and then one that just goes for it in front of a patrol car --
     // the country's version of a red light, since Haldon Vale has none: "very,

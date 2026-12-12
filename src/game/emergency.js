@@ -46,8 +46,15 @@ const REPATH = 10;
 const CALL_CORNER = 30;
 /** After coming off its route, this long at a crawl, s. */
 const LOST_CRAWL = 2.5;
-/** A fire this near a road has it closed: a police car and cones CORDON_OUT m either side, put down out of sight. */
-const CORDON_NEAR = 26, CORDON_OUT = 55;
+/**
+ * A fire this near a road has it closed: a police car and cones CORDON_OUT m either side, put down out of sight. Every fire now: they are
+ * no more than FIRE_ROAD (34) from one, and 26 left some with none ("sometimes when a fire happens, the police roadblock doesn't appear").
+ */
+const CORDON_NEAR = 46, CORDON_OUT = 55;
+/** In view all this long, s: the car drives in from further out instead (Emergency._driveInCordon). */
+const CORDON_SEEN_WAIT = 8;
+/** The cones: radius and height, m; out from the car, m; apart across the road, m. A real one is 0.75-1 m; these were 0.75 at 1 m apart. */
+const CONE_R = 0.34, CONE_H = 1.0, CONE_OUT = 5.5, CONE_GAP = 1.8;
 /** A cordon's car pulls aside for a responder coming through within this, m. */
 const CORDON_MAKE_WAY = 70;
 /** A cordon's officer knows a car it has in plain view within this, m. */
@@ -93,6 +100,8 @@ const BURN_OUT_AFTER = 300;
 const AMB_EVERY = [150, 330];
 
 const FLAMES_PER = 5;
+/** In the fire: damage a second at first, at most, and how long to get there, s (Emergency._burn). */
+const BURN_RATE = 0.04, BURN_MAX = 0.14, BURN_RAMP = 4;
 /**
  * The roads they take: down an alley only if there is truly no other way. Wexbury's fire engine was routed down Pump Alley (7 m)
  * and spent a minute and a half wedged at the mouth of it.
@@ -117,16 +126,23 @@ export class Emergency {
     this.cordons = [];
     const lm = game.landmarks;
     if (!lm || window.__noEmergency) return;
+    const mine = game.serviceMode;
     if (lm.hospital && lm.hospital.site) {
       const h = lm.hospital;
-      this.ambulance = new Responder(game, 'ambulance', spot(h, 18.5, -1.5));
+      this.hospital = h;
+      /** Where the ambulance parks, and where yours starts and delivers (game/servicemode.js). */
+      this.ambulanceBay = spot(h, 18.5, -1.5);
+      // Yours, when you are the ambulance: no second one of the computer's.
+      if (mine !== 'ambulance') this.ambulance = new Responder(game, 'ambulance', this.ambulanceBay);
     }
     if (lm.fire && lm.fire.site) {
       const f = lm.fire;
       this.station = f;
       // Three, one in front of each bay: "just keep the 3 fire engines just there. You don't need to spawn the other 2 in." Made at the
       // station when called, they appeared in front of a player waiting there.
-      for (const u of [-6, -12, 0]) this.engines.push(new Responder(game, 'fireengine', spot(f, u, -6)));
+      // With you in one (Game.serviceMode), the other two: yours is the middle bay's.
+      this.engineBays = [-6, -12, 0].map((u) => spot(f, u, -6));
+      for (const [i, b] of this.engineBays.entries()) if (!(mine === 'fireengine' && i === 0)) this.engines.push(new Responder(game, 'fireengine', b));
     }
     this._buildFx();
   }
@@ -140,6 +156,8 @@ export class Emergency {
   callEMS(at, who, unit, forV = null) {
     const g = this.game, a = this.ambulance;
     if (forV) forV.emsReported = true;
+    // You are the ambulance (Game.serviceMode): the call is yours.
+    if (g.service && g.service.kind === 'ambulance') return g.service.emsCall(at, forV);
     if (!a || !a.v || a.v.removed || a.state !== 'home') return false;
     const road = g.roadName(at);
     if (who === 'officer' && unit) {
@@ -205,7 +223,7 @@ export class Emergency {
       if (v.isPolice) {
         // Put out of it by a big smash: one that was all but wrecked already and only knocked is left where it is.
         if (v.disabled && !this.pending.some((c) => c.v === v)) this.pending.push({ at, v, who: 'officer', unit, t: 2 + Math.random() * 3 });
-      } else if (near && !this.pending.length) {
+      } else if (near && !(v.injured && !v.treated) && !this.pending.some((c) => c.v === v)) {
         // Hurt: the driver cannot ring anybody. Somebody who saw it does, after a while; or, with nobody about, the first car to come
         // past it. "There were no other cars nearby. Like, how did they know? Because if the driver was injured, they're not going to
         // be going to call police, are they? Or EMS." The hit and run waits on the same call (Crashes, `injured`).
@@ -232,12 +250,42 @@ export class Emergency {
   _planCordon(f) {
     const s = this._sprayRoad(f.x, f.z);
     if (!s || s.dist > CORDON_NEAR) return;
-    const e = s.edge;
     for (const sgn of [-1, 1]) {
-      const along = Math.max(8, Math.min(e.length - 8, s.along + sgn * CORDON_OUT));
-      if (Math.abs(along - s.along) < 22) continue;
-      this.cordonPlan.push({ edge: e, along, sgn, wait: 90 });
+      // Along the roads, on through a junction if the fire's road runs out first: a fire near the end of a short road had no room for
+      // one (it skipped any less than 22 m out), "sometimes when a fire happens, the police roadblock doesn't appear".
+      const at = this._walkOut(s.edge, s.along, sgn, CORDON_OUT);
+      if (at) this.cordonPlan.push({ edge: at.edge, along: at.along, sgn: at.sgn, wait: CORDON_SEEN_WAIT });
     }
+  }
+
+  /**
+   * `dist` m along the roads from `along` on `e`, going `sgn` (+1: towards e.b); through a junction by the straightest road on. As far as
+   * a dead end allows if that is 30 m or more; else null.
+   */
+  _walkOut(e, along, sgn, dist) {
+    const gr = this.game.graph;
+    let left = dist;
+    for (let guard = 0; guard < 6; guard++) {
+      const room = sgn > 0 ? e.length - along : along;
+      if (room - 8 >= left) return { edge: e, along: along + sgn * left, sgn };
+      const nodeId = sgn > 0 ? e.b : e.a, node = gr.nodes[nodeId];
+      const dir = gr.edgeDirection(e, sgn > 0 ? e.length - 0.5 : 0.5, { x: 0, z: 1 });
+      const dx = dir.x * sgn, dz = dir.z * sgn;
+      let best = null, bd = -0.2;
+      for (const id of node ? node.edges : []) {
+        const o = gr.edges[id];
+        if (!o || o === e || o.dead || o.cut || o.kind === 'alley' || o.kind === 'track' || o.width < 6 || o.length < 20) continue;
+        const os = o.a === nodeId ? 1 : -1;
+        const od = gr.edgeDirection(o, os > 0 ? 0.5 : o.length - 0.5, { x: 0, z: 1 });
+        const dot = (od.x * dx + od.z * dz) * os;
+        if (dot > bd) { bd = dot; best = { o, os }; }
+      }
+      const used = dist - left + Math.max(0, room - 8);
+      left -= Math.max(0, room);
+      if (!best) return used >= 30 && room > 8 ? { edge: e, along: sgn > 0 ? e.length - 8 : 8, sgn } : null;
+      e = best.o; sgn = best.os; along = sgn > 0 ? 0 : e.length;
+    }
+    return null;
   }
 
   _cordonUpdate(dt) {
@@ -248,15 +296,25 @@ export class Emergency {
       for (const c of this.cordonPlan.slice()) {
         c.wait -= 0.5;
         const p = g.graph.pointAt(c.edge, c.along);
-        if (c.wait <= 0 || !this.fire) { this.cordonPlan.splice(this.cordonPlan.indexOf(c), 1); continue; }
-        if (g.seenByAnyone({ x: p.x, y: 0, z: p.z })) continue;
-        this.cordonPlan.splice(this.cordonPlan.indexOf(c), 1);
-        const k = this._buildCordon(c, p);
-        if (k) this.cordons.push(k);
+        const drop = () => this.cordonPlan.splice(this.cordonPlan.indexOf(c), 1);
+        if (!this.fire) { drop(); continue; }
+        if (!g.seenByAnyone({ x: p.x, y: 0, z: p.z })) {
+          drop();
+          const k = this._buildCordon(c, p);
+          if (k) this.cordons.push(k);
+          continue;
+        }
+        // In view all along (you at the fire, looking down the road): the car comes in from further out, out of sight, lights on, and the
+        // cones go down once it is there. It was never made at all after 90 s of being looked at.
+        if (c.wait <= 0) {
+          drop();
+          const k = this._driveInCordon(c, p);
+          if (k) this.cordons.push(k);
+        }
       }
       // Taken away once the fire is out and nobody is looking.
       for (const k of this.cordons.slice()) {
-        if (this.fire || g.seenByAnyone({ x: k.x, y: 0, z: k.z })) continue;
+        if (this.fire || g.seenByAnyone({ x: k.x, y: 0, z: k.z }) || (k.v && !k.v.removed && g.seenByAnyone(k.v.position))) continue;
         this._removeCordon(k);
       }
     }
@@ -270,52 +328,116 @@ export class Emergency {
     }
   }
 
-  /** The car and the cones, at `p` on the road (`c.sgn`: which way from the fire it lies). */
-  _buildCordon(c, p) {
+  /** The car (at `carAt`, to drive in: no cones yet; else in place, across the road) and the cones, at `p` (`c.sgn`: away from the fire). */
+  _buildCordon(c, p, carAt = null) {
     const g = this.game, e = c.edge, w = e.width;
     // Out: away from the fire along the road. Across: the road's left, looking out.
     const ox = p.tx * c.sgn, oz = p.tz * c.sgn, nx = -oz, nz = ox;
     const gy = (x, z) => (g.roadY ? g.roadY(x, z, e) : g.groundAt(x, z));
     const heading = Math.atan2(ox, oz) + Math.PI * 0.4;
-    const v = g.createVehicle('patrol', 'patrol', { x: p.x, y: gy(p.x, p.z) + 0.95, z: p.z }, heading, { police: true, spawn: true });
+    const at = carAt || { x: p.x, z: p.z, heading };
+    const v = g.createVehicle('patrol', 'patrol', { x: at.x, y: gy(at.x, at.z) + 0.95, z: at.z }, at.heading, { police: true, spawn: true });
     if (!v) return null;
     v.lampPhase = Math.random();
     v.onCall = true;
     v.setVelocity({ x: 0, y: 0, z: 0 });
     v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     const k = {
-      x: p.x, z: p.z, ox, oz, width: w, v, cones: [], state: 'block', driver: new Driver(v, SKILL.regular),
-      block: { x: p.x, z: p.z, heading },
-      // Aside: in to the kerb on the fire's side of the cones, along the road.
-      aside: { x: p.x - ox * 9 + nx * (w * 0.5 - 1.7), z: p.z - oz * 9 + nz * (w * 0.5 - 1.7) },
-      clearFor: 0,
+      x: p.x, z: p.z, ox, oz, width: w, v, cones: [], state: carAt ? 'arrive' : 'block', driver: new Driver(v, SKILL.regular),
+      block: { x: p.x, z: p.z, heading }, clearFor: 0, edge: e, gy, arriveFor: 0,
+      // Out of the way: straight on, nose first, to the kerb, and then straight back. "They could just go forwards to get out of the way
+      // ... and then once the fire engines have come past, then they should just go backwards. They don't need to kind of go round in
+      // a weird pattern." (It drove itself round to a spot by the kerb and back, three-point turns and all.) Across the road at 0.4 of a
+      // half-turn, its front corner then stops just over the kerb and the middle of the road is open.
+      clearBy: Math.max(2.2, Math.min(4.2, w * 0.5 - 1.2)),
     };
-    // Cones a few metres out, kerb to kerb but for the middle the car covers.
-    if (!this._coneGeo) this._coneGeo = new THREE.ConeGeometry(0.3, 0.75, 7);
-    const mat = g.coneMaterial();
-    const half = w * 0.5 - 0.5;
+    if (!carAt) this._layCones(k);
+    return k;
+  }
+
+  /**
+   * The cones: one straight line kerb to kerb CONE_OUT m out, CONE_GAP apart, with the car's width open in the middle; and a short taper
+   * of three in from each kerb. "The cones look a little bit too small, and there's loads of them, a bit messily placed. It needs to be
+   * bigger and more proper." They were 0.75 m, a metre apart, and a four-cone taper each side: 20 or so to a cordon.
+   */
+  _layCones(k) {
+    const g = this.game, w = k.width, ox = k.ox, oz = k.oz, nx = -oz, nz = ox;
+    if (!this._coneGeo) this._coneGeo = coneGeometry();
+    if (!this._coneMat) this._coneMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const half = w * 0.5 - 0.6;
     const cone = (out, u) => {
-      const cx = p.x + ox * out + nx * u, cz = p.z + oz * out + nz * u;
-      const mesh = new THREE.Mesh(this._coneGeo, mat);
+      const cx = k.x + ox * out + nx * u, cz = k.z + oz * out + nz * u;
+      const mesh = new THREE.Mesh(this._coneGeo, this._coneMat);
       mesh.castShadow = true;
       g.scene.add(mesh);
-      k.cones.push({ mesh, body: addCone(g.world, cx, gy(cx, cz) + 0.02, cz, 0.3, 0.75) });
+      const body = addCone(g.world, cx, k.gy(cx, cz) + 0.01, cz, CONE_R, CONE_H);
+      body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+      const t = body.translation();
+      mesh.position.set(t.x, t.y, t.z);
+      k.cones.push({ mesh, body });
     };
-    // A line across a metre apart, the car's width left open; and from each kerb a taper in towards it, so it reads from a way off.
-    const n = Math.max(1, Math.round(half * 2));
-    for (let i = 0; i <= n; i++) { const u = -half + (2 * half * i) / n; if (Math.abs(u) > 2.2) cone(5, u); }
-    for (const side of [-1, 1]) for (let i = 1; i <= 4; i++) cone(5 + i * 4, side * (half - ((5 - i) / 5) * Math.max(0, half - 2.6)));
-    return k;
+    const n = Math.max(2, Math.round((2 * half) / CONE_GAP));
+    for (let i = 0; i <= n; i++) {
+      const u = -half + (2 * half * i) / n;
+      if (Math.abs(u) > 2.4) cone(CONE_OUT, u);
+    }
+    for (const side of [-1, 1]) for (let i = 1; i <= 3; i++) cone(CONE_OUT + i * 5, side * (half - (i / 4) * Math.max(0, half - 2.6)));
+  }
+
+  /** In view: the car put down out of sight further out along the road, to drive in to the cordon. */
+  _driveInCordon(c, p) {
+    const g = this.game;
+    for (let d = 90; d <= 330; d += 40) {
+      const at = this._walkOut(c.edge, c.along, c.sgn, d);
+      if (!at) break;
+      const q = g.graph.pointAt(at.edge, at.along);
+      if (g.seenByAnyone({ x: q.x, y: 0, z: q.z })) continue;
+      // Facing back towards the fire, in the lane on its left.
+      const fx = -q.tx * at.sgn, fz = -q.tz * at.sgn;
+      const put = { x: q.x - fz * at.edge.width * 0.22, z: q.z + fx * at.edge.width * 0.22, heading: Math.atan2(fx, fz) };
+      const k = this._buildCordon(c, p, put);
+      if (!k) continue;
+      const pts = g.graph.pathToPoint(put.x, put.z, fx, fz, { x: p.x, z: p.z }, 0, Infinity, 0, 9);
+      if (pts && pts.length > 1) k.driver.setPath(pts);
+      return k;
+    }
+    return null;
   }
 
   /** Out of the way while a responder comes through; back across the road once it has. */
   _cordonCar(k, dt) {
-    const v = k.v;
+    const v = k.v, g = this.game;
     if (!v || v.removed || v.disabled) return;
     if (this._cordonSees(k)) { this._handOver(k); return; }
-    const coming = [this.ambulance, ...this.engines].some((r) => {
-      if (!r || !r.v || r.v.removed || (r.state !== 'going' && r.state !== 'back')) return false;
-      if (dist2(r.v.position.x, r.v.position.z, k.x, k.z) > CORDON_MAKE_WAY) return false;
+    if (k.state === 'arrive') {
+      // On its way in: along the road to the spot, then put across the road with its cones down the moment nobody is looking (or after
+      // 20 s, looked at or not).
+      const gap = dist2(v.position.x, v.position.z, k.x, k.z);
+      k.driver.avoid(g.vehicles, dt, null);
+      if (gap > 7 && k.driver.hasPath) { v.setControls(k.driver.followPath(dt, Math.min(16, 3 + gap * 0.3))); return; }
+      if (gap > 7) { v.setControls(k.driver.driveTo({ x: k.x, z: k.z }, 6, dt)); return; }
+      v.setControls({ throttle: 0, brake: v.forwardSpeed > 0.4 ? 1 : 0, steer: 0, handbrake: v.speed < 0.5 ? 1 : 0 });
+      k.arriveFor += dt;
+      if (v.speed < 1 && (k.arriveFor > 20 || !g.seenByAnyone(v.position))) {
+        const b = k.block;
+        v.teleport({ x: b.x, y: k.gy(b.x, b.z) + 0.95, z: b.z }, b.heading);
+        v.setVelocity({ x: 0, y: 0, z: 0 });
+        if (v.gear < 0) v.gear = 1;
+        this._layCones(k);
+        k.state = 'block';
+      }
+      return;
+    }
+    const coming = [this.ambulance, ...this.engines, ...this._playerResponder()].some((r) => {
+      const rv = r && r.v;
+      if (!rv || rv.removed) return false;
+      if (dist2(rv.position.x, rv.position.z, k.x, k.z) > CORDON_MAKE_WAY) return false;
+      if (r.isPlayer) {
+        // You in the fire engine or the ambulance, lights on, heading for it.
+        const dx = k.x - rv.position.x, dz = k.z - rv.position.z, d = Math.hypot(dx, dz) || 1;
+        return !!rv.sirenOn && (dx * rv.forward.x + dz * rv.forward.z) / d > 0.5 && rv.speed > 2;
+      }
+      if (r.state !== 'going' && r.state !== 'back') return false;
       const d = r.driver, pts = d.path || [];
       for (let i = d.pathIndex; i < Math.min(pts.length, d.pathIndex + 40); i++) if (dist2(pts[i].x, pts[i].z, k.x, k.z) < 8) return true;
       return false;
@@ -323,15 +445,29 @@ export class Emergency {
     k.clearFor = coming ? 0 : k.clearFor + dt;
     if (coming) k.state = 'aside';
     else if (k.state === 'aside' && k.clearFor > 4) k.state = 'back';
-    const to = k.state === 'aside' ? k.aside : k.state === 'back' ? k.block : null;
-    if (!to) return;
-    const gap = dist2(v.position.x, v.position.z, to.x, to.z);
-    if (gap < 1.5) {
-      v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
-      if (k.state === 'back') k.state = 'block';
+    if (k.state === 'block') { v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 }); return; }
+    // How far on from its place across the road, along its own nose.
+    const f = { x: Math.sin(k.block.heading), z: Math.cos(k.block.heading) };
+    const on = (v.position.x - k.block.x) * f.x + (v.position.z - k.block.z) * f.z;
+    const slow = v.speed < 2.2;
+    if (k.state === 'aside') {
+      if (on < k.clearBy - 0.25) v.setControls({ throttle: slow ? 0.45 : 0, brake: 0, steer: 0, handbrake: 0 });
+      else v.setControls({ throttle: 0, brake: v.forwardSpeed > 0.3 ? 1 : 0, steer: 0, handbrake: v.speed < 0.4 ? 1 : 0 });
       return;
     }
-    v.setControls(k.driver.driveTo({ x: to.x, z: to.z }, Math.min(4, 1 + gap * 0.4), dt));
+    // Back: straight back the way it came (the brake is reverse once stopped).
+    // (Off the brake a little early: it rolls back about 0.6 m more, and stopping at 0.25 left it 0.9 m past its place.)
+    if (on > 0.7) v.setControls({ throttle: 0, brake: slow ? 0.8 : 0, steer: 0, handbrake: 0 });
+    else {
+      v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+      if (v.speed < 0.4) { k.state = 'block'; if (v.gear < 0) v.gear = 1; }
+    }
+  }
+
+  /** You, in the fire engine or the ambulance (Game.serviceMode), as a responder a cordon makes way for. */
+  _playerResponder() {
+    const p = this.game.player;
+    return p && p.isService && !p.removed ? [{ v: p, isPlayer: true }] : [];
   }
 
   /**
@@ -397,7 +533,13 @@ export class Emergency {
       if (c.t > 0) continue;
       this.pending.splice(this.pending.indexOf(c), 1);
       if (c.who === 'officer') this.callEMS(c.at, 'officer', c.unit && c.unit.vehicle && !c.unit.vehicle.removed ? c.unit : null);
-      else this.callEMS(c.at, 'public', this._nearestUnit(c.at), c.v);
+      else if (!this.callEMS(c.at, 'public', this._nearestUnit(c.at), c.v) && c.v && c.v.injured && !c.v.treated && !c.v.removed && !(c.tries > 30)) {
+        // The ambulance out on another call: asked again in a while, so somebody does come (it was dropped, and the car waited for
+        // nobody).
+        c.t = 10;
+        c.tries = (c.tries || 0) + 1;
+        this.pending.push(c);
+      }
     }
   }
 
@@ -550,8 +692,9 @@ export class Emergency {
     let k = 0;
     for (const e of this.engines) {
       if (k >= n) break;
-      if (e.state !== 'home' || !e.v || e.v.removed) continue;
-      e.send({ x: f.x, z: f.z }, 0, true, k * ENGINE_GAP);
+      // On its way home from the last one too: turned round, not left out (fires come often in the fire crew's mode).
+      if ((e.state !== 'home' && e.state !== 'back') || !e.v || e.v.removed || e.v.disabled) continue;
+      e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? k * ENGINE_GAP : 0);
       k++;
     }
   }
@@ -652,6 +795,7 @@ export class Emergency {
 
   update(dt) {
     if (!this.game.player) return;
+    this._burn(dt);
     this._watchHits();
     this._calls(dt);
     this._cordonUpdate(dt);
@@ -661,6 +805,25 @@ export class Emergency {
     this._fireUpdate(dt);
     this._ambientUpdate(dt);
     this._drawFx(dt);
+  }
+
+  /**
+   * You in the fire: through it, a little damage; sat in it, a lot. "If you go through the fire, you take a small amount of damage, or if
+   * you sit in the fire, you start taking quite a lot of damage." BURN_RATE a second at first, up to BURN_MAX after BURN_RAMP s in it:
+   * through a square at 15 m/s is about 2%, ten seconds in it most of a car.
+   */
+  _burn(dt) {
+    const g = this.game, p = g.player, f = this.fire;
+    if (!f || !p || p.isAircraft || p.removed || g.outcome) { this.inFire = 0; return; }
+    let hot = false;
+    for (const c of f.cells.values()) {
+      if (c.burning && c.heat > 0.2 && Math.abs(c.x - p.position.x) < CELL * 0.75 && Math.abs(c.z - p.position.z) < CELL * 0.75) { hot = true; break; }
+    }
+    if (!hot) { this.inFire = Math.max(0, (this.inFire || 0) - dt * 2); return; }
+    if (!(this.inFire > 0) && g.hud) g.hud.toast('YOU ARE IN THE FIRE');
+    this.inFire = (this.inFire || 0) + dt;
+    const rate = BURN_RATE + (BURN_MAX - BURN_RATE) * Math.min(1, this.inFire / BURN_RAMP);
+    if (p.applyDamage) p.applyDamage(rate * dt);
   }
 
   /** How many of the game's vehicles are these (not counted against the police's limit: Game.carCount). */
@@ -742,7 +905,8 @@ export class Emergency {
   /** Each engine's roof cannon turned to the square it is spraying, and home to the front when not. */
   _aimCannons(dt) {
     const k = Math.min(1, dt * 3);
-    for (const e of this.engines) {
+    // Yours (game/servicemode.js) too, quicker to follow the aim: it is your hand on it.
+    for (const e of this.playerJet ? [...this.engines, this.playerJet] : this.engines) {
       const c = e.cannon;
       if (!c || !e.v || e.v.removed) continue;
       let yaw = 0, pitch = -0.12;
@@ -758,8 +922,9 @@ export class Emergency {
       }
       let dy = yaw - c.yaw.rotation.y;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      c.yaw.rotation.y += dy * k;
-      c.pitch.rotation.x += (pitch - c.pitch.rotation.x) * k;
+      const kk = e === this.playerJet ? Math.min(1, dt * 12) : k;
+      c.yaw.rotation.y += dy * kk;
+      c.pitch.rotation.x += (pitch - c.pitch.rotation.x) * kk;
     }
   }
 
@@ -850,6 +1015,7 @@ export class Emergency {
     // Water from each engine spraying.
     const wp = this._waterP;
     const jets = this.engines.filter((e) => e.spraying && e.target && e.v && !e.v.removed);
+    if (this.playerJet && this.playerJet.spraying && this.playerJet.v && !this.playerJet.v.removed) jets.push(this.playerJet, this.playerJet);
     let wEmit = jets.length * 90 * dt;
     for (const o of wp) {
       if (o.life > 0) {
@@ -889,7 +1055,7 @@ let cannonParts = null;
  * a red body, a gooseneck up to a tapered steel barrel, a brass nozzle. Turned to the fire (Emergency._aimCannons). The model is a
  * glTF of unknown units and orientation, so its roof and front are measured from its own outline.
  */
-function addCannon(v) {
+export function addCannon(v) {
   const view = v.view;
   if (!view) return null;
   if (!cannonParts) {
@@ -1210,6 +1376,19 @@ class Responder {
     this.unstuck = (this.unstuck || 0) + 1;
   }
 
+  /** Another fire engine (yours too) stopped or crawling just ahead, in the way. */
+  _heldUp(em) {
+    const v = this.v, p = this.game.player;
+    const others = [...em.engines.map((o) => o.v), p && p.isService === 'fireengine' ? p : null];
+    for (const ov of others) {
+      if (!ov || ov === v || ov.removed || ov.speed > 2.5) continue;
+      const dx = ov.position.x - v.position.x, dz = ov.position.z - v.position.z;
+      const ahead = dx * v.forward.x + dz * v.forward.z, side = Math.abs(dx * v.forward.z - dz * v.forward.x);
+      if (ahead > 0 && ahead < 24 && side < 4.5) return true;
+    }
+    return false;
+  }
+
   _hold() {
     const v = this.v, moving = v.forwardSpeed > 0.5;
     v.setControls({ throttle: 0, brake: moving ? 1 : 0, steer: 0, handbrake: moving ? 0 : 1 });
@@ -1231,6 +1410,12 @@ class Responder {
         const c = em.nearestBurning(v.position.x, v.position.z);
         if (!c) { this.goHome(); return; }
         const inReach = !!em.nearestBurning(v.position.x, v.position.z, REACH - 4);
+        // In reach and held up behind another engine, or stopped there a moment for whatever reason: spray from where it is. "One will
+        // just stop in the middle of the road and it's not spraying right, and then the other one will come behind it and just start
+        // ramming it and just trying to get past. What it should do is this should kind of spread out, and then they should all kind of
+        // start firing their hoses."
+        this.slowFor = inReach && v.speed < 1.2 ? (this.slowFor || 0) + dt : 0;
+        if (inReach && (this.slowFor > 2 || this._heldUp(em))) { this.state = 'there'; this._hold(); return; }
         if (inReach && v.speed < 4 && this.aim && dist2(v.position.x, v.position.z, this.aim.x, this.aim.z) < 25) { this.state = 'there'; this._hold(); return; }
         if (!this.aim || !em.nearestBurning(this.aim.x, this.aim.z, REACH - 4)) {
           this.aim = em.sprayFrom(this, v.position);
@@ -1288,6 +1473,47 @@ class Responder {
 }
 
 // ------------------------------------------------------------------ pieces
+
+/**
+ * A traffic cone CONE_H tall, centred as its collider is (Rapier's cone: its middle at the body): a square black foot, an orange body,
+ * two white reflective bands. One geometry, coloured by vertex, so a cordon's cones are one material.
+ */
+function coneGeometry() {
+  const h = CONE_H, r = CONE_R, y0 = -h / 2;
+  const at = (y) => r * (1 - (y / h) * 0.92);
+  const parts = [];
+  const band = (a, b, colour) => {
+    const g = new THREE.CylinderGeometry(at(b), at(a), b - a, 16, 1, true);
+    g.translate(0, y0 + (a + b) / 2, 0);
+    parts.push([g, colour]);
+  };
+  const orange = new THREE.Color(0xe8551a), white = new THREE.Color(0xf2f2f2), black = new THREE.Color(0x1d1d1f);
+  band(0.05, 0.38, orange);
+  band(0.38, 0.5, white);
+  band(0.5, 0.62, orange);
+  band(0.62, 0.7, white);
+  band(0.7, h, orange);
+  const foot = new THREE.BoxGeometry(r * 2.3, 0.05, r * 2.3);
+  foot.translate(0, y0 + 0.025, 0);
+  parts.push([foot, black]);
+  let n = 0;
+  const flat = parts.map(([g, c]) => { const ng = g.index ? g.toNonIndexed() : g; n += ng.attributes.position.count; return [ng, c]; });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let o = 0;
+  for (const [g, c] of flat) {
+    const p = g.attributes.position, q = g.attributes.normal;
+    for (let i = 0; i < p.count; i++, o++) {
+      pos.set([p.getX(i), p.getY(i), p.getZ(i)], o * 3);
+      nor.set([q.getX(i), q.getY(i), q.getZ(i)], o * 3);
+      col.set([c.r, c.g, c.b], o * 3);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
 
 function points(scene, n, map, colour, size, opacity, blending) {
   const geo = new THREE.BufferGeometry();

@@ -1371,7 +1371,21 @@ export class Hud {
     for (const u of [...dispatcher.units, ...onSuspect, ...extra]) {
       // A wrecked unit is out of the pursuit; leaving it on the map just
       // makes you plan around a car that is never coming.
-      if (!u.vehicle || u.vehicle.disabled || u.vehicle.removed) continue;
+      if (!u.vehicle || u.vehicle.removed) continue;
+      // Wrecked: a grey cross where it lies, not a live dot and not nothing. "One of the police cars that was in the police roadblock got
+      // destroyed, but then it didn't show it was destroyed on my map. Then I hit it a few more times, and then it vanished from my map."
+      if (u.vehicle.disabled) {
+        if (u.vehicle === player) continue;
+        const q = toMap(u.vehicle.position.x, u.vehicle.position.z);
+        if (q.x < -20 || q.y < -20 || q.x > W + 20 || q.y > W + 20) continue;
+        ctx.strokeStyle = 'rgba(150,156,166,0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(q.x - 5, q.y - 5); ctx.lineTo(q.x + 5, q.y + 5);
+        ctx.moveTo(q.x + 5, q.y - 5); ctx.lineTo(q.x - 5, q.y + 5);
+        ctx.stroke();
+        continue;
+      }
       // Your own car, on the board as a unit in the daily's Lone Unit (Game.selfUnit), is already the
       // arrow: it was also drawn as another player's ringed dot. "I could see on the mini map ... the
       // little blue dot like you can see it in multiplayer."
@@ -1421,6 +1435,29 @@ export class Hud {
         ctx.lineTo(p.x + tr * 16, p.y - tf * 16);
         ctx.stroke();
       }
+    }
+
+    // ---- the police cars closing the road at a fire (game/emergency.js cordons) ----
+    // Police cars like any other, on the map as patrol cars, and a grey cross once wrecked.
+    const em = this.game.emergency;
+    for (const k of em ? em.cordons : []) {
+      const v = k.v;
+      if (!v || v.removed) continue;
+      const q = toMap(v.position.x, v.position.z);
+      if (q.x < -20 || q.y < -20 || q.x > W + 20 || q.y > W + 20) continue;
+      if (v.disabled) {
+        ctx.strokeStyle = 'rgba(150,156,166,0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(q.x - 5, q.y - 5); ctx.lineTo(q.x + 5, q.y + 5);
+        ctx.moveTo(q.x + 5, q.y - 5); ctx.lineTo(q.x - 5, q.y + 5);
+        ctx.stroke();
+        continue;
+      }
+      ctx.fillStyle = '#4ea3ff';
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 7, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // ---- other players' helicopters ----

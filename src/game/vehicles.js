@@ -573,6 +573,8 @@ export const SPECS = {
     mass: 4000,
     frontWeight: 0.55,
     dims: { w: 2.4, h: 2.6, l: 7.0 },
+    // Driven by you (game/servicemode.js): the chase view further back and up for its 7 m, or it filled the screen.
+    chaseFit: { back: 3.4, up: 1.3, look: 0 },
     // The model's middle is behind the centre of mass (more weight on the front axle): its box measured 0.61 m back of it.
     // Centred, the box stuck out that far in front of the bonnet: "when I went in front of the fire engine ... the game thinks
     // it's much longer than it actually is."
@@ -627,6 +629,8 @@ export const SPECS = {
     mass: 6500,
     frontWeight: 0.55,
     dims: { w: 2.5, h: 2.8, l: 10.0 },
+    // Driven by you (game/servicemode.js): back and up for its 10 m. The car's distance put the camera on its ladder.
+    chaseFit: { back: 6.5, up: 2.6, look: 0 },
     // The model's middle is behind the centre of mass (more weight on the front axle): its box measured 0.91 m back of it.
     // Centred, the box stuck out that far in front of the bonnet: "when I went in front of the fire engine ... the game thinks
     // it's much longer than it actually is."

@@ -191,6 +191,16 @@ const onBig = (at) => !!(at && at.edge && at.edge.elevated && LANES[at.edge.kind
 /** Level six: a traffic car this far from everyone, m, and out of sight, is gone (none come in its place). */
 const LOCK_GONE = 60;
 
+/** Its driver hurt and not yet seen to by the ambulance (Emergency._watchHits); let go after HURT_KEEP s whatever happens. */
+const HURT_KEEP = 420;
+function hurt(c) {
+  const v = c.v;
+  if (!v || !v.injured || v.treated) return false;
+  const g = window.__game;
+  if (v._injuredAt !== undefined && g && g.clock - v._injuredAt > HURT_KEEP) { v.injured = false; return false; }
+  return true;
+}
+
 export class Traffic {
   constructor(game) {
     this.game = game;
@@ -233,7 +243,7 @@ export class Traffic {
     // Gone: far off, or wrecked or stuck -- and in every case out of sight.
     for (const c of this.cars.slice()) {
       // In a crash with you (game/crashes.js), or being taken (game/steal.js): stays till that is over.
-      if (c.crash || c.taking) continue;
+      if (c.crash || c.taking || hurt(c)) continue;
       const p = c.v.position;
       const far = nearest(p);
       // Up on a raised road it may be further off before it goes: it can have come into being out there.
@@ -281,6 +291,21 @@ export class Traffic {
     // the player can see; only sleeping waits for nobody to be looking.
     const simRange = window.__trafficSim || map.trafficSim || SIM_RANGE;
     for (const c of this.cars) {
+      // Its driver hurt (Emergency._watchHits) and not yet seen to: where it stopped, hazards on, whatever comes past with its lights on,
+      // and never taken away. "If I hit the civilian car and they're injured, then it shouldn't move. And then the paramedics need to go
+      // to that location." It drove on, or was pulled over to the verge for the sirens, or went once you were far enough off: when you
+      // were wanted no crash scene held it (Crashes._allowed), and nothing else did.
+      if (hurt(c)) {
+        c.v.hazards = true;
+        if (!c.v.dormant) {
+          const moving = c.v.forwardSpeed > 0.4 || c.v.forwardSpeed < -0.4;
+          c.v.setControls({ throttle: 0, brake: moving ? 1 : 0, steer: 0, handbrake: moving ? 0 : 1 });
+          if (c.v.gear < 0) c.v.gear = 1;
+          c.v.reverseHold = 0;
+        }
+        c.inWay = null;
+        continue;
+      }
       // In a crash with you (game/crashes.js): onto the verge as for blue lights, hazards on, and stopped there; never into reverse.
       if (c.crash) {
         if (!c.v.dormant) {
@@ -706,7 +731,8 @@ export class Traffic {
     // anybody's wanted level, so the open world's traffic gets out of the way
     // of a car on a call too.
     const me = g.player;
-    return !!(me && me.isPolice && me.sirenOn && me !== v && coming(me));
+    // You in a police car, or in the fire engine or the ambulance (Game.serviceMode), siren on.
+    return !!(me && (me.isPolice || me.isService) && me.sirenOn && me !== v && coming(me));
   }
 
   _drive(c, dt) {
