@@ -123,7 +123,7 @@ def clip(s):
 
 def speakers(f, t):
     """As voiceFor() there; more than one where the caller may be either."""
-    if re.search(r'India 99|Air support', t, re.I):
+    if re.search(r'India 99|Air support', t, re.I) or re.match(r'Mayday', t, re.I):
         return ['air']
     if re.match(r'(Control\b|All units\b)', t, re.I):
         return ['control']

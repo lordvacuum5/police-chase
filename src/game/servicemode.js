@@ -201,7 +201,8 @@ export class ServiceMode {
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
         const what = f.kind === 'building' ? 'Building fire' : 'Forest fire';
-        if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
+        if (f.kind === 'plane') g.hud.notice('MAJOR INCIDENT', `Plane down ${g.roadName({ x: f.x, z: f.z })}, wreckage alight. Every crew is going: get there and put it out.`, 9);
+        else if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
         else g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
         if (s) g.hud.setNav(s.x, s.z);
       }
@@ -612,7 +613,8 @@ export class ServiceMode {
     const road = g.roadName(c.at);
     if (c.kind === 'fire') {
       if (g.hud) {
-        if (c.tr.train) g.hud.notice('MAJOR INCIDENT', `Train crash ${road}, people trapped. Wait up the road till the fire crews have it out.`, 9);
+        if (c.tr.plane) g.hud.notice('MAJOR INCIDENT', `Plane down ${road}, people trapped. Wait up the road till the fire crews have it out.`, 9);
+        else if (c.tr.train) g.hud.notice('MAJOR INCIDENT', `Train crash ${road}, people trapped. Wait up the road till the fire crews have it out.`, 9);
         else g.hud.notice('FIRE', `Building fire ${road}, someone trapped. Wait up the road till the fire crews have it out.`, 7);
         g.hud.setNav(c.stage.x, c.stage.z);
       }

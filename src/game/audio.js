@@ -252,7 +252,8 @@ export function speakable(text) {
 
 /** Which of the three speakers a line of dispatch belongs to. */
 function voiceFor(text) {
-  if (/India 99|Air support/i.test(text)) return 'air';
+  // And a pilot's Mayday (game/planecrash.js), in the same voice.
+  if (/India 99|Air support|^Mayday/i.test(text)) return 'air';
   if (/^Control\b|^All units\b/i.test(text)) return 'control';
   // "U3 responding, northbound" -- a callsign at the front means a unit, and
   // a police player has one of those like everybody else.
@@ -2091,7 +2092,7 @@ export class GameAudio {
       if (f.cells) for (const c of f.cells.values()) if (c.burning) lit++;
       const d = Math.hypot(f.x - player.position.x, f.z - player.position.z);
       const size = Math.min(1, 0.35 + lit * 0.08);
-      if (lit > 0 || f.kind === 'train') want = Math.pow(1 - clamp01(d / 160), 1.6) * size * this.duck;
+      if (lit > 0 || f.major) want = Math.pow(1 - clamp01(d / 160), 1.6) * size * this.duck;
     }
     if (rec) {
       // Heard from about 160 m, a little louder the more of it is alight; the roar's own swell is in the recording.

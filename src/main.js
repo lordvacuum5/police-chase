@@ -98,6 +98,7 @@ import { GameAudio } from './game/audio.js';
 import { CarSmoke } from './game/carsmoke.js';
 import { ServiceMode } from './game/servicemode.js';
 import { PoliceJobs } from './game/policejobs.js';
+import { PlaneCrash } from './game/planecrash.js';
 import { Commentary } from './game/commentary.js';
 import { Phrasebook } from './game/phrases.js';
 import { vertexColorMaterial, shinyVertexMaterial } from './util/meshbuild.js';
@@ -421,7 +422,7 @@ const BUSTED_STAND = 2.5;
 const LIFT_DRAG = 2.5;
 
 /** The radio lines heard in the fire engine or the ambulance (Game.radio), by their phrasebook key. */
-const SERVICE_RADIO = /^(ems|fire|train|crashService|crashInjured|crashAttend|crashScene|crashFound|crashHitRun)/;
+const SERVICE_RADIO = /^(ems|fire|train|plane|crashService|crashInjured|crashAttend|crashScene|crashFound|crashHitRun)/;
 /** And those not heard as the police: a crash, a fire, an ambulance call that is not yours. */
 const POLICE_SKIP = /^(ems|fire|train|crash)/;
 
@@ -619,6 +620,8 @@ class Game {
     this.honks = new Honks(this);
     // Be the Police: a crash or a fire as your job now and then (game/policejobs.js).
     this.policeJobs = this.soloPolice && !this.serviceMode ? new PoliceJobs(this) : null;
+    // Now and then, very rarely, a plane coming down (game/planecrash.js).
+    this.planeCrash = new PlaneCrash(this);
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
     this._gatherFogCull();
@@ -3009,6 +3012,22 @@ class Game {
    * Only where the force is run: a police player in someone else's game has no
    * officers on their machine to ask.
    */
+  /** A plane coming down now, in front of you: as PlaneCrash would pick, whatever the odds. */
+  _planeNow() {
+    const em = this.emergency, pc = this.planeCrash;
+    if (session.active) { this.hud.toast('NO PLANE CRASH IN A SHARED GAME'); return; }
+    if (this.daily) { this.hud.toast('NO PLANE CRASH IN THE DAILY'); return; }
+    // The P of it paused the game: carry on.
+    this.paused = false;
+    if (!em || !pc || pc.flight) return;
+    // Whatever is burning put out first, and the last wreck taken away.
+    if (em.fire) { for (const c of em.fire.cells.values()) { c.burning = false; c.heat = 0; } em._fireUpdate(0); }
+    em._clearWreck();
+    window.__planeNow = true;
+    pc.wait = 0;
+    this.hud.toast('PLANE');
+  }
+
   _trainCrashNow() {
     const em = this.emergency;
     if (session.active && !session.isHost) { this.hud.toast('TRAIN CRASH: ONLY ON THE HOST'); return; }
@@ -3020,126 +3039,6 @@ class Game {
     if (!em.startTrainCrash()) { this.hud.toast('NO CROSSING OUT OF SIGHT'); return; }
     em.fire.reportAt = 0.5;
     this.hud.toast('TRAIN CRASH');
-  }
-
-  _policeReport() {
-    if (session.active && !session.isHost) {
-      this.hud.toast('POLICE REPORT: ONLY ON THE HOST');
-      return;
-    }
-    const p = this.player;
-    const r1 = (x) => Math.round(x * 10) / 10;
-    const units = [];
-    for (const u of this.dispatcher.units) {
-      const v = u.vehicle;
-      if (!v || !u.trace || !u.trace.length) continue;
-      const near = dist2(v.position.x, v.position.z, p.position.x, p.position.z) < 250;
-      const recent = u.trace.slice(-30);
-      const still = recent.length >= 30 && recent.every((s) => s.kph < 5);
-      if (!near && !still) continue;
-      const pts = (a, every) => (a || []).filter((_, k) => k % every === 0)
-        .map((q) => [r1(q.x), r1(q.z), q.dir < 0 ? -1 : undefined].filter((x) => x !== undefined));
-      units.push({
-        callsign: u.callsign, kind: u.kind, role: u.role, still,
-        at: [r1(v.position.x), r1(v.position.z)],
-        heading: Math.round(Math.atan2(v.forward.x, v.forward.z) * 57.3),
-        plan: u._lp ? pts(u._lp.pts, 2) : null,
-        route: u.driver.hasPath ? pts(u.driver.path, 3).slice(0, 60) : null,
-        nearby: boxesNear(this, v.position.x, v.position.z, 25)
-          .map((b) => [r1(b.x), r1(b.z), r1(b.hx), r1(b.hz), Math.round(Math.atan2(b.s, b.c) * 57.3)]),
-        trace: u.trace,
-      });
-    }
-    const report = {
-      what: 'police-chase police report',
-      when: new Date().toISOString(),
-      map: this.mapDef && this.mapDef.id,
-      clock: r1(this.clock || 0),
-      wanted: this.heat.tier,
-      player: {
-        at: [r1(p.position.x), r1(p.position.z)],
-        heading: Math.round(Math.atan2(p.forward.x, p.forward.z) * 57.3),
-        kph: Math.round(p.speed * 3.6),
-      },
-      units,
-    };
-    const blob = new Blob([JSON.stringify(report)], { type: 'application/json' });
-    const a = document.createElement('a');
-    const stamp = report.when.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    a.href = URL.createObjectURL(blob);
-    a.download = `police-report-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    // Said plainly that the box the browser may put up is ours: "I did see a
-    // save thing pop up, so I pressed cancel, because I thought that was like
-    // a shortcut key ... save the game on my computer."
-    this.hud.toast(units.length
-      ? `POLICE REPORT · ${units.length} CAR${units.length === 1 ? '' : 'S'} · CLICK SAVE IF ASKED`
-      : 'POLICE REPORT · NO POLICE NEAR · CLICK SAVE IF ASKED');
-  }
-
-  /**
-   * The player's own driving, ten times a second for the last minute, with
-   * where every police car near them was at the same moment. See _driveReport.
-   */
-  _recordDrive(dt) {
-    const p = this.player;
-    if (!p || this.paused) return;
-    this._driveT = (this._driveT || 0) + dt;
-    if (this._driveT < 0.1) return;
-    this._driveT = 0;
-    if (!this._drive) this._drive = [];
-    const r1 = (x) => Math.round(x * 10) / 10;
-    const c = p.controls || {};
-    let road = 0, paved = 0;
-    for (const w of p.wheels || []) { if (w.surface === 1) road++; else if (w.surface === 2) paved++; }
-    const police = [];
-    for (const u of this.dispatcher.units) {
-      const v = u.vehicle;
-      if (!v || dist2(v.position.x, v.position.z, p.position.x, p.position.z) > 200) continue;
-      police.push([u.callsign, r1(v.position.x), r1(v.position.z), Math.round(v.speed * 3.6)]);
-    }
-    this._drive.push({
-      t: r1(this.clock || 0), x: r1(p.position.x), z: r1(p.position.z),
-      head: Math.round(Math.atan2(p.forward.x, p.forward.z) * 57.3),
-      kph: Math.round(p.speed * 3.6), slip: r1(p.slipAngleBody), yaw: r1(p.yawRate),
-      th: r1(c.throttle || 0), br: r1(c.brake || 0), st: r1(c.steer || 0), hb: r1(c.handbrake || 0),
-      road, paved, wanted: this.heat.tier, police,
-    });
-    if (this._drive.length > 600) this._drive.shift();
-  }
-
-  /**
-   * Type `log`: save the last minute of your own driving.
-   *
-   * "Is there any way that I can show you how I drive and you try to make the
-   * police like drive a bit like how I drive?" Where you were, how fast, which
-   * way you were pointing and how sideways, what your hands were doing, how
-   * many wheels were on the road and how many on the pavement -- and where each
-   * police car within 200 m was at the same moment, so a corner you took and a
-   * corner they took can be laid over each other. Saved as
-   * `my-driving-<date>-<time>.json`; nothing is sent anywhere.
-   */
-  _driveReport() {
-    const report = {
-      what: 'police-chase driving log',
-      when: new Date().toISOString(),
-      map: this.mapDef && this.mapDef.id,
-      car: this.player && this.player.spec && this.player.spec.name,
-      samples: this._drive || [],
-    };
-    const blob = new Blob([JSON.stringify(report)], { type: 'application/json' });
-    const a = document.createElement('a');
-    const stamp = report.when.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    a.href = URL.createObjectURL(blob);
-    a.download = `my-driving-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    this.hud.toast(`DRIVING LOG · ${Math.round(report.samples.length / 10)} S · CLICK SAVE IF ASKED`);
   }
 
   /**
@@ -3284,7 +3183,6 @@ class Game {
     dt = this._slowMoCheck(dt);
 
     this._trackPerformance(dt);
-    this._recordDrive(dt);
     this._handleKeys();
     this.touch.frame();
     // A paused game runs no frames, so the engine note would otherwise hang on
@@ -3407,7 +3305,8 @@ class Game {
     }
     if (i.tapped('KeyP')) this.paused = !this.paused;
     // E in the garage bay: the next colour (Garage.canSpray, Game.respray).
-    if (i.tapped('KeyE') && this.canRespray) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
+    // Not the E of `plane` (_planeNow).
+    if (i.tapped('KeyE') && this.canRespray && !i.word.endsWith('plane')) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
     if (i.tapped('KeyH')) this.hud.toggleHelp();
     // In a replay, C goes round the replay's own views as well: see Replay.cycleView.
     if (i.tapped('KeyC')) {
@@ -3419,7 +3318,7 @@ class Game {
     // Lights and siren on your own police car. "Can we add on the phone like
     // a tiny button at the side named sirens, and it can turn off and on the
     // sirens ... and on keyboard ... Is Q a good key?" Q is bound to nothing,
-    // sits by WASD, and no typed shortcut (five, st, log) has one in it.
+    // sits by WASD, and no typed shortcut (five, train, plane) has one in it.
     // The phone's SIRENS button presses it (core/touch.js).
     const me = this.player;
     // F, not in a police car: take the car you are stopped beside (game/steal.js). "Yeah, swap cars to lose them."
@@ -3444,7 +3343,7 @@ class Game {
     // N, not M: M is the menu, and was checked first, so muting could never happen.
     // Not the N of `train` (_trainCrashNow).
     // (tapped() uses the tap up: asked once.)
-    const nKey = i.tapped('KeyN'), ofTrain = nKey && i.word.endsWith('train');
+    const nKey = i.tapped('KeyN'), ofTrain = nKey && (i.word.endsWith('train') || i.word.endsWith('plan'));
     if ((nKey || i.tapped('Mute')) && this.audio && !ofTrain) {
       // Said out loud on screen, not just written to the radio log -- the log
       // is hidden now, so muting was a key press with no visible answer at
@@ -3461,15 +3360,10 @@ class Game {
     }
     // Up only, and not in the daily challenge: see _wantedShortcut.
     if (!this.daily) this._wantedShortcut(i);
-    // Two letters, not a key: "make sure the key is like really hard to press
-    // and no one else is in accidentally press it." It was `stuck`; then
-    // "can you make it that I have to type in ST? Because it's easier." T is
-    // bound to nothing, so S-then-T only happens on purpose.
-    if (i.typed('st')) this._policeReport();
-    // "Is there any way that I can show you how I drive?" L, O and G do
-    // nothing else in the game, and R -- which "drive" would have needed --
-    // respawns the car.
-    if (i.typed('log')) this._driveReport();
+    // `st` (the police report) and `log` (the driving log) are gone: "Remember the log and st? Remove them because you don't need to do
+    // them anymore."
+    // "Can you make it that if I type in plain, then it spawns the jet?" (game/planecrash.js; `plane`.)
+    if (i.typed('plane')) this._planeNow();
     // "When I type train, can you make it so it just instant spawns the train crash?" (Not the R of it: that would hop the car.)
     if (i.typed('train')) this._trainCrashNow();
     if (i.tapped('KeyR') && !i.word.endsWith('tr')) {
@@ -4551,6 +4445,7 @@ class Game {
         if (this.service) this.service.update(dt);
         if (this.policeJobs) this.policeJobs.update(dt);
         if (this.honks) this.honks.update(dt);
+        if (this.planeCrash) this.planeCrash.update(dt);
       } else {
         this.heat.update(dt, hunted, this.dispatcher);
         this._checkProvocation(dt);
@@ -4565,6 +4460,7 @@ class Game {
         // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
         if (this.service) this.service.update(dt);
         if (this.honks) this.honks.update(dt);
+        if (this.planeCrash) this.planeCrash.update(dt);
         if (!this.service) this.steal.update(dt);
         this.jobs.update(dt);
         this.lockdown.update(dt);

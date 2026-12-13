@@ -85,7 +85,10 @@ export class PoliceJobs {
     const g = this.game, road = g.roadName(j.at);
     this.job = { ...j, t: 0, there: false, cones: null };
     // The same lines as everybody hears for it (so the voice pack has them), let through as yours.
-    if (j.kind === 'fire') {
+    if (j.kind === 'fire' && j.f && j.f.major) {
+      // Control's call for it is everyone's (Emergency._trainCall), and heard as the police.
+      if (g.hud) g.hud.notice('MAJOR INCIDENT', `${j.f.kind === 'plane' ? 'Plane down' : 'Train crash'} ${road}. Get there and close the roads.`, 8);
+    } else if (j.kind === 'fire') {
       g.say('fireReport', [
         (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
         (x) => `Control, all units, smoke and flames seen ${x.road}. Fire crews are on their way.`,

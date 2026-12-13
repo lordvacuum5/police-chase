@@ -12878,3 +12878,32 @@ And obviously that means that the ambulance sometimes has to wait for the fire e
 (Emergency.startCarFire): reported in 4 s, the engines go as to any fire, and the ambulance, yours or not, waits (Emergency.carAlight,
 "Car on fire · wait for the fire crews"). Checked as the police on Wexbury: head-on alight, 3 engines out, fire put out, then the
 ambulance treated them and left.
+
+### A plane coming down
+
+*"Have the plane actually like come down and crash in like loads and loads of different places ... make the plane model really good
+... have like a captain sort of Mayday, we're going down, and it has like smoke coming out of it ... try and make the spawning of the
+plane very rare ... But try and make it so it ... comes into your field of view."* game/planecrash.js. Not before 10 minutes, then a 1
+in 25 chance a minute, and 45 minutes between two; never in the daily or a shared game. Type `plane` for one now (`window.__planeNow`).
+
+Where: a field 12-22 m off a road (so the hoses reach), 160 m out to 55% of the fog's reach (snow's fog ends at 460 m, and at 520 m
+one came down unseen), in front of the camera, not near a building and not within 200 m of the last 6 on this map (localStorage
+`pc.planes.<map>`). Failing that, on a road ahead, then wider. The flight is a curve that passes through a point about 300 m straight
+ahead of the camera halfway down, wherever it lands. Aimed straight at the site, it was never on screen when the site was off to the
+side (Wexbury's terraced streets in snow), and an earlier version came in from behind the camera. 21 s from 230 m up, nose dropping,
+rolling over, the left engine alight and trailing black smoke. A Mayday from "Skyline four two seven" in the helicopter's voice, and a
+jet roar with a failing whine.
+
+*"A massive explosion sound as it hits the ground and breaks into ... a few pieces."* resources/sounds/plane-crash-explosion.wav: two
+public-domain Wikimedia Commons recordings ("Explosion 10.ogg", "Explosion-LS100155.ogg"), pitched down and layered with a sub
+thump and a 6 s rumble, 7 s, 22 kHz mono. Heard late with distance (343 m/s) and duller far off. A fireball, a smoke cloud, scorched
+ground, the camera shaken. The plane breaks into four (nose, tail, each wing with its engine) and 26 bits, thrown on the way it was
+going. The four come to rest and become solid.
+
+*"Whatever any ambulance service or fire engine is doing, just cancel it and send everything there and spawn extra police units."* A
+major incident as the train crash is (`f.major`): every engine, every ambulance whatever it was doing (its casualty waits;
+`window.__oldMajorAmb`), two rings of roadblocks, the helicopter, every patrolling car, and 4 more police cars put on roads 150-400 m
+out. The burning spots are only where a hose reaches from the road.
+
+The `st` (police report) and `log` (driving log) shortcuts are gone: *"Remember the log and st? Remove them because you don't need to
+do them anymore."* With `plane`, the P (pause), the N (mute) and the E (respray) in it do nothing.

@@ -345,7 +345,7 @@ export class Emergency {
     // Not on top of you, not across the map: nearest to 400 m.
     ok.sort((a, b) => Math.abs(dist2(a.x, a.z, p.x, p.z) - 400) - Math.abs(dist2(b.x, b.z, p.x, p.z) - 400));
     const cr = ok[0];
-    const f = this.fire = { kind: 'train', t: 0, big: true, cells: new Map(), called: false, out: false, x: cr.x, z: cr.z, spots: [] };
+    const f = this.fire = { kind: 'train', major: true, t: 0, big: true, cells: new Map(), called: false, out: false, x: cr.x, z: cr.z, spots: [] };
     this._buildWreck(rw, cr, f);
     f.size = f.spots.length;
     // Most of it alight from the start: "fire all over it".
@@ -365,6 +365,46 @@ export class Emergency {
       stage: { x: st.x, z: st.z }, door: { x: sr ? sr.x : cr.x, z: sr ? sr.z : cr.z } };
     f.reportAt = 6;
     this._trainAt = g.clock;
+    return true;
+  }
+
+  /**
+   * A plane down (game/planecrash.js), its pieces settled where they fell: a major incident as a train crash is (f.major), burning
+   * where the hoses reach from the road beside it, someone trapped in the front of it. False with a fire already going.
+   */
+  startPlaneCrash(at, pieces, extra = []) {
+    const g = this.game;
+    if (this.fire || this.wreck || !this.engines.length) {
+      for (const p of pieces) { g.scene.remove(p.mesh); g.world.removeRigidBody(p.body); }
+      for (const m of extra) g.scene.remove(m);
+      return false;
+    }
+    const f = this.fire = { kind: 'plane', major: true, t: 0, big: true, cells: new Map(), called: false, out: false, x: at.x, z: at.z, spots: [] };
+    this.wreck = { cars: pieces.map((p) => ({ mesh: p.mesh, body: p.body, x: p.x, y: p.y, z: p.z, yaw: p.yaw })), rw: null, extra };
+    const seen = new Set();
+    for (const p of pieces) for (const o of p.along) {
+      const r = this._sprayRoad(o.x, o.z);
+      if (!r || r.dist > REACH - 4) continue;
+      const ci = Math.round(o.x / CELL), cj = Math.round(o.z / CELL), key = `${ci},${cj}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      f.spots.push({ key, i: ci, j: cj, x: o.x, z: o.z, y: p.y, tall: 1, row: 1 });
+    }
+    // Nothing near enough a road (not expected: the site is within 30 m of one): the middle of it, all the same.
+    if (!f.spots.length) f.spots.push({ key: 'plane', i: 0, j: 0, x: at.x, z: at.z, y: at.gy + 2, tall: 1, row: 1 });
+    f.size = f.spots.length;
+    for (const o of f.spots) if (Math.random() < 0.85) f.cells.set(o.key, { ...o, heat: 0.55, burning: true, phase: Math.random() * 10 });
+    const top = pieces.find((p) => p.name === 'front') || pieces[0] || { x: at.x, y: at.gy + 2, z: at.z, yaw: 0 };
+    const sr = this._sprayRoad(at.x, at.z);
+    const e = sr.edge, along = sr.along;
+    const st = pointAlong(e, Math.max(2, Math.min(e.length - 2, along + (along + 28 < e.length - 2 ? 28 : -28))));
+    f.ambAt = [20, -20, 30].map((d) => {
+      const a = Math.max(2, Math.min(e.length - 2, along + d)), q = g.graph.pointAt(e, a), side = e.width * 0.5 - 1.6;
+      return { x: q.x - q.tz * side * Math.sign(d), z: q.z + q.tx * side * Math.sign(d) };
+    });
+    f.trapped = { x: top.x, y: top.y + 0.6, z: top.z, yaw: top.yaw, state: 'trapped', left: 0, max: 0, train: true, plane: true,
+      stage: { x: st.x, z: st.z }, door: { x: sr.x, z: sr.z } };
+    f.reportAt = 2;
     return true;
   }
 
@@ -411,7 +451,8 @@ export class Emergency {
     const W = this.wreck, g = this.game;
     if (!W) return;
     for (const c of W.cars) { g.scene.remove(c.mesh); g.world.removeRigidBody(c.body); }
-    W.rw.off = W.wasOff;
+    for (const m of W.extra || []) g.scene.remove(m);
+    if (W.rw) W.rw.off = W.wasOff;
     this.wreck = null;
   }
 
@@ -431,7 +472,13 @@ export class Emergency {
    */
   _trainCall(f) {
     const g = this.game, road = g.roadName({ x: f.x, z: f.z });
-    g.say('trainCrash', [
+    if (f.kind === 'plane') {
+      g.say('planeCrash', [
+        (x) => `Control, all units, major incident. A passenger aircraft has come down ${x.road}. All fire, ambulance and police units respond.`,
+        (x) => `Control, all units, declaring a major incident. Aircraft down ${x.road}, wreckage burning, casualties reported. Every available unit to attend.`,
+        (x) => `Control, all units, plane crash ${x.road}. All fire crews, all ambulances, every police unit to attend now.`,
+      ], { road }, true, { every: 1, final: true });
+    } else g.say('trainCrash', [
       (x) => `Control, all units, major incident. A train has derailed ${x.road} and is on fire, persons trapped. All fire, ambulance and police units respond.`,
       (x) => `Control, all units, declaring a major incident. Derailed train ${x.road}, carriages alight, casualties reported. Every available unit to attend.`,
       (x) => `Control, all units, train crash ${x.road}, carriages on their side and burning. All fire crews, all ambulances, police to close the roads.`,
@@ -445,7 +492,11 @@ export class Emergency {
     if (g.service && g.service.kind === 'ambulance' && g.service.fireCall) g.service.fireCall(tr, f);
     let k = 0;
     for (const a of this.ambulances) {
-      if (!['home', 'back', 'parking'].includes(a.state) || !a.v || a.v.removed || a.v.disabled) continue;
+      // Whatever it is doing, dropped: "whatever any ambulance service or fire engine is doing, just cancel it and send everything
+      // there". Its call's casualty waits (the car stays hurt till another comes). (`window.__oldMajorAmb`: only those free.)
+      const free = ['home', 'back', 'parking'].includes(a.state);
+      if ((!free && window.__oldMajorAmb) || !a.v || a.v.removed || a.v.disabled) continue;
+      if (!free) { a.forV = null; a.onDone = null; a.rescue = null; a.fire = false; }
       const along = { x: tr.stage.x + (k % 2 ? 6 : -6) * Math.floor((k + 1) / 2), z: tr.stage.z };
       a._parking = null;
       a.send(window.__oldAmbAt ? (k ? along : tr.stage) : f.ambAt[k % f.ambAt.length], 1e9, false, a.state === 'home' ? k * ENGINE_GAP : 0);
@@ -465,11 +516,11 @@ export class Emergency {
   /** Where a train crash is, while it burns and has been called in: for the dispatcher, which sends every patrol car to it. */
   majorPoint() {
     const f = this.fire;
-    if (f && f.kind === 'train' && f.called) return { x: f.x, z: f.z };
+    if (f && f.major && f.called) return { x: f.x, z: f.z };
     // Out, and still there until the ambulance has been: "after the fire's been put out, the police cars still don't wait until the
     // ambulance gets there". As the cordons (CORDON_HOLD at most).
     const l = this._lastFire;
-    if (l && l.kind === 'train' && l.trapped && l.trapped.state === 'safe' && this.game.clock - (this._outAt || 0) < CORDON_HOLD) return { x: l.x, z: l.z };
+    if (l && l.major && l.trapped && l.trapped.state === 'safe' && this.game.clock - (this._outAt || 0) < CORDON_HOLD) return { x: l.x, z: l.z };
     return null;
   }
 
@@ -1204,7 +1255,7 @@ export class Emergency {
       if (c.wall || c.roof) c.char = Math.min(1, (c.char || 0) + dt / 40);
       if (c.heat > 0.6 && Math.random() < SPREAD * dt) {
         if (f.kind === 'building') this._spreadSlot(f, c.i);
-        else if (f.kind === 'train' || f.kind === 'car') {
+        else if (f.major || f.kind === 'car') {
           const o = f.spots[Math.floor(Math.random() * f.spots.length)];
           if (!f.cells.has(o.key)) f.cells.set(o.key, { ...o, heat: 0.2, burning: true, phase: Math.random() * 10 });
         } else {
@@ -1214,7 +1265,7 @@ export class Emergency {
       }
       if (c.heat <= 0.06) { c.burning = false; c.heat = 0; }
     }
-    if (!f.called && f.t >= f.reportAt && f.kind === 'train') {
+    if (!f.called && f.t >= f.reportAt && f.major) {
       f.called = true;
       this._trainCall(f);
     } else if (!f.called && f.t >= f.reportAt) {
@@ -1251,12 +1302,12 @@ export class Emergency {
     const tr = f.trapped;
     // A train's too: "there's no like gauge for the casualties". From the station by road, the base time, and a little for each burning
     // place on the wreck; its ambulances are its own (_trainCall). (`window.__oldTrainGauge`: none.)
-    if (tr && f.called && tr.state === 'trapped' && f.kind === 'train' && !tr.max && !window.__oldTrainGauge) {
+    if (tr && f.called && tr.state === 'trapped' && f.major && !tr.max && !window.__oldTrainGauge) {
       const st = this.station && this.station.site;
       const d = st ? this._roadLength({ x: st.cx, z: st.cz }, { x: f.x, z: f.z }) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
       tr.max = tr.left = window.__trappedTime || (d / TRAPPED_PACE + (window.__trappedBase || TRAPPED_BASE) + TRAPPED_PER * f.spots.length);
     }
-    if (tr && f.called && tr.state === 'trapped' && (f.kind !== 'train' || tr.max)) {
+    if (tr && f.called && tr.state === 'trapped' && (!f.major || tr.max)) {
       if (!tr.max) {
         const st = this.station && this.station.site;
         const d = st ? this._roadLength({ x: st.cx, z: st.cz }, f.face.road) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
@@ -1281,7 +1332,7 @@ export class Emergency {
     }
     if (!burning) {
       if (tr && tr.state === 'trapped') this._collect(tr);
-      if (f.kind === 'train') {
+      if (f.major) {
         this._trainAmbulancesIn(f);
         if (this.game.helicopter) this.game.helicopter.survey = null;
       }
