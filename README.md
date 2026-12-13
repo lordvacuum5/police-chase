@@ -12884,7 +12884,7 @@ ambulance treated them and left.
 *"Have the plane actually like come down and crash in like loads and loads of different places ... make the plane model really good
 ... have like a captain sort of Mayday, we're going down, and it has like smoke coming out of it ... try and make the spawning of the
 plane very rare ... But try and make it so it ... comes into your field of view."* game/planecrash.js. Not before 10 minutes, then a 1
-in 25 chance a minute, and 45 minutes between two; never in the daily or a shared game. Type `plane` for one now (`window.__planeNow`).
+in 25 chance a minute, and 45 minutes between two; never in the daily or a shared game. Type `yiyi` for one now (`window.__planeNow`); it was `plane`, but the P of it opened the pause menu.
 
 Where: a field 12-22 m off a road (so the hoses reach), 160 m out to 55% of the fog's reach (snow's fog ends at 460 m, and at 520 m
 one came down unseen), in front of the camera, not near a building and not within 200 m of the last 6 on this map (localStorage
@@ -12906,4 +12906,10 @@ major incident as the train crash is (`f.major`): every engine, every ambulance 
 out. The burning spots are only where a hose reaches from the road.
 
 The `st` (police report) and `log` (driving log) shortcuts are gone: *"Remember the log and st? Remove them because you don't need to
-do them anymore."* With `plane`, the P (pause), the N (mute) and the E (respray) in it do nothing.
+do them anymore."*
+
+Found while adding it: `Game` had two `spawnPoliceAt` methods, and the second (an exact spot and heading, for roadblocks) replaced
+the first (a road 40-300 m from a point, out of sight). So when the police searched for you away from where you were, each new car
+was put down on the search point itself, turned to the wanted level as if it were a heading (Dispatcher._manageRoster). The first is
+`spawnPoliceNearPoint` now. Checked on Wexbury: five asked for at a point 250 m off, three placed, 74-178 m from it, none in sight
+(two refused, no room).

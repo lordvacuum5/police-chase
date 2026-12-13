@@ -1901,8 +1901,10 @@ class Game {
   /**
    * A police car near `point` -- where a search is -- rather than near you: on a road 40-300 m from it, out of everyone's sight, and
    * no nearer you than spawnPoliceNear would put one. Null if there is nowhere. (Dispatcher._manageRoster, searching.)
+   * Was a second `spawnPoliceAt`, and the exact-spot one further down (roadblocks) replaced it: a search's new car was put down on
+   * the search point itself, turned to the tier as if it were a heading.
    */
-  spawnPoliceAt(point, tier) {
+  spawnPoliceNearPoint(point, tier) {
     if (this.daily || this.carCount() >= this.vehicleLimit - 4) return null;
     const g = this.graph;
     const minYou = (tier === 0 ? 130 : 210) + (this.player ? this.player.speed * SPAWN_WARN * 0.5 : 0);
@@ -3017,8 +3019,6 @@ class Game {
     const em = this.emergency, pc = this.planeCrash;
     if (session.active) { this.hud.toast('NO PLANE CRASH IN A SHARED GAME'); return; }
     if (this.daily) { this.hud.toast('NO PLANE CRASH IN THE DAILY'); return; }
-    // The P of it paused the game: carry on.
-    this.paused = false;
     if (!em || !pc || pc.flight) return;
     // Whatever is burning put out first, and the last wreck taken away.
     if (em.fire) { for (const c of em.fire.cells.values()) { c.burning = false; c.heat = 0; } em._fireUpdate(0); }
@@ -3305,8 +3305,7 @@ class Game {
     }
     if (i.tapped('KeyP')) this.paused = !this.paused;
     // E in the garage bay: the next colour (Garage.canSpray, Game.respray).
-    // Not the E of `plane` (_planeNow).
-    if (i.tapped('KeyE') && this.canRespray && !i.word.endsWith('plane')) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
+    if (i.tapped('KeyE') && this.canRespray) this.respray(((this.player.paint || 0) + 1) % SPRAY_COLOURS.length);
     if (i.tapped('KeyH')) this.hud.toggleHelp();
     // In a replay, C goes round the replay's own views as well: see Replay.cycleView.
     if (i.tapped('KeyC')) {
@@ -3318,7 +3317,7 @@ class Game {
     // Lights and siren on your own police car. "Can we add on the phone like
     // a tiny button at the side named sirens, and it can turn off and on the
     // sirens ... and on keyboard ... Is Q a good key?" Q is bound to nothing,
-    // sits by WASD, and no typed shortcut (five, train, plane) has one in it.
+    // sits by WASD, and no typed shortcut (five, train, yiyi) has one in it.
     // The phone's SIRENS button presses it (core/touch.js).
     const me = this.player;
     // F, not in a police car: take the car you are stopped beside (game/steal.js). "Yeah, swap cars to lose them."
@@ -3343,7 +3342,7 @@ class Game {
     // N, not M: M is the menu, and was checked first, so muting could never happen.
     // Not the N of `train` (_trainCrashNow).
     // (tapped() uses the tap up: asked once.)
-    const nKey = i.tapped('KeyN'), ofTrain = nKey && (i.word.endsWith('train') || i.word.endsWith('plan'));
+    const nKey = i.tapped('KeyN'), ofTrain = nKey && i.word.endsWith('train');
     if ((nKey || i.tapped('Mute')) && this.audio && !ofTrain) {
       // Said out loud on screen, not just written to the radio log -- the log
       // is hidden now, so muting was a key press with no visible answer at
@@ -3362,8 +3361,9 @@ class Game {
     if (!this.daily) this._wantedShortcut(i);
     // `st` (the police report) and `log` (the driving log) are gone: "Remember the log and st? Remove them because you don't need to do
     // them anymore."
-    // "Can you make it that if I type in plain, then it spawns the jet?" (game/planecrash.js; `plane`.)
-    if (i.typed('plane')) this._planeNow();
+    // The plane (game/planecrash.js): `yiyi`. It was `plane`, "pretty hard, and it pops up pause menu and stuff" (the P); Y and I do
+    // nothing else: "Y doesn't do anything, does it? So maybe YI. Do that twice."
+    if (i.typed('yiyi')) this._planeNow();
     // "When I type train, can you make it so it just instant spawns the train crash?" (Not the R of it: that would hop the car.)
     if (i.typed('train')) this._trainCrashNow();
     if (i.tapped('KeyR') && !i.word.endsWith('tr')) {

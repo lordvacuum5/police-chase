@@ -658,10 +658,10 @@ export class Dispatcher {
       // 23 of its 50 that sat over 600 m away. tests/edgechase.js.
       const ahead = this.tier >= 5 && this.knowledge.seen && this.game.carCount() < this.game.vehicleLimit - 4
         && !window.__noRespawn ? this.game.spawnPoliceAhead(target, this.tier, { seenPast: AHEAD_SEEN_PAST }) : null;
-      // Searching, and you are far from where they think you are: the new car comes to the search, not to you (Game.spawnPoliceAt).
+      // Searching, and you are far from where they think you are: the new car comes to the search, not to you (Game.spawnPoliceNearPoint).
       const k = this.knowledge, lost = this.tier > 0 && !k.seen && k.timeSinceSeen >= this.trackSeconds && !window.__oldSearchSpawn;
       const there = !ahead && lost && dist2(k.position.x, k.position.z, target.position.x, target.position.z) > SEARCH_SPAWN_FAR
-        ? this.game.spawnPoliceAt(k.position, this.tier) : null;
+        ? this.game.spawnPoliceNearPoint(k.position, this.tier) : null;
       const u = ahead || there || this.game.spawnPoliceNear(target.position, this.tier);
       if (u) {
         this.units.push(u);
