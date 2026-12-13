@@ -407,6 +407,13 @@ const SIREN_SAMPLES = {
 const SIREN_RATE = { patrol: 1, cruiser: 1.03, interceptor: 1.06, suv: 0.94, van: 0.87, ambulance: 1.16, fireengine: 0.78 };
 /** How loud each is made, as a loop's average level, before distance. */
 const SIREN_LEVEL = 0.55;
+/**
+ * A fire: "download a fire sound ... like a roaring blaze ... not just like a little crackling fire." BigSoundBank's "Gasoline fire #5"
+ * (CC0): 12 s of it well alight (10-23 s in, the last second folded over the start so it loops), mono 22 kHz, brought up to -18 dB
+ * with the odd pop softened. About 70% of its sound is under 400 Hz: a roar, not a crackle.
+ */
+const FIRE_FILE = 'resources/sounds/bigsoundbank-gasoline-fire-loop.wav';
+const FIRE_LEVEL = 0.9;
 
 /**
  * Fold a region of a recording into a seamless mono loop by crossfading the
@@ -2050,6 +2057,25 @@ export class GameAudio {
     this._fireSound(em, player, dt, t);
   }
 
+  /** The fire's loop (FIRE_FILE), silent until a fire is near. Fire-and-forget: without it, no fire sound. */
+  async _loadFire() {
+    this._fireLoading = true;
+    try {
+      const ctx = this.ctx, res = await fetch(FIRE_FILE);
+      if (!res.ok) throw new Error('http ' + res.status);
+      const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.master);
+      src.start();
+      this._fireRec = { src, gain };
+    } catch (e) { /* no fire sound */ }
+  }
+
   /**
    * A fire burning: "Also add fire sounds." A low roar (noise, lowpassed, breathing slowly) and the crackle of wood going, louder
    * the nearer and the more of it alight; heard from about 160 m. (`window.__noFireSound`.)
@@ -2057,13 +2083,22 @@ export class GameAudio {
   _fireSound(em, player, dt, t) {
     const f = em && em.fire;
     let want = 0;
-    // Off until there is a recording: "it sounds awful ... like a roaring blaze." (`window.__fireSynth` to hear it.)
-    if (f && window.__fireSynth) {
+    // The recording (FIRE_FILE) once loaded; the synthesised one was "awful", so it is heard only with `window.__fireSynth`.
+    if (!this._fireRec && !this._fireLoading && !window.__fireSynth) this._loadFire();
+    const rec = this._fireRec && !window.__fireSynth;
+    if (f && (rec || window.__fireSynth)) {
       let lit = 0;
       if (f.cells) for (const c of f.cells.values()) if (c.burning) lit++;
       const d = Math.hypot(f.x - player.position.x, f.z - player.position.z);
       const size = Math.min(1, 0.35 + lit * 0.08);
       if (lit > 0 || f.kind === 'train') want = Math.pow(1 - clamp01(d / 160), 1.6) * size * this.duck;
+    }
+    if (rec) {
+      // Heard from about 160 m, a little louder the more of it is alight; the roar's own swell is in the recording.
+      this._fireRec.gain.gain.setTargetAtTime(want * FIRE_LEVEL, t, 0.3);
+      this.fireLevel = want;
+      if (this._fire) this._fire.gain.gain.setTargetAtTime(0, t, 0.3);
+      return;
     }
     if (!this._fire && want <= 0) return;
     const ctx = this.ctx;

@@ -12807,3 +12807,12 @@ for the offer as before in the fire engine).
 *"Put ambulances and fire engines on the map, and make them flash when they're on a call ... if they're home or not on a call, then just
 make them solid ... the fire engines are red and ambulances are green."* A square each, green or red, flashing while out on a call or
 lit, solid otherwise (`window.__noServiceMap`).
+
+### A roaring fire
+
+*"Download a fire sound ... like a roaring blaze ... not just like a little crackling fire."* BigSoundBank's "Gasoline fire #5" (CC0,
+no credit required; 1050 ml of petrol alight in a 1.5 m ring), saved by the player. 12 s of it well alight (10-23 s in, the last
+second folded over the start so it loops without a seam), mono 22 kHz WAV, 530 KB (the original is 9 MB). About 70% of its sound is
+under 400 Hz, with 1-4 sharp pops a second against 61 in the first seconds of it catching: a roar, not a crackle. Brought up to -18 dB
+with the odd pop softened. Heard from about 160 m, louder the nearer and the more of the fire alight; near a train crash it sits at
+about a siren's level 40 m off. The synthesised one stays behind `window.__fireSynth`.
