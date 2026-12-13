@@ -8,8 +8,8 @@
 // A line with a piece missing is null, and the browser's voice says it as before.
 
 const FILES = 'resources/voice/';
-/** Counted up whenever the packs change: the server lets a browser keep one for a week. */
-const VERSION = 21;
+/** Counted up whenever the packs change (tools/voice/build.py does it): the server lets a browser keep one for a week. */
+const VERSION = 22;
 
 /** Gaps after a piece, s: run straight on (the pieces have a little silence of their own), after a comma, after a sentence. */
 const RUN_ON = -0.045, COMMA = 0.02, STOP = 0.13;
@@ -56,18 +56,33 @@ export class RadioVoice {
   load(name) {
     if (!this.packs.has(name)) {
       this.packs.set(name, null);
+      // Not to be had this time (offline, a dropped connection): forgotten, so the next ask (RadioVoice.retry) fetches it again. It
+      // stayed `null` for good, and the whole session was said in the browser's voice.
+      const failed = () => { this.packs.delete(name); this.failedAt = Date.now(); return false; };
       const p = fetch(`${FILES}${name}.bin?v=${VERSION}`).then((r) => (r.ok ? r.arrayBuffer() : null)).then((buf) => {
-        if (!buf) return false;
+        if (!buf) return failed();
         const b = new Uint8Array(buf);
-        if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PCV1') return false;
+        if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PCV1') return failed();
         const h = new DataView(buf).getUint32(4, true);
         const head = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + h)));
         this.packs.set(name, { head, data: b.subarray(8 + h) });
         return true;
-      }).catch(() => false);
+      }).catch(failed);
       this._loading = Promise.all([this._loading, p]);
     }
     return this._loading;
+  }
+
+  /** Still on its way: a pack asked for and not here yet. */
+  get loading() {
+    for (const v of this.packs.values()) if (!v) return true;
+    return false;
+  }
+
+  /** Those that failed, asked for again: at most every 20 s. */
+  retry(names) {
+    if (this.failedAt && Date.now() - this.failedAt < 20000) return;
+    for (const n of names) if (!this.packs.has(n)) this.load(n);
   }
 
   _find(voice, key) {

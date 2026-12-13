@@ -12725,3 +12725,18 @@ Type `train` for a train crash now (any map with a railway, not in the daily, th
 put out, the last wreck taken away, and the crash called in at once. *"When I type train, can you make it so it just instant spawns
 the train crash?"* Its R does not hop the car and its N does not mute (tapped() uses a tap up, so the N is read once and checked
 against the word). Checked: typed, the crash was called in, no mute, no hop; N on its own still mutes.
+
+### The old voice now and then
+
+*"Occasionally I still hear the old voice ... even on some of the new lines ... Most of the time it's fine, but just occasionally."*
+The old voice is the browser's own: what says a line the recorded packs cannot. With today's packs every one of the 1,113 sample
+lines (tests/radiovoice.js) is said by the packs, so the packs were not short; what was missing was getting them:
+- **An old pack kept.** The server lets a browser keep a pack for a week, under `?v=VERSION`; the packs were rebuilt six times on
+  VERSION 21, so a browser could go on using a week-old pack without the newest lines, and say those in its own voice. Now 22, and
+  tools/voice/build.py counts it up itself whenever a pack it writes has changed.
+- **A pack that failed to come down** (a dropped connection) stayed "loading" for good, and the whole session was the browser's
+  voice. Now forgotten and fetched again (at most every 20 s).
+- **Lines before the pack was in** were said in the browser's voice. Now a line waits for it, as long as it may wait (`window.
+  __oldVoiceWait` for the old way). Checked: with the pack held back, a line waited, nothing was said in the browser's voice, and it
+  went out recorded once the pack was back.
+A line said in the browser's voice with the pack on is kept in `window.__voiceMissed`, to find any that are left.

@@ -182,9 +182,29 @@ def main():
             head['voices'][v][k] = [at, len(s)]
             at += len(b)
         h = json.dumps(head, separators=(',', ':')).encode()
-        with open(os.path.join(OUT, pack + '.bin'), 'wb') as f:
-            f.write(b'PCV1' + struct.pack('<I', len(h)) + h + b''.join(data))
+        blob = b'PCV1' + struct.pack('<I', len(h)) + h + b''.join(data)
+        path = os.path.join(OUT, pack + '.bin')
+        old = open(path, 'rb').read() if os.path.exists(path) else None
+        with open(path, 'wb') as f:
+            f.write(blob)
+        if old != blob:
+            changed.append(pack)
         print(pack, len(sounds), 'clips', round(sum(map(len, sounds)) / RATE), 's', round((at + len(h)) / 1e6, 2), 'MB', flush=True)
 
 
+def bump():
+    """A pack changed: the game's VERSION for the packs (src/game/radiovoice.js) up one, or a browser that has the old one keeps it
+    for a week (the server's cache) and says the newest lines in its own voice: "occasionally I still hear the old voice ... even on
+    some of the new lines". Six rebuilds went out on VERSION 21."""
+    p = os.path.join(HERE, '..', '..', 'src', 'game', 'radiovoice.js')
+    s = open(p, encoding='utf-8').read()
+    m = re.search(r'const VERSION = (\d+);', s)
+    s = s[:m.start()] + 'const VERSION = %d;' % (int(m.group(1)) + 1) + s[m.end():]
+    open(p, 'w', encoding='utf-8', newline='').write(s)
+    print('VERSION', int(m.group(1)) + 1)
+
+
+changed = []
 main()
+if changed:
+    bump()

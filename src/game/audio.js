@@ -1076,6 +1076,7 @@ export class GameAudio {
   loadRadio(map) {
     if (window.__noRecorded || !voicePack()) return null;
     this.recorded = this.recorded || new RadioVoice();
+    this.radioPacks = map ? ['common', map] : ['common'];
     this.recorded.load('common');
     return map ? this.recorded.load(map) : null;
   }
@@ -1085,6 +1086,15 @@ export class GameAudio {
     if (!this.radioQueue.length) return;
     const now = this.ctx.currentTime;
     if (now < this.radioFreeAt) return;
+    // The pack still coming down: the line waits for it (as long as the line may wait), not said in the browser's voice meanwhile.
+    // And one that failed is asked for again.
+    if (this.recorded) {
+      this.recorded.retry(this.radioPacks || ['common']);
+      if (this.recorded.loading && !window.__oldVoiceWait) {
+        this.radioQueue = this.radioQueue.filter((m) => now - m.at <= m.ttl + 6);
+        if (this.radioQueue.some((m) => now - m.at < m.ttl + 5)) return;
+      }
+    }
     // Spoken lines take real time to say, so a busy chase can back up behind
     // one. A call that could not get on the air within a few seconds is about
     // something that has already happened -- "PIT authorised" after the PIT --
@@ -1196,6 +1206,11 @@ export class GameAudio {
       this._endCurrent = () => { line.stop(); finish(); };
       setTimeout(finish, Math.max(0, (line.end - ctx.currentTime) * 1000));
     } else if (this.speech) {
+      // Said in the browser's voice with the pack on: kept, for the console (window.__voiceMissed). "Occasionally I hear the old voice".
+      if (this.recorded && typeof window !== 'undefined') {
+        const w = window.__voiceMissed || (window.__voiceMissed = []);
+        if (w.length < 60) w.push({ text: words, kind, at: Math.round(performance.now() / 1000), packs: [...this.recorded.packs].map(([k, v]) => `${k}:${v ? 'in' : 'loading'}`).join(' ') });
+      }
       const u = new SpeechSynthesisUtterance(words);
       // And if there is genuinely no English voice on this machine, let the
       // engine read it in whatever it does have. Saying the line in the wrong
