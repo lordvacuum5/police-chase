@@ -50,7 +50,9 @@ const HOSE_DOUSE = 0.8;
 // 0.4 and 0.25 too (a few windows, all in the splash at once). After a minute's burning, aim up to 4 m off: 0.12 took 21 s (4
 // windows) and 39 s (9); 0.08, 43 s (4). A forest fire at 0.12 grew to 15 squares in two minutes of spraying and never went out,
 // so forests keep 0.8.
-const HOSE_DOUSE_BUILDING = 0.12;
+// Then: "Maybe it is a bit too hard to put out the fire. Make it how it was. It was quite easy then. I kind of like that maybe."
+// Back to 0.8, as a forest (`window.__hardHose` for 0.12).
+const HOSE_DOUSE_BUILDING = window.__hardHose ? 0.12 : 0.8;
 const HOSE_SPLASH = 5;
 /** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
 const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
@@ -155,8 +157,10 @@ export class ServiceMode {
   }
 
   /** Emergency: the gauge of whoever was trapped ran out before the fire was. */
-  trappedLost() {
+  trappedLost(f) {
     if (this.kind !== 'fireengine') return;
+    // One you passed on is the other crews' to lose, not the end of your run.
+    if (f && this._passed === f) { if (this.game.hud) this.game.hud.toast('The crews you sent were too late', 'warn'); return; }
     this._lose('TOO LATE', `The person trapped did not make it &nbsp;·&nbsp; Fires put out <b>${this.done}</b>`);
   }
 
@@ -184,7 +188,8 @@ export class ServiceMode {
       // Called in quickly: it is you they are calling.
       f.reportAt = Math.min(f.reportAt, 3 + Math.random() * 3);
     }
-    if (f && f.called && this._called !== f) {
+    if (this.offered) this._offerTick(dt);
+    if (f && f.called && this._called !== f && this._mine === f) {
       this._called = f;
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
@@ -195,10 +200,16 @@ export class ServiceMode {
     }
     if (!f && this._fireSeen) {
       // Out (or burnt out).
+      const passed = this._passed === this._fireSeen;
       this._fireSeen = null;
       this._called = null;
-      this.done++;
-      if (g.hud) {
+      this._mine = null;
+      this._passed = null;
+      if (this.offered && this.offered.c.kind === 'fireOffer') this._closeOffer();
+      if (passed) {
+        if (g.hud) g.hud.toast('The fire you passed on is out', 'good');
+      } else this.done++;
+      if (!passed && g.hud) {
         g.hud.clearNav();
         const saved = em.rescue && em.rescue.state !== 'lost';
         if (g.hud.flash) g.hud.flash('FIRE OUT', `${saved ? 'They are safe · ' : ''}Fires put out: <b>${this.done}</b>`, 4);
@@ -696,9 +707,24 @@ export class ServiceMode {
     }
     const touch = document.body.classList.contains('touch');
     for (const s of el.querySelectorAll('small')) s.style.display = touch ? 'none' : '';
-    el.querySelector('.what').textContent = `Serious collision ${road}`;
-    el.querySelector('.far').textContent = `${m.toLocaleString()} m away · one of the other ambulances can go instead`;
+    const pass = el.querySelector('.pass');
+    if (c.kind === 'fireOffer') {
+      // "There's no option to give the fire to another fire engine." And "occasionally ... another fire ... they're not ready to take
+      // the fire yet because they're still dealing with the other fire": with no engine back at the station, it is yours.
+      const free = g.emergency ? g.emergency.freeEngines().length : 0;
+      el.querySelector('.what').textContent = `${c.f.kind === 'building' ? 'Building fire' : 'Forest fire'} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
+      el.querySelector('.far').textContent = free ? `${m.toLocaleString()} m away · take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
+        : `${m.toLocaleString()} m away · the other engines are still out at the last one`;
+      pass.disabled = !free;
+      pass.style.opacity = free ? '' : '0.35';
+    } else {
+      el.querySelector('.what').textContent = `Serious collision ${road}`;
+      el.querySelector('.far').textContent = `${m.toLocaleString()} m away · one of the other ambulances can go instead`;
+      pass.disabled = false;
+      pass.style.opacity = '';
+    }
     el.style.display = 'block';
+    if (c.kind === 'fireOffer') return;
     g.say('emsControl', [
       (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
       (x) => `Control, all units, a member of the public injured ${x.road}. EMS have been called.`,
@@ -726,6 +752,7 @@ export class ServiceMode {
     if (!o) return;
     this._closeOffer();
     const g = this.game, c = o.c, em = g.emergency;
+    if (c.kind === 'fireOffer') { this._decideFire(c.f, take); return; }
     const a = !take && em && em._freeAmbulance();
     if (take || !a) {
       if (!take && g.hud) g.hud.toast('No other ambulance free · this one is yours', 'warn');
@@ -741,6 +768,33 @@ export class ServiceMode {
     };
     this.nextCall = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
     if (g.hud) g.hud.toast('Passed on · another ambulance is going', 'good');
+  }
+
+  /**
+   * A fire called in, in your fire engine's game: offered as the ambulance's crashes are (_offer). "Even if you take the call, one other
+   * fire engine should still come with you to help. And if you give the call to another fire engine, then both of them go off."
+   */
+  offerFire(f) {
+    if (this.kind !== 'fireengine' || this.game.outcome) return;
+    if (this.offered) this._decide(false);
+    this._offer({ kind: 'fireOffer', f, at: { x: f.x, y: 0, z: f.z } });
+  }
+
+  _decideFire(f, take) {
+    const g = this.game, em = g.emergency;
+    if (!em || em.fire !== f) return;
+    const free = em.freeEngines().length;
+    if (take || !free) {
+      // Yours, and one of the others with you (if one is back at the station), going now.
+      this._mine = f;
+      const sent = em.dispatchEngines(1);
+      if (g.hud) g.hud.toast(!take ? 'No other engine free · this one is yours' : sent ? 'Taken · one more engine is coming with you' : 'Taken · the others are still out', take ? 'good' : 'warn');
+      return;
+    }
+    // Both (or whichever is back) go; you stay free.
+    this._passed = f;
+    const n = em.dispatchEngines(2);
+    if (g.hud) { g.hud.clearNav(); g.hud.toast(`Passed on · ${n > 1 ? 'the other two engines are' : 'the other engine is'} going`, 'good'); }
   }
 
   _ambulance(dt) {

@@ -967,7 +967,13 @@ export class Emergency {
       }
       // All three, every fire: "the fire department should send all 3 fire engines at all times." (It was one, unless the fire was
       // big or over 700 m from the station.)
-      this._sendEngines(this.engines.length);
+      // Your fire engine's game: yours to take or pass on first (ServiceMode.offerFire), and the engines go as you choose.
+      if (g.service && g.service.offerFire && !g.daily && !this.noBackup && !window.__oldFireCall) g.service.offerFire(f);
+      else {
+        // The daily's Fire Crew (yours alone), and the old way: yours without asking.
+        if (g.service && g.service.kind === 'fireengine') g.service._mine = f;
+        this._sendEngines(this.engines.length);
+      }
       if (!window.__noCordon) this._planCordon(f);
     }
     // Whoever is trapped: an ambulance up the road, and (yours to beat: Emergency.trappedClock) their time running out.
@@ -1008,6 +1014,22 @@ export class Emergency {
       this._lastFire = f;
       this._outAt = g.clock;
     }
+  }
+
+  /** The engines at the station, free to go: not out at a fire, nor on their way back from one. */
+  freeEngines() { return this.engines.filter((e) => e.state === 'home' && e.v && !e.v.removed && !e.v.disabled); }
+
+  /** `n` of the free engines to the fire now, ENGINE_GAP s apart; how many went. */
+  dispatchEngines(n) {
+    const f = this.fire;
+    if (!f) return 0;
+    let k = 0;
+    for (const e of this.freeEngines()) {
+      if (k >= n) break;
+      e.send({ x: f.x, z: f.z }, 0, true, k * ENGINE_GAP);
+      k++;
+    }
+    return k;
   }
 
   /** `n` engines to the fire, from those at home, ENGINE_GAP s apart so they leave in a line rather than into each other. */
@@ -1665,10 +1687,16 @@ export function addCannon(v) {
   view.matrixWorld.copy(saved);
   view.updateMatrixWorld(true);
   if (box.isEmpty()) return null;
-  // Its front: the car's forward, in the model's frame.
-  const q = view.quaternion.clone().invert();
-  const f = new THREE.Vector3(v.forward.x, 0, v.forward.z).applyQuaternion(q);
-  f.y = 0; f.normalize();
+  // Its front: the body's own +Z, as every car's (its lamps, its wheels). It was the car's forward taken back into the model's frame,
+  // which on yours is read before the engine has been turned to face out of the station, so the forward was another way and the
+  // cannon stood 2.5 m back from the middle, off the roof: "the positioning of the spray hose ... is like completely off ... on my
+  // fire engine." The computer's engines, made already turned, came out right (`window.__oldCannon` for the old).
+  let f = new THREE.Vector3(0, 0, 1);
+  if (window.__oldCannon) {
+    const q = view.quaternion.clone().invert();
+    f = new THREE.Vector3(v.forward.x, 0, v.forward.z).applyQuaternion(q);
+    f.y = 0; f.normalize();
+  }
   const s = view.scale.x || 1;
   const len = Math.abs(f.x) > Math.abs(f.z) ? box.max.x - box.min.x : box.max.z - box.min.z;
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;

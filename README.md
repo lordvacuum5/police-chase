@@ -12646,3 +12646,24 @@ the eaves now land on the roof at 8.1 and 8.8 m (ridge 9.56); 2 m and more, over
 *"Make it so that you have a bit less time. I think the ambulance timing feels more ... it feels much more time critical."*
 TRAPPED_BASE 60 -> 55 s. tests/firehose.js trapped(5, base, 4, false, 17, 17), reloaded between: 60 saved four of five (21, 3, 50,
 29 s left); 55 four of five (21, 5, 25, 21); 50 one of five (4 s left). 50 was far more than a bit, so 55.
+
+### Your engine's cannon; pass a fire on; one engine with you; the easy hose back
+
+*"The positioning of the spray hose ... is like completely off ... on my fire engine."* addCannon took the front from the car's
+forward, read back into the model's frame; on yours that is read before the engine is turned to face out of the station, so the
+cannon stood at z -2.51 (behind the middle) instead of z 1.29 on the roof, where the computer's engines have it. Now the body's own
++Z (`window.__oldCannon`).
+
+*"There's no option to give the fire to another fire engine. Also, even if you take the call, one other fire engine should still
+come with you to help. And if you give the call to another fire engine, then both of them go off. And ... occasionally ... another
+fire ... they're not ready to take the fire yet because they're still dealing with the other fire."* A fire in your fire engine's game
+is now offered as the ambulance's crashes are: TAKE IT (T) or PASS IT ON (G), passed if left 15 s. Taken: one engine from the
+station comes with you, lit and going at once (it was both, 45 s later). Passed: both go, the fire is theirs (a person lost there is
+not the end of your run, and it does not count as one of yours). Only engines back at the station can go: with none back, PASS is
+greyed out ("the other engines are still out at the last one") and it is yours. Checked in game: left alone, both went; taken, one
+went lit and one stayed dark at home; both out, pass disabled and G gave it to you. The daily's Fire Crew stays yours alone, no card
+(`window.__oldFireCall` for the old way).
+
+*"Maybe it is a bit too hard to put out the fire. Make it how it was. It was quite easy then. I kind of like that maybe."*
+HOSE_DOUSE_BUILDING 0.12 -> 0.8 again, as a forest: a house fire out in 2-7 s, as measured before (`window.__hardHose` for 0.12).
+The trapped person's base time stays 55 s.
