@@ -97,6 +97,7 @@ import { session, packCar, AI_ID, FLAG } from './net/session.js';
 import { GameAudio } from './game/audio.js';
 import { CarSmoke } from './game/carsmoke.js';
 import { ServiceMode } from './game/servicemode.js';
+import { PoliceJobs } from './game/policejobs.js';
 import { Commentary } from './game/commentary.js';
 import { Phrasebook } from './game/phrases.js';
 import { vertexColorMaterial, shinyVertexMaterial } from './util/meshbuild.js';
@@ -419,6 +420,11 @@ class RemoteUnit {
 const BUSTED_STAND = 2.5;
 const LIFT_DRAG = 2.5;
 
+/** The radio lines heard in the fire engine or the ambulance (Game.radio), by their phrasebook key. */
+const SERVICE_RADIO = /^(ems|fire|train|crashService|crashInjured|crashAttend|crashScene|crashFound|crashHitRun)/;
+/** And those not heard as the police: a crash, a fire, an ambulance call that is not yours. */
+const POLICE_SKIP = /^(ems|fire|train|crash)/;
+
 class Game {
   constructor() {
     this.rng = makeRng(0xC0FFEE);
@@ -611,6 +617,8 @@ class Game {
     // The fire engine or the ambulance as yours (game/servicemode.js): after the emergency services, whose station and hospital it uses.
     this.service = this.serviceMode ? new ServiceMode(this, this.serviceMode) : null;
     this.honks = new Honks(this);
+    // Be the Police: a crash or a fire as your job now and then (game/policejobs.js).
+    this.policeJobs = this.soloPolice && !this.serviceMode ? new PoliceJobs(this) : null;
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
     this._gatherFogCull();
@@ -1537,6 +1545,12 @@ class Game {
    * it, its last place for SEARCH_SECONDS after, then nothing.
    */
   _openWorldMarker() {
+    // Not in the fire engine or the ambulance: "when the police get in pursuit of a civilian vehicle when I'm a fire engine ... a red
+    // ring appears around me ... There should honestly be no wanted level indicator in any way." (`window.__oldSvcHud`.)
+    if (this.serviceMode && !window.__oldSvcHud) {
+      this.hud.suspect = null; this.hud.suspectRange = 0; this.hud.moreSuspects = [];
+      return;
+    }
     const me = this.player;
     let best = null, bd = Infinity;
     for (const s of this.suspects.list) {
@@ -2534,6 +2548,11 @@ class Game {
     // Control had stood everybody down. Only the lines that close the run out
     // get through.
     if (this.outcome && !opts.final) return;
+    // Only what matters to you. In the fire engine or the ambulance, the fires, the crashes and those hurt, and the police at them:
+    // "them saying they're on patrol ... we have a subject running, that's not important if you're the fire engine or an ambulance ...
+    // it's important about the fire, about officers doing to support the fire." As the police, not the crashes and fires that are
+    // not yours: "it doesn't matter if there's a car crash unless you have to respond to the car crash." (`window.__allRadio`.)
+    if (!text.startsWith('[') && !opts.fromNet && this._notMine(opts.key || '', opts)) return;
     // Word for word the same line again within 45 seconds of game time is
     // dropped. The phrasebook stops a *kind* of line repeating; this stops the
     // exact sentence, which a callsign and a road name can still produce.
@@ -2568,7 +2587,21 @@ class Game {
    * A line from a set of wordings, avoiding the ones used lately for the same
    * key. See game/phrases.js. Returns the text that went out.
    */
+  /**
+   * A line not for you in this mode (Game.radio). Running from them: everything while nobody is after you, and only the police once
+   * they are. "Especially if you're in a pursuit, it doesn't really matter about a fire ... But if you're like not in a pursuit, then all
+   * the chatter."
+   */
+  _notMine(k, opts = {}) {
+    if (opts.yours || window.__allRadio) return false;
+    if (this.serviceMode) return !SERVICE_RADIO.test(k);
+    if (this.soloPolice) return POLICE_SKIP.test(k);
+    return !!(this.heat && this.heat.tier > 0 && POLICE_SKIP.test(k));
+  }
+
   say(key, variants, vars = {}, hot = false, opts = {}) {
+    // Not heard at all, so it neither uses a wording nor holds back the same kind of line meant for you (PoliceJobs).
+    if (this._notMine(key, opts)) return null;
     // `every`: at most one line of this kind that often, whoever says it. Five
     // cars coming on duty in a minute is one "on duty" worth hearing.
     if (!this.lastSaid) this.lastSaid = {};
@@ -4516,6 +4549,7 @@ class Game {
         if (this.emergency) this.emergency.update(dt);
         // Yours the fire engine or the ambulance: the calls, the hose (game/servicemode.js).
         if (this.service) this.service.update(dt);
+        if (this.policeJobs) this.policeJobs.update(dt);
         if (this.honks) this.honks.update(dt);
       } else {
         this.heat.update(dt, hunted, this.dispatcher);

@@ -337,6 +337,7 @@ export function showMenu(onPick) {
     });
     const c = chosenConditions();
     scene.weather(c.snow ? 'snow' : c.rain ? 'rain' : 'dry');
+    if (scene.daytime) scene.daytime(!c.night);
   }
   buildMaps();
   buildConditions();
@@ -793,6 +794,7 @@ function buildConditions() {
         if (key === 'sky') { cond.rain = value === 'rain'; cond.snow = value === 'snow'; }
         setConditions(cond);
         if (scene && key === 'sky') scene.weather(value);
+        if (scene && key === 'night' && scene.daytime) scene.daytime(!value);
         for (const x of buttons) x.classList.toggle('on', x === b);
       });
       b.classList.toggle('on', cond[key] === value);

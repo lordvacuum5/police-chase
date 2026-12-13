@@ -12816,3 +12816,38 @@ second folded over the start so it loops without a seam), mono 22 kHz WAV, 530 K
 under 400 Hz, with 1-4 sharp pops a second against 61 in the first seconds of it catching: a roar, not a crackle. Brought up to -18 dB
 with the odd pop softened. Heard from about 160 m, louder the nearer and the more of the fire alight; near a train crash it sits at
 about a siren's level 40 m off. The synthesised one stays behind `window.__fireSynth`.
+
+### Only what's yours: no wanted ring in the fire engine or ambulance, the radio by mode, police jobs, the hose stick, a daytime menu
+
+*"When the police get in pursuit of a civilian vehicle when I'm a fire engine ... a red ring appears around me, and it says ... the
+wanted level. There should honestly be no wanted level indicator in any way."* In the fire engine and the ambulance: no wanted panel,
+no red ring, no suspect markers, no tracking bar, no "PURSUIT" pop-up and no star sting (`window.__oldSvcHud`).
+
+*"All non-essential chat ... them saying they're on patrol ... we have a subject running, that's not important if you're the fire
+engine or an ambulance ... it's important about the fire, about officers doing to support the fire."* The radio by mode (Game._notMine,
+by phrasebook key): in the fire engine or ambulance only fires, EMS, the train crash and the police at crashes; as the police, no
+crash, fire or EMS calls that are not your job; running from them, all of it until a pursuit, then only the police (*"Especially if
+you're in a pursuit, it doesn't really matter about a fire ... if you're like not in a pursuit, then all the chatter"*). A line not
+heard is dropped before it is picked, so it does not hold back the same kind of line meant for you (`window.__allRadio`).
+
+*"When you're the police, sometimes a car crash happens and you have to go and respond to it. So block off the road ... Same with a
+fire."* Be the Police (game/policejobs.js): 70-130 s in and then every 150-280 s with no chase on, a crash out of sight (ServiceMode's,
+with no police there: you), the ambulance sent; or a fire as it is called in. Your radio line, a notice and the route. Stopped within
+40 m for 2 s: "On scene · road closed", cones across the road behind you. Done when the ambulance has seen to them, or the fire is out
+and the casualty away; cones and wrecks go when unseen. Checked on Wexbury: crash given, line heard, 12 cones on arrival, cleared;
+fire given with its line (`window.__noPoliceJobs`).
+
+*"Once you let go, it shouldn't auto go back to the same position ... the sensitivity is too high ... the left-right is the one-way
+round ... if you move the joystick up, the fire hose trajectory should go further away, not closer."* The hose stick moves where the
+water lands the way you push it on the screen (up away from you, right to the right), at 11 m/s at full push; it turned round the
+engine at 1.7 rad/s and in and out at 32 m/s, which seen from beside the engine was sideways and backwards. A new touch carries on from
+where it was left, not back onto the nearest flame (`window.__oldHoseStick`). Not yet tried on a phone.
+
+*"When I change it to daytime, nighttime, it doesn't change."* The menu's street by day: a pale sky (grey in rain and snow), fronts in
+brick and stone, glass not lit windows, no lamps, grey road. *"Some of the traffic occasionally is the police and sometimes fire
+engines as well and ambulances."* About one in seven of its cars: a police car (7%), a fire engine or an ambulance (4% each), most with
+their lights going.
+
+*"The squares look really bad ... flash like white to red or like white to green ... You need to see the direction that they're
+facing."* Ambulances and engines on the map as a dot like a police car's with a point on its nose the way it faces, a white cross on an
+ambulance's, a dot on an engine's; on a call, white and its colour in turn.

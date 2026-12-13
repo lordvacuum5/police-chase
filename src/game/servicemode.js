@@ -60,6 +60,8 @@ const _bb = new THREE.Box3(), _v3 = new THREE.Vector3(), _dn = new THREE.Vector3
 /** The phone's stick: turn, rad/s, and reach, m/s, at full push (squared, so small pushes are fine). */
 const STICK_TURN = 1.7;
 const STICK_REACH = 32;
+/** The stick as you see it (ServiceMode._aimHose): how fast the water's landing place moves at full push, m/s. */
+const STICK_PACE = 11;
 /**
  * The casualty's time, s: the drive there and on to the hospital (straight lines, times ROUTE_BENDS for the roads, at AMB_PACE m/s),
  * the loading and unloading, and LIFE_SPARE.
@@ -270,16 +272,33 @@ export class ServiceMode {
     const g = this.game, p = g.player, cam = g.camera, em = g.emergency;
     if (this.stick && this.stick.on) {
       // A new touch starts on the nearest burning square in reach, unless the aim is already on the fire.
-      if (this._snap || !this.aimRel) {
+      // Only the first time: once it has been put somewhere it is picked up from there, "once you let go, it shouldn't auto go back
+      // to the same position". (`window.__oldHoseStick`: to the nearest flame on every touch.)
+      if ((this._snap && (window.__oldHoseStick || !this.aimRel)) || !this.aimRel) {
         this._snap = false;
         const c = em && em.fire && em.nearestBurning(p.position.x, p.position.z, HOSE_MAX);
         const onIt = this.aimRel && em && em.fire && (() => { const a = this._fromRel(this.aimRel); return !!em.nearestBurning(a.x, a.z, 8); })();
         if (c && !onIt) this.aimRel = this._toRel(c.x, c.z);
         else if (!this.aimRel) this.aimRel = { yaw: 0, range: 18 };
       }
+      this._snap = false;
       const sx = this.stick.x, sy = this.stick.y;
-      this.aimRel.yaw += Math.sign(sx) * sx * sx * STICK_TURN * dt;
-      this.aimRel.range = Math.max(HOSE_MIN, Math.min(HOSE_MAX, this.aimRel.range - Math.sign(sy) * sy * sy * STICK_REACH * dt));
+      if (window.__oldHoseStick) {
+        this.aimRel.yaw += Math.sign(sx) * sx * sx * STICK_TURN * dt;
+        this.aimRel.range = Math.max(HOSE_MIN, Math.min(HOSE_MAX, this.aimRel.range - Math.sign(sy) * sy * sy * STICK_REACH * dt));
+      } else if (sx || sy) {
+        // The way you push it on the screen: up is away from you, right is to the right. "The sensitivity is too high ... the left-right
+        // is the one-way round ... if you move the joystick up, the fire hose trajectory should go further away, not closer." It turned
+        // round the engine and in and out from it, which from behind the engine's side was sideways and backwards.
+        const a = this._fromRel(this.aimRel), f = cam.getWorldDirection(this._camF || (this._camF = new THREE.Vector3()));
+        const fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl;
+        const k = STICK_PACE * dt, mx = Math.sign(sx) * sx * sx * k, my = -Math.sign(sy) * sy * sy * k;
+        let x = a.x + fx * my - fz * mx, z = a.z + fz * my + fx * mx;
+        let dx = x - p.position.x, dz = z - p.position.z;
+        const d = Math.hypot(dx, dz) || 1, cl = Math.max(HOSE_MIN, Math.min(HOSE_MAX, d));
+        x = p.position.x + (dx / d) * cl; z = p.position.z + (dz / d) * cl;
+        this.aimRel = this._toRel(x, z);
+      }
       this.aim = this._raise(this._fromRel(this.aimRel));
       this.spraying = true;
       return;

@@ -234,7 +234,11 @@ export class Hud {
     // in a multiplayer game sees the escapee's. "In single player, when ... a
     // normal car hits you, there's no wanted levels."
     const shown = this.game.openWorld ? this.game.suspects.wanted() : this.game.netWanted || heat;
-    const tier = shown.tier;
+    // The fire engine and the ambulance: no wanted panel at all (Game._openWorldMarker).
+    const svcHud = !!this.game.serviceMode && !window.__oldSvcHud;
+    if (svcHud !== this._svcHud) { this._svcHud = svcHud; const el = document.getElementById('heat'); if (el) el.style.display = svcHud ? 'none' : ''; }
+    // Nor its sting when a chase you have nothing to do with goes up a level.
+    const tier = svcHud ? 0 : shown.tier;
     let stars = '';
     for (let i = 0; i < 5; i++) stars += i < tier ? '<b>★</b>' : '☆';
     // Level six (game/lockdown.js): a sixth, red. Its empty outline always there: "when the wanted level stars aren't
@@ -361,8 +365,8 @@ export class Hud {
     const k = dispatcher.knowledge;
     // In the open world nobody is wanted, and it is the fleeing car being tracked: "when the
     // police lose sight of them, I want the tracking thing to appear on my screen."
-    const worldLeft = this.game.openWorld ? this.game.suspects.tracking() : null;
-    const tracking = this.game.openWorld ? worldLeft !== null
+    const worldLeft = this.game.openWorld && !svcHud ? this.game.suspects.tracking() : null;
+    const tracking = svcHud ? false : this.game.openWorld ? worldLeft !== null
       : heat.tier > 0 && !k.seen && k.timeSinceSeen < TRACK_SECONDS;
     if (tracking !== this._trackShown) {
       this._trackShown = tracking;
@@ -1461,25 +1465,39 @@ export class Hud {
     }
 
     // ---- the ambulances and the fire engines (game/emergency.js) ----
-    // "Put ambulances and fire engines on the map, and make them flash when they're on a call ... if they're home or not on a call, then
-    // just make them solid ... the fire engines are red and ambulances are green." A square, so it is not taken for a police car; on a
-    // call (out with lights) it flashes, else solid. Not your own: that is the arrow. (`window.__noServiceMap`.)
+    // "Put ambulances and fire engines on the map, and make them flash when they're on a call ... the fire engines are red and
+    // ambulances are green." Then: "The squares look really bad ... flash like white to red or like white to green ... You need to see
+    // the direction that they're facing ... similar to the police ones ... but not quite the same." A dot like a police car's, a
+    // point on its nose the way it faces, a white cross on an ambulance's; out on a call, white and its colour in turn.
+    // (`window.__noServiceMap`.)
     if (em && !window.__noServiceMap) {
-      const lit = Math.floor(performance.now() / 300) % 2 === 0;
-      const list = [...em.ambulances.map((r) => [r, '#3ddc6a']), ...em.engines.map((r) => [r, '#ff3b30'])];
-      for (const [r, col] of list) {
+      const lit = Math.floor(performance.now() / 260) % 2 === 0;
+      const list = [...em.ambulances.map((r) => [r, '#2fd35a', true]), ...em.engines.map((r) => [r, '#ff3b30', false])];
+      for (const [r, col, amb] of list) {
         const v = r && r.v;
         if (!v || v.removed || v === this.game.player) continue;
         const q = toMap(v.position.x, v.position.z);
         if (q.x < -20 || q.y < -20 || q.x > W + 20 || q.y > W + 20) continue;
         const onCall = r.state === 'going' || r.state === 'there' || !!v.sirenOn || !!v.onCall;
-        ctx.globalAlpha = onCall && !lit ? 0.25 : 1;
-        ctx.fillStyle = col;
-        ctx.fillRect(q.x - 6, q.y - 6, 12, 12);
-        ctx.strokeStyle = onCall && lit ? '#ffffff' : 'rgba(0,0,0,0.6)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(q.x - 6, q.y - 6, 12, 12);
-        ctx.globalAlpha = 1;
+        const body = onCall && lit ? '#ffffff' : col, mark = onCall && lit ? col : '#ffffff';
+        const f = v.forward, tf = f.x * sh + f.z * ch, tr = -f.x * ch + f.z * sh;
+        ctx.save();
+        ctx.translate(q.x, q.y);
+        ctx.rotate(Math.atan2(-tf, tr));
+        ctx.fillStyle = body;
+        ctx.strokeStyle = 'rgba(10,14,20,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.5, 0.62, Math.PI * 2 - 0.62);
+        ctx.lineTo(13, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.rotate(-Math.atan2(-tf, tr));
+        ctx.fillStyle = mark;
+        if (amb) { ctx.fillRect(-1.4, -4.4, 2.8, 8.8); ctx.fillRect(-4.4, -1.4, 8.8, 2.8); }
+        else { ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
       }
     }
 

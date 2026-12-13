@@ -287,7 +287,8 @@ export class Suspects {
     ], { cs, what }, true, { every: 6 });
     // In the open world it is the whole game, so it says so: "then it will
     // like pop up as a pursuit."
-    if (g.openWorld && g.hud) g.hud.notice('PURSUIT', `Vehicle ${what}.`);
+    // Not in the fire engine or the ambulance: not yours (Game.radio, Hud: no wanted panel there either).
+    if (g.openWorld && g.hud && (!g.serviceMode || window.__oldSvcHud)) g.hud.notice('PURSUIT', `Vehicle ${what}.`);
     if (session.active && session.isHost) session.sendEvent('notice', { title: 'PURSUIT', text: `Vehicle ${what}.` });
     return s;
   }

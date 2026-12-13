@@ -52,6 +52,19 @@ const WINDOW_INK = ['#ffd08a', '#ffe6b8', '#b9d4ff', '#ff6fa8', '#48e0cf', '#ffb
 const CAR_TONES = ['#1d232c', '#272b31', '#2c1a1c', '#1a2533', '#2d2d2a', '#20262a', '#3a3e44'];
 const FACADE_TONES = [[24, 18, 18], [22, 23, 27], [27, 29, 34], [19, 22, 27], [30, 24, 22], [17, 20, 24]];
 const HAZE = [27, 38, 56];
+// By day: "when I change it to daytime, nighttime, it doesn't change. So can you make a daytime so it changes?" The same street in
+// daylight: a pale sky, the fronts in their colours, no lit windows or lamps, the road grey; a dull grey sky in rain or snow.
+const DAY_SKIES = {
+  dry: { road: ['#7d838c', '#5f656e', '#4b5059'], walk: ['#9097a0', '#7c838c', '#6b727b'], kerb: '#a4aab2', shine: 0, slush: 0,
+    sky: ['#4f86cf', '#8fb5e2', '#cbdcec'], haze: [196, 210, 226], skyline: '#8e9cae', back: '#6f7a88', ground: '#5a616b' },
+  rain: { road: ['#5f6670', '#484e57', '#3a3f47'], walk: ['#7a8089', '#666c75', '#565c65'], kerb: '#8c929a', shine: 0.12, slush: 0,
+    sky: ['#6b737e', '#8d959f', '#aab1ba'], haze: [160, 168, 178], skyline: '#7c8590', back: '#5e6670', ground: '#4b5159' },
+  snow: { road: ['#8a929c', '#6c737c', '#5a6069'], walk: ['#d5dbe2', '#c6ccd4', '#b7bec6'], kerb: '#e2e6ea', shine: 0.05, slush: 0.35,
+    sky: ['#8d97a3', '#aeb6c0', '#cdd3da'], haze: [205, 211, 218], skyline: '#9aa3ae', back: '#7d8692', ground: '#6c737c' },
+};
+const DAY_FACADES = [[150, 82, 64], [176, 164, 140], [128, 120, 112], [196, 186, 166], [140, 96, 76], [112, 118, 126]];
+const DAY_CARS = ['#c9ccd1', '#2f4a7a', '#7a1f22', '#e3e5e8', '#3d4146', '#5c6f52', '#9aa0a8'];
+
 const SKIES = {
   dry: { road: ['#1b2536', '#121820', '#0c0f13'], walk: ['#1b2433', '#14181e', '#111419'], kerb: '#3a4049', shine: 0.1, slush: 0 },
   rain: { road: ['#1d293b', '#141b25', '#0e1218'], walk: ['#1c2636', '#161b23', '#12161c'], kerb: '#3e4651', shine: 0.36, slush: 0 },
@@ -103,7 +116,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
   let maxDpr = coarse ? 1.25 : 1.5;
   let bg = null, skyline = null, vignette = null, roadFill = null, walkFill = null;
   let dist = 500 + rnd() * 3000, clock = 0, last = 0, raf = 0, stopped = false, drawn = false;
-  let sky = 'dry', pal = SKIES.dry;
+  let sky = 'dry', pal = SKIES.dry, day = false, HZ = HAZE;
   let slowFrames = 0, timed = 0;
   const shown = { lr: -1, lb: -1, wr: '', wb: '' };
 
@@ -116,7 +129,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
   const poolRed = sprite('255,40,30', 64, false);
   const washRed = sprite('255,38,28', 256, false);
   const washBlue = sprite('40,104,255', 256, false);
-  const haze = sprite(HAZE.join(','), 256, false);
+  let haze = sprite(HAZE.join(','), 256, false);
 
   // The buildings along each side, nearest first, in road distance (s): a gap or not, a front 9 to 31 m long.
   const rows = { '-1': [], 1: [] };
@@ -132,6 +145,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
       id: nextId++, s0: end + gap, s1: end + gap + len, h,
       floors: Math.max(1, Math.floor((h - 3.6) / 3.2)), cols: Math.max(1, Math.floor((len - 1.4) / COL)),
       tone: FACADE_TONES[Math.floor(rnd() * FACADE_TONES.length)], lit: 0.18 + rnd() * 0.32, shop: rnd() < 0.72,
+      dayTone: DAY_FACADES[Math.floor(rnd() * DAY_FACADES.length)],
     });
   };
   const keepBuildings = () => {
@@ -142,12 +156,16 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     }
   };
 
+  // Now and then a police car, a fire engine or an ambulance among them: "can you make it so some of the traffic occasionally is the
+  // police and sometimes fire engines as well and ambulances on the home screen?" Most lit up, the rest not on a call.
+  const carKind = () => { if (window.__menuKind) return window.__menuKind; const r = rnd(); return r < 0.07 ? 'police' : r < 0.11 ? 'fire' : r < 0.15 ? 'amb' : null; };
   // Traffic: ahead of us in our lane, pulling over as we come up; and coming the other way, slowing for us.
   const cars = [];
   let aheadIn = 1 + rnd() * 3, oncomingIn = rnd() * 3;
   const addCar = (ahead, s) => cars.push({
     ahead, s, v0: ahead ? 9.5 : -(9 + rnd() * 3), v: 0, X: ahead ? -LANE / 2 : LANE / 2, pull: 0,
     pullAt: 95 + rnd() * 30, tone: CAR_TONES[Math.floor(rnd() * CAR_TONES.length)], blink: rnd(),
+    dayTone: DAY_CARS[Math.floor(rnd() * DAY_CARS.length)], kind: carKind(), lit: rnd() < 0.6,
   });
   // A street already going, not an empty one filling up.
   for (let s = 40; s < FAR; s += 70 + rnd() * 60) addCar(true, dist + s);
@@ -187,14 +205,14 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     bg.width = W; bg.height = H;
     let g = bg.getContext('2d');
     const sg = g.createLinearGradient(0, 0, 0, HY + 4);
-    sg.addColorStop(0, '#020409');
-    sg.addColorStop(0.55, '#07101d');
-    sg.addColorStop(1, '#1a2840');
+    sg.addColorStop(0, day ? pal.sky[0] : '#020409');
+    sg.addColorStop(0.55, day ? pal.sky[1] : '#07101d');
+    sg.addColorStop(1, day ? pal.sky[2] : '#1a2840');
     g.fillStyle = sg;
     g.fillRect(0, 0, W, HY + 4);
-    g.fillStyle = '#07090d';
+    g.fillStyle = day ? pal.ground : '#07090d';
     g.fillRect(0, HY, W, H - HY);
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < (day ? 0 : 70); i++) {
       const y = Math.pow(rnd(), 1.6) * HY * 0.8;
       g.globalAlpha = 0.15 + rnd() * 0.45 * (1 - y / HY);
       g.fillStyle = '#cfdcff';
@@ -218,8 +236,9 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     }
     for (const [x, w, hgt] of blocks) {
       for (const dx of [0, -sw]) {
-        g.fillStyle = '#0a111c';
+        g.fillStyle = day ? pal.skyline : '#0a111c';
         g.fillRect(x + dx, sh - hgt, w, hgt);
+        if (day) continue;
         if (hgt > sh * 0.55 && rnd() < 0.5) g.fillRect(x + dx + w * 0.45, sh - hgt - sh * 0.08, Math.max(1, dpr), sh * 0.08);
         for (let wy = sh - hgt + 3 * dpr; wy < sh - 2 * dpr; wy += 4 * dpr) {
           for (let wx = x + dx + 2 * dpr; wx < x + dx + w - 3 * dpr; wx += 4 * dpr) {
@@ -236,13 +255,14 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     vignette.width = W; vignette.height = H;
     g = vignette.getContext('2d');
     const vg = g.createRadialGradient(W / 2, H * 0.42, Math.min(W, H) * 0.25, W / 2, H * 0.5, Math.hypot(W, H) * 0.62);
-    vg.addColorStop(0, 'rgba(2,3,6,0.28)');
-    vg.addColorStop(1, 'rgba(2,3,6,0.62)');
+    // By day lighter, but enough that the menu's words still read on it.
+    vg.addColorStop(0, day ? 'rgba(6,10,16,0.22)' : 'rgba(2,3,6,0.28)');
+    vg.addColorStop(1, day ? 'rgba(6,10,16,0.5)' : 'rgba(2,3,6,0.62)');
     g.fillStyle = vg;
     g.fillRect(0, 0, W, H);
     const lg = g.createLinearGradient(0, HY, 0, H);
     lg.addColorStop(0, 'rgba(3,5,8,0)');
-    lg.addColorStop(1, 'rgba(3,5,8,0.5)');
+    lg.addColorStop(1, day ? 'rgba(3,5,8,0.4)' : 'rgba(3,5,8,0.5)');
     g.fillStyle = lg;
     g.fillRect(0, HY, W, H - HY);
     fills();
@@ -293,7 +313,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     for (let x = -off; x < W; x += sw) ctx.drawImage(skyline, x, base - skyline.height);
 
     // Behind the buildings, where there is a gap: dark backs of things.
-    ctx.fillStyle = '#05070b';
+    ctx.fillStyle = day ? pal.back : '#05070b';
     for (const side of [-1, 1]) {
       ctx.beginPath();
       zs.forEach((z, i) => (i ? ctx.lineTo(sx(side * (FRONT + 9), z), sy(0, z)) : ctx.moveTo(sx(side * (FRONT + 9), z), sy(0, z))));
@@ -313,15 +333,15 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
         const za = Math.max(z0, NEAR), zb = Math.min(z1, FAR);
         if (z0 >= NEAR) {
           // The end wall facing us, out from the front: lit a little by the street.
-          ctx.fillStyle = mix(b.tone.map((v) => v * 1.25), HAZE, fogAt(z0));
+          ctx.fillStyle = mix((day ? b.dayTone : b.tone).map((v) => v * (day ? 0.82 : 1.25)), HZ, fogAt(z0));
           const xa = sx(Xf, z0), xb = sx(Xf + side * 9, z0);
           ctx.fillRect(Math.min(xa, xb), sy(b.h, z0), Math.abs(xb - xa), sy(0, z0) - sy(b.h, z0));
         }
         const n = Math.max(2, Math.ceil((zb - za) / 9) + 1);
         const xn = sx(Xf, za), xf = sx(Xf, zb);
         const grd = ctx.createLinearGradient(xn, 0, xf, 0);
-        grd.addColorStop(0, mix(b.tone, HAZE, fogAt(za)));
-        grd.addColorStop(1, mix(b.tone, HAZE, fogAt(zb)));
+        grd.addColorStop(0, mix(day ? b.dayTone : b.tone, HZ, fogAt(za)));
+        grd.addColorStop(1, mix(day ? b.dayTone : b.tone, HZ, fogAt(zb)));
         ctx.fillStyle = grd;
         ctx.beginPath();
         for (let i = 0; i < n; i++) { const z = za + ((zb - za) * i) / (n - 1); ctx.lineTo(sx(Xf, z), sy(0, z)); }
@@ -342,7 +362,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
           const wb = wa + 1.5;
           if (wa < NEAR) continue;
           for (let f = 1; f <= b.floors; f++) {
-            if (hash(b.id, c, f) > b.lit) continue;
+            if (hash(b.id, c, f) > (day ? 0.8 : b.lit)) continue;
             const y0 = 3.6 + (f - 1) * 3.2 + 0.75, y1 = y0 + 1.55;
             if (y1 > b.h - 0.6) break;
             const ink = hash(b.id, c, f + 50) < 0.74 ? 0 : 2;
@@ -354,7 +374,8 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     // Near ones dimmer: up close a window is a slab of light across half the screen, and the menu sits on top.
     const FOG_ALPHA = [0.7, 0.55, 0.32, 0.22];
     for (let ink = 0; ink < quads.length; ink++) {
-      ctx.fillStyle = WINDOW_INK[ink];
+      // By day glass, not light.
+      ctx.fillStyle = day ? (ink >= 3 ? '#4a5a6c' : '#33404f') : WINDOW_INK[ink];
       for (let fi = 0; fi < 4; fi++) {
         const q = quads[ink][fi];
         if (!q.length) continue;
@@ -422,6 +443,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
         if (z > FAR) break;
         if (z < NEAR) continue;
         lamps.push({ z, side });
+        if (day) continue;
         const Xh = side * (KERB + 0.4 - 1.8);
         const fade = 1 - fogAt(z);
         ctx.globalAlpha = 0.2 * (0.35 + 0.65 * fade);
@@ -452,7 +474,8 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     }
 
     // Our own lights, on everything round us; the sky's corners too, as the old menu's were.
-    const [wr, wb] = still ? [0.4, 0.4] : lightWash(clock);
+    let [wr, wb] = still ? [0.4, 0.4] : lightWash(clock);
+    if (day) { wr *= 0.45; wb *= 0.45; }
     ctx.globalCompositeOperation = 'lighter';
     if (wr > 0.005) {
       ctx.globalAlpha = 0.42 * wr;
@@ -488,6 +511,7 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     ctx.stroke();
     ctx.fillStyle = '#2b323c';
     ctx.fillRect(xh - 0.45 * u, yh - 0.1 * u, 0.9 * u, 0.2 * u);
+    if (day) return;
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.5 + 0.5 * fade;
     const r = Math.max(3 * dpr, 1.3 * u);
@@ -505,7 +529,8 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     ctx.ellipse(x, g, 1.1 * u, 0.14 * u, 0, 0, TAU);
     ctx.fill();
     ctx.globalAlpha = 0.25 + 0.75 * fade;
-    ctx.fillStyle = c.tone;
+    if (c.kind === 'fire' || c.kind === 'amb') { drawTall(c, z, x, g, u, y, fade); return; }
+    ctx.fillStyle = c.kind === 'police' ? (day ? '#e8ecf0' : '#3a4048') : day ? c.dayTone : c.tone;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x - 0.9 * u, y(0.96), 1.8 * u, 0.68 * u, 0.14 * u);
     else ctx.rect(x - 0.9 * u, y(0.96), 1.8 * u, 0.68 * u);
@@ -517,6 +542,14 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     ctx.beginPath();
     ctx.moveTo(x - 0.7 * u, y(0.99)); ctx.lineTo(x - 0.55 * u, y(1.37)); ctx.lineTo(x + 0.55 * u, y(1.37)); ctx.lineTo(x + 0.7 * u, y(0.99));
     ctx.fill();
+    if (c.kind === 'police') {
+      // The blue and yellow down its side, and its light bar.
+      ctx.fillStyle = '#1f4fbf';
+      ctx.fillRect(x - 0.9 * u, y(0.62), 1.8 * u, 0.1 * u);
+      ctx.fillStyle = '#e8d21d';
+      ctx.fillRect(x - 0.9 * u, y(0.52), 1.8 * u, 0.1 * u);
+      roofBar(c, x, y(1.44), u, fade, false);
+    }
     ctx.globalAlpha = 0.4 + 0.6 * fade;
     if (c.ahead) {
       const brake = c.pull > 0 && c.pull < 1;
@@ -550,13 +583,66 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
       // The beams on the road in front of it, towards us, and the lamps' own glare.
       const zn = Math.max(NEAR, z - 24);
       const bt = sy(0, z), bb = sy(0, zn), bw = 3.6 * F / ((z + zn) / 2);
-      ctx.globalAlpha = (0.16 + pal.shine * 0.4) * (0.35 + 0.65 * fade);
+      ctx.globalAlpha = (day ? 0.03 : 0.16 + pal.shine * 0.4) * (0.35 + 0.65 * fade);
       ctx.drawImage(poolWhite, x - bw, bt, bw * 2, Math.max(2, bb - bt));
       const r = Math.max(3 * dpr, 1.15 * u);
       ctx.globalAlpha = 0.85 * (0.4 + 0.6 * fade);
       ctx.drawImage(glowHead, x - 0.69 * u - r, y(0.66) - r, r * 2, r * 2);
       ctx.drawImage(glowHead, x + 0.69 * u - r, y(0.66) - r, r * 2, r * 2);
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  /** A light bar on a roof at `top`: blue (and red on an engine) flashing when it is on a call, else dark. */
+  function roofBar(c, x, top, u, fade, red) {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.4 + 0.6 * fade;
+    ctx.fillStyle = '#1b2230';
+    ctx.fillRect(x - 0.5 * u, top - 0.12 * u, 1.0 * u, 0.12 * u);
+    if (!c.lit) return;
+    const [a, b] = lightBar(clock + c.blink);
+    ctx.globalCompositeOperation = 'lighter';
+    const r = Math.max(2 * dpr, 0.55 * u);
+    ctx.globalAlpha = 0.95 * (0.45 + 0.55 * fade);
+    if (a) ctx.drawImage(red ? glowTail : washBlue, x - 0.32 * u - r, top - 0.06 * u - r, r * 2, r * 2);
+    if (b) ctx.drawImage(washBlue, x + 0.32 * u - r, top - 0.06 * u - r, r * 2, r * 2);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** A fire engine or an ambulance: a box, taller than a car, in its colours, its light bar on top and its lamps. */
+  function drawTall(c, z, x, g, u, y, fade) {
+    const fire = c.kind === 'fire', hw = fire ? 1.15 : 1.0, top = fire ? 2.9 : 2.6;
+    ctx.fillStyle = fire ? '#b3171a' : day ? '#f2f2ea' : '#c9cbc2';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - hw * u, y(top), hw * 2 * u, (top - 0.3) * u, 0.12 * u);
+    else ctx.rect(x - hw * u, y(top), hw * 2 * u, (top - 0.3) * u);
+    ctx.fill();
+    if (fire) {
+      // A ladder along the top, and the white stripe.
+      ctx.fillStyle = '#c8ccd2';
+      ctx.fillRect(x - 0.7 * u, y(top + 0.12), 1.4 * u, 0.12 * u);
+      ctx.fillRect(x - hw * u, y(1.0), hw * 2 * u, 0.09 * u);
+    } else {
+      // The green and yellow squares down its side.
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? '#1f8a3a' : '#e8d21d';
+        ctx.fillRect(x - hw * u + (i * hw * 2 * u) / 8, y(1.05), (hw * 2 * u) / 8, 0.22 * u);
+      }
+    }
+    ctx.fillStyle = '#0a0e14';
+    ctx.fillRect(x - hw * 0.8 * u, y(top - 0.35), hw * 1.6 * u, 0.5 * u);
+    ctx.globalAlpha = 0.4 + 0.6 * fade;
+    if (c.ahead) {
+      ctx.fillStyle = '#d8261f';
+      ctx.fillRect(x - hw * 0.95 * u, y(0.75), 0.24 * u, 0.2 * u);
+      ctx.fillRect(x + hw * 0.95 * u - 0.24 * u, y(0.75), 0.24 * u, 0.2 * u);
+    } else {
+      ctx.fillStyle = '#eef3ff';
+      ctx.fillRect(x - hw * 0.9 * u, y(0.7), 0.3 * u, 0.14 * u);
+      ctx.fillRect(x + hw * 0.9 * u - 0.3 * u, y(0.7), 0.3 * u, 0.14 * u);
+    }
+    roofBar(c, x, y(top), u, fade, fire);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
   }
@@ -633,6 +719,15 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
     }
   }
 
+  /** The palette for the sky and the time of day; the sky and the haze made again. */
+  function relight() {
+    pal = day ? DAY_SKIES[sky] : SKIES[sky];
+    HZ = day ? pal.haze : HAZE;
+    haze = sprite(HZ.join(','), 256, false);
+    if (W) layers();
+    drawn = false;
+  }
+
   resize();
   keepBuildings();
   raf = requestAnimationFrame(frame);
@@ -651,10 +746,14 @@ export function startMenuScene(canvas, { brand = null, covered = () => false } =
       const s = SKIES[next] ? next : 'dry';
       if (s === sky) return;
       sky = s;
-      pal = SKIES[s];
       drops.length = 0;
-      fills();
-      drawn = false;
+      relight();
+    },
+    /** Day (true) or night. */
+    daytime(on) {
+      if (!!on === day) return;
+      day = !!on;
+      relight();
     },
   };
 }
