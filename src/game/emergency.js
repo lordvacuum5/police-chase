@@ -1171,7 +1171,9 @@ export class Emergency {
       // All three, every fire: "the fire department should send all 3 fire engines at all times." (It was one, unless the fire was
       // big or over 700 m from the station.)
       // Your fire engine's game: yours to take or pass on first (ServiceMode.offerFire), and the engines go as you choose.
-      if (g.service && g.service.offerFire && !g.daily && !this.noBackup && !window.__oldFireCall) g.service.offerFire(f);
+      // Only in the fire engine: in the ambulance the offer went nowhere (ServiceMode.offerFire returns for any other kind) and no engine
+      // left. "I waited there with the ambulance, but no fire truck even put on their sirens. I don't think they even got the signal."
+      if (g.service && g.service.offerFire && g.service.kind === 'fireengine' && !g.daily && !this.noBackup && !window.__oldFireCall) g.service.offerFire(f);
       else {
         // The daily's Fire Crew (yours alone), and the old way: yours without asking.
         if (g.service && g.service.kind === 'fireengine') g.service._mine = f;

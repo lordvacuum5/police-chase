@@ -12796,3 +12796,14 @@ ambulance put into traffic is gone (`window.__ambientAmbulance`).
 hit the police car ... the police car had actually gone flying somewhere else."* A hurt driver's call goes to where the car is when it
 is called in, not where it was hit (checked: 30 m moved, call at the car), and a police car's is said as an officer injured by its crew
 (`window.__oldCallAt`).
+
+### Engines to a fire while you're the ambulance; ambulances and engines on the map
+
+*"I waited there with the ambulance, but no fire truck even put on their sirens. I don't think they even got the signal to come."* In the
+ambulance a called-in fire was handed to the fire engine's take-or-pass offer, which returns for any other vehicle, so no engine left.
+The offer is now made only in the fire engine; checked in the ambulance: called, all three engines going, lit (`window.__oldFireCall`
+for the offer as before in the fire engine).
+
+*"Put ambulances and fire engines on the map, and make them flash when they're on a call ... if they're home or not on a call, then just
+make them solid ... the fire engines are red and ambulances are green."* A square each, green or red, flashing while out on a call or
+lit, solid otherwise (`window.__noServiceMap`).

@@ -1460,6 +1460,29 @@ export class Hud {
       ctx.fill();
     }
 
+    // ---- the ambulances and the fire engines (game/emergency.js) ----
+    // "Put ambulances and fire engines on the map, and make them flash when they're on a call ... if they're home or not on a call, then
+    // just make them solid ... the fire engines are red and ambulances are green." A square, so it is not taken for a police car; on a
+    // call (out with lights) it flashes, else solid. Not your own: that is the arrow. (`window.__noServiceMap`.)
+    if (em && !window.__noServiceMap) {
+      const lit = Math.floor(performance.now() / 300) % 2 === 0;
+      const list = [...em.ambulances.map((r) => [r, '#3ddc6a']), ...em.engines.map((r) => [r, '#ff3b30'])];
+      for (const [r, col] of list) {
+        const v = r && r.v;
+        if (!v || v.removed || v === this.game.player) continue;
+        const q = toMap(v.position.x, v.position.z);
+        if (q.x < -20 || q.y < -20 || q.x > W + 20 || q.y > W + 20) continue;
+        const onCall = r.state === 'going' || r.state === 'there' || !!v.sirenOn || !!v.onCall;
+        ctx.globalAlpha = onCall && !lit ? 0.25 : 1;
+        ctx.fillStyle = col;
+        ctx.fillRect(q.x - 6, q.y - 6, 12, 12);
+        ctx.strokeStyle = onCall && lit ? '#ffffff' : 'rgba(0,0,0,0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(q.x - 6, q.y - 6, 12, 12);
+        ctx.globalAlpha = 1;
+      }
+    }
+
     // ---- other players' helicopters ----
     //
     // A remote aircraft is not a car and not a dispatcher unit -- it has no
