@@ -27,7 +27,9 @@ export class Honks {
       const q = this.queue.shift();
       if (a && a.horn) a.horn(q.level, q.dur, q.pitch);
     }
-    if (!p || !cars || !a || g.outcome || p.isAircraft) return;
+    // Never at the police, a fire engine or an ambulance: "cars should never honk at a police officer, a fire engine, or a ambulance
+    // because obviously, they're emergency services." (`window.__honkAll`.)
+    if (!p || !cars || !a || g.outcome || p.isAircraft || ((p.isPolice || p.isService) && !window.__honkAll)) return;
     for (const c of cars) {
       const v = c.v;
       // You, or the car in front waiting on you: the second in the queue leans on it too.

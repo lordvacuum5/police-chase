@@ -76,8 +76,13 @@ const HOME_SNAP = 7;
  * and rad; held up this long, s, before trying the other way; given up after, s (and put there, out of sight). */
 const PARK_FROM = 30, PARK_OUT = 9, PARK_TOL = 0.8, PARK_YAW = 0.12, PARK_STUCK = 2.5, PARK_GIVE_UP = 120;
 /** A fire: no sooner than this into a game, s, then one every FIRE_EVERY s or so; from this far from you, m. */
-const FIRE_FIRST = 240;
-const FIRE_EVERY = [420, 720];
+// A little less often: "I think there's the fires a little bit too often, just a little bit." Was 240 and 420-720 s.
+/** Stopped this far, m, short of a car in its way; held by one that does not move this long, s, it creeps round. */
+const YIELD_GAP = 4, YIELD_WAIT = 5;
+/** Nose to nose: backed off this long, s, steering a little this way (to its left, the kerb). */
+const BACK_FOR = 2.6, DRIVE_SIDE_STEER = 0.35;
+const FIRE_FIRST = window.__oldFireEvery ? 240 : 300;
+const FIRE_EVERY = window.__oldFireEvery ? [420, 720] : [540, 900];
 /**
  * The train crash (Emergency.startTrainCrash): now and then instead of a fire, on a map with a railway. "Add like a new scenario where a
  * train crashes ... on its side with like fire all over it. Now this happens quite occasionally, but you have to take the call basically,
@@ -130,6 +135,10 @@ const BURN_RATE = 0.04, BURN_MAX = 0.14, BURN_RAMP = 4;
 const BLD_COL = 5, BLD_FLOOR = 3.3, BLD_FLOORS = 6, BLD_ROAD = 26;
 /** Of the fires, this share in a building (the rest in a wood; whichever there is, if not both). */
 const BUILDING_SHARE = 0.65;
+/** An ambulance waits while a car fire burns this near its casualty, m (Emergency.carAlight). */
+const CAR_FIRE_NEAR = 25;
+/** Fires remembered per map, and how far from all of them a new one is, m (Emergency._recentFires). */
+const RECENT_FIRES = 8, RECENT_APART = 150;
 /**
  * A wood: this many trunks in the 7 by 7 squares round a square for a fire to start there; a square catches only under trees (one in it
  * or the eight round it), within a hose's reach of a road (_burnable). The city's woods are thin: at 8 trunks in 5 by 5, 7 places on the
@@ -836,6 +845,26 @@ export class Emergency {
   /** A random number: the day's (Emergency.pick, set by the daily challenge) while it chooses its fire, else any. */
   _r() { return this.pick ? this.pick() : Math.random(); }
 
+  /**
+   * The last RECENT_FIRES fires' places on this map, kept from game to game: a new one not within RECENT_APART m of any. "The fires
+   * need to happen in lots of different places, so otherwise they happen too often in the same place." Picked 250-800 m from you,
+   * and you start in the same place, so the same few buildings came up. (`window.__fireAnywhere`.)
+   */
+  _recentFires() {
+    if (this.pick || window.__fireAnywhere) return [];
+    try { return JSON.parse(localStorage.getItem('pc.fires.' + (sessionStorage.getItem('pc.map') || 'city')) || '[]'); } catch (e) { return []; }
+  }
+
+  _nearRecent(x, z, list) { return list.some((o) => dist2(o[0], o[1], x, z) < RECENT_APART); }
+
+  _keepFire(x, z) {
+    if (this.pick) return;
+    try {
+      const l = this._recentFires(); l.push([Math.round(x), Math.round(z)]);
+      localStorage.setItem('pc.fires.' + (sessionStorage.getItem('pc.map') || 'city'), JSON.stringify(l.slice(-RECENT_FIRES)));
+    } catch (e) { /* private mode */ }
+  }
+
   /** The trunks of the map's trees, and how many stand in each square. */
   _treeList() {
     if (!this._trees) {
@@ -855,13 +884,13 @@ export class Emergency {
   _treesIn(i, j) { this._treeList(); return this._treeAt.get(`${i},${j}`) || 0; }
 
   /** A square in a wood (WOOD_TREES round it) `range` from `from`, a fire engine's reach from a road: null if none. */
-  _forestSite(from, range) {
+  _forestSite(from, range, recent = this._recentFires()) {
     const trees = this._treeList();
     if (!trees.length) return null;
     for (let k = 0; k < 160; k++) {
       const t = trees[Math.floor(this._r() * trees.length)];
       const d = dist2(t.x, t.z, from.x, from.z);
-      if (d < range[0] || d > range[1]) continue;
+      if (d < range[0] || d > range[1] || this._nearRecent(t.x, t.z, recent)) continue;
       const i = Math.round(t.x / CELL), j = Math.round(t.z / CELL);
       let n = 0;
       for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) n += this._treesIn(i + a, j + b);
@@ -889,13 +918,13 @@ export class Emergency {
   }
 
   /** A building `range` from `from` with a front on a road an engine can stand on: { b, face }, or null. */
-  _buildingSite(from, range) {
+  _buildingSite(from, range, recent = this._recentFires()) {
     const g = this.game, list = this._buildingList();
     if (!list.length) return null;
-    for (let k = 0; k < 120; k++) {
+    for (let k = 0; k < 160; k++) {
       const b = list[Math.floor(this._r() * list.length)];
       const d = dist2(b.x, b.z, from.x, from.z);
-      if (d < range[0] || d > range[1]) continue;
+      if (d < range[0] || d > range[1] || this._nearRecent(b.x, b.z, recent)) continue;
       if (g.landmarks && g.landmarks.covers(b.x, b.z, 6)) continue;
       if (g.garage && g.garage.covers(b.x, b.z, 6)) continue;
       const face = this._frontOf(b);
@@ -968,9 +997,13 @@ export class Emergency {
     range = range || (at ? [0, 90] : FIRE_FROM);
     const order = kind ? [kind, kind === 'building' ? 'forest' : 'building'] : this._r() < BUILDING_SHARE ? ['building', 'forest'] : ['forest', 'building'];
     let site = null;
-    for (const k of order) {
-      site = k === 'building' ? this._buildingSite(from, range) : this._forestSite(from, range);
-      if (site) { kind = k; break; }
+    // Somewhere new if there is one; anywhere in range if not.
+    for (const recent of [this._recentFires(), []]) {
+      for (const k of order) {
+        site = k === 'building' ? this._buildingSite(from, range, recent) : this._forestSite(from, range, recent);
+        if (site) { kind = k; break; }
+      }
+      if (site) break;
     }
     if (!site) return false;
     const f = this.fire = { kind, t: 0, big, cells: new Map(), called: false, out: false };
@@ -989,9 +1022,42 @@ export class Emergency {
       f.size = Math.round(r[0] + this._r() * (r[1] - r[0]));
       this._ignite(Math.round(site.x / CELL), Math.round(site.z / CELL));
     }
+    this._keepFire(f.x, f.z);
     // A minute or so on, it is reported (_fireUpdate), by which time there is something to see.
     f.reportAt = 20 + this._r() * 25;
     return true;
+  }
+
+  /**
+   * A crashed car alight (ServiceMode._makeCrash): its bonnet first, then the cabin, then the car it hit. Reported in a few seconds, the
+   * engines sent as to any fire; the ambulance waits till it is out (carAlight).
+   */
+  startCarFire(cars) {
+    const live = (cars || []).filter((v) => v && !v.removed);
+    if (this.fire || !this.engines.length || !live.length || window.__noCarFire) return false;
+    const v0 = live[0];
+    const f = this.fire = { kind: 'car', t: 0, big: false, cells: new Map(), called: false, out: false, x: v0.position.x, z: v0.position.z, spots: [] };
+    let k = 0;
+    for (const v of live) {
+      const l = v.spec.dims.l;
+      for (const d of [0.32, -0.05]) {
+        const x = v.position.x + v.forward.x * l * d, z = v.position.z + v.forward.z * l * d;
+        f.spots.push({ key: 'car' + k++, i: k, j: 'c', x, z, y: v.position.y + 0.5, tall: 0.3, row: 1, car: v });
+      }
+    }
+    f.size = f.spots.length;
+    for (const o of f.spots.slice(0, 2)) f.cells.set(o.key, { ...o, heat: 0.5, burning: true, phase: Math.random() * 10 });
+    for (const v of live) v.smoking = true;
+    f.reportAt = 4;
+    return true;
+  }
+
+  /** A car fire burning within CAR_FIRE_NEAR of a point: the ambulance's to wait for. */
+  carAlight(at) {
+    const f = this.fire;
+    if (!f || f.out || f.kind !== 'car') return false;
+    for (const c of f.cells.values()) if (c.burning && dist2(c.x, c.z, at.x, at.z) < CAR_FIRE_NEAR) return true;
+    return false;
   }
 
   /** A wood's square: only with a tree on it. */
@@ -1138,7 +1204,7 @@ export class Emergency {
       if (c.wall || c.roof) c.char = Math.min(1, (c.char || 0) + dt / 40);
       if (c.heat > 0.6 && Math.random() < SPREAD * dt) {
         if (f.kind === 'building') this._spreadSlot(f, c.i);
-        else if (f.kind === 'train') {
+        else if (f.kind === 'train' || f.kind === 'car') {
           const o = f.spots[Math.floor(Math.random() * f.spots.length)];
           if (!f.cells.has(o.key)) f.cells.set(o.key, { ...o, heat: 0.2, burning: true, phase: Math.random() * 10 });
         } else {
@@ -2182,8 +2248,60 @@ class Responder {
     // Out of the bay forwards: no three-point turn backing it into the station wall.
     // Nor a fire engine anywhere (a 10 m engine backing and filling across a lined road), as its routes never ask it to.
     const out = (this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10) || (this.kind === 'fireengine' && window.__engineNoTurnRound) ? LEAVING : undefined;
-    v.setControls(d.hasPath ? d.followPath(dt, this._follow(cap), out) : d.driveTo({ x: to.x, z: to.z }, 12, dt, out));
+    if (this._backOff(dt)) return false;
+    v.setControls(d.hasPath ? d.followPath(dt, this._yield(dt, this._follow(cap)), out) : d.driveTo({ x: to.x, z: to.z }, 12, dt, out));
     return false;
+  }
+
+  /**
+   * Anything in its way on its route, not only another of them: a police car, you, a car. "Fire engines don't seem to care about police
+   * cars, and also like they were just ramming into me, like even ... when it wasn't an emergency." Slowed to its pace and stopped
+   * YIELD_GAP m short; held up YIELD_WAIT s by one that does not move, it creeps on and the driver's own steering takes it round.
+   * (`window.__oldYield`.)
+   */
+  _yield(dt, cap) {
+    const g = this.game, v = this.v, d = this.driver;
+    if (window.__oldYield || !d.hasPath) return cap;
+    const o = d.carInWay(g.vehicles, 32);
+    if (!o) { this.heldFor = 0; this.facing = null; return cap; }
+    const gap = dist2(v.position.x, v.position.z, o.position.x, o.position.z) - (v.spec.dims.l + o.spec.dims.l) * 0.5;
+    const toward = o.forward && o.forward.x * v.forward.x + o.forward.z * v.forward.z < -0.5;
+    let want = gap < YIELD_GAP ? 0 : Math.max(0, Math.max(0, o.speed * (toward ? 0 : 1)) + (gap - YIELD_GAP) * 0.6);
+    this.heldFor = want < 0.5 && v.speed < 1 ? (this.heldFor || 0) + dt : 0;
+    // Nose to nose with another stopped car: one of the two backs off (_backOff). "2 ambulances would just like head on each other ...
+    // they couldn't seem to work out to reverse because they were just hitting each other."
+    this.facing = toward && gap < 9 && o.speed < 1.5 ? o : null;
+    // Creeping, never into it: the last 1.5 m are left to the driver's steering round it, or to _unstick.
+    if (this.heldFor > YIELD_WAIT && gap > 1.5) want = 2.5;
+    return Math.min(cap, want);
+  }
+
+  /**
+   * Backing off a car nose to nose with it for BACK_FOR s, then a new route. Of two of them the one with the lower priority backs off (not
+   * on lights before one that is; else the one made later); a car that is not one of them is backed off from.
+   */
+  _backOff(dt) {
+    const v = this.v, d = this.driver;
+    if (window.__oldYield) return false;
+    if (this.backing > 0) {
+      this.backing -= dt;
+      v.setControls({ throttle: 0, brake: 0.55, steer: this.backSteer || 0, handbrake: 0 });
+      if (this.backing <= 0) { d.setPath([]); this.repath = 0; this.heldFor = 0; }
+      return true;
+    }
+    const o = this.facing;
+    if (!o || (this.heldFor || 0) < 1.2) return false;
+    const em = this.game.emergency, them = em && [...em.ambulances, ...em.engines].find((r) => r.v === o);
+    if (them) {
+      const mine = v.sirenOn ? 1 : 0, theirs = o.sirenOn ? 1 : 0;
+      if (mine > theirs) return false;
+      if (mine === theirs && (v.id || 0) < (o.id || 0)) return false;
+    }
+    this.backing = BACK_FOR;
+    // Back away a little to the kerb side, so the other gets by.
+    this.backSteer = DRIVE_SIDE_STEER;
+    this.facing = null;
+    return true;
   }
 
   /**
@@ -2368,6 +2486,8 @@ class Responder {
         } else this.goHome();
         return;
       }
+      // A car alight: they are got out once the fire crews have put it out.
+      if (em.carAlight(v.position)) return;
       this.t += dt;
       if (this.t >= this.wait) {
         const hurt = !!this.forV;

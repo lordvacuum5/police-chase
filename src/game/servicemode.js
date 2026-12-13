@@ -81,6 +81,11 @@ const OFFER_FOR = 15;
 /** The other ambulance at a call it was passed: s there before the casualty is in (Emergency's EMS_WAIT is the same). */
 const PASSED_WAIT = 12;
 
+/** A crash scene's ways (ServiceMode._makeCrash): into the side, head on, into the back (two or three), one car into the kerb. */
+const CRASH_LAYOUTS = ['tbone', 'headon', 'rearend', 'kerb'];
+/** Of crash scenes, the share with a car alight. */
+const CAR_FIRE_SHARE = 0.3;
+
 export class ServiceMode {
   constructor(game, kind) {
     this.game = game;
@@ -646,14 +651,23 @@ export class ServiceMode {
       // Nothing else there.
       if (g.vehicles.some((v) => !v.removed && dist2(v.position.x, v.position.z, q.x, q.z) < 16)) continue;
       const h = Math.atan2(q.tx, q.tz), nx = -q.tz, nz = q.tx;
-      const ax = q.x + nx * e.width * 0.2, az = q.z + nz * e.width * 0.2;
       const kinds = ['hatchback', 'estate', 'civsuv'];
-      const a = t.place({ x: ax, y: g.groundAt(ax, az) + 1, z: az }, h + 0.25, kinds[Math.floor(rng() * 3)]);
+      // "Can you make it so it's not always looks exactly the same as the car crash? Have different variations." The daily's (its own
+      // numbers, `rng`) stays the old one, so today's is where it was.
+      const layout = rng === Math.random && !window.__oneCrash ? (window.__crashLayout || CRASH_LAYOUTS[Math.floor(Math.random() * CRASH_LAYOUTS.length)]) : 'tbone';
+      const put = (along, side, turn) => {
+        const x = q.x + q.tx * along + nx * e.width * side, z = q.z + q.tz * along + nz * e.width * side;
+        return t.place({ x, y: g.groundAt(x, z) + 1, z }, h + turn, kinds[Math.floor(rng() * 3)]);
+      };
+      let parts;
+      if (layout === 'headon') parts = [[0, 0.14, 0.3], [5.3, 0.0, Math.PI + 0.45]];
+      else if (layout === 'rearend') parts = [[0, 0.2, 0.12], [5.0, 0.22, -0.18], ...(Math.random() < 0.5 ? [[10.2, 0.18, 0.3]] : [])];
+      else if (layout === 'kerb') parts = [[0, 0.34, 1.05]];
+      // The old one: the other a car's length on, nose into the first's side, turned across the road.
+      else parts = [[0, 0.2, 0.25], [4.6, 0.2 - 1.1 / e.width, Math.PI * 0.62]];
+      const a = put(...parts[0]);
       if (!a) continue;
-      // The other a car's length on, nose into it, turned across the road.
-      const bx = ax + q.tx * 4.6 - nx * 1.1, bz = az + q.tz * 4.6 - nz * 1.1;
-      const b = t.place({ x: bx, y: g.groundAt(bx, bz) + 1, z: bz }, h + Math.PI * 0.62, kinds[Math.floor(rng() * 3)]);
-      const cars = [a, b].filter(Boolean);
+      const cars = [a, ...parts.slice(1).map((o) => put(...o))].filter(Boolean);
       for (const c of cars) {
         const v = c.v;
         v.setVelocity({ x: 0, y: 0, z: 0 });
@@ -665,7 +679,11 @@ export class ServiceMode {
         v.hazards = true;
       }
       const police = this._scenePolice(q, e, h, nx, nz, rng);
-      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), police, state: 'going', t: 0, made: true };
+      // Now and then alight: "sometimes it's on fire, sometimes it's not. And obviously that means that the ambulance sometimes has to
+      // wait for the fire engine to put it out." (Emergency.startCarFire; not the daily's.)
+      const em = g.emergency;
+      if (rng === Math.random && em && !em.fire && Math.random() < (window.__carFireShare ?? CAR_FIRE_SHARE)) em.startCarFire(cars.map((c) => c.v));
+      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), police, state: 'going', t: 0, made: true, layout };
     }
     return null;
   }
@@ -887,6 +905,11 @@ export class ServiceMode {
       const at = v ? v.position : c.at;
       const near = dist2(p.position.x, p.position.z, at.x, at.z) - (p.spec.dims.l * 0.5) < SCENE_NEAR + 4;
       if (!near) { c.state = 'going'; if (g.hud) g.hud.toast('Go back · they are not loaded yet', 'warn'); return; }
+      // The car alight: not till the fire crews have it out.
+      if (em && em.carAlight(at)) {
+        if (g.hud && g.clock - (this._fireWaitSaid ?? -99) > 12) { this._fireWaitSaid = g.clock; g.hud.toast('Car on fire · wait for the fire crews', 'warn'); }
+        return;
+      }
       if (still) c.t += dt;
       if (c.t >= LOAD_TIME) {
         c.state = 'hospital';

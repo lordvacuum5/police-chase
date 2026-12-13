@@ -12851,3 +12851,30 @@ their lights going.
 *"The squares look really bad ... flash like white to red or like white to green ... You need to see the direction that they're
 facing."* Ambulances and engines on the map as a dot like a police car's with a point on its nose the way it faces, a white cross on an
 ambulance's, a dot on an engine's; on a call, white and its colour in turn.
+
+### Getting out of the way, crashes that differ, cars alight, fires all over
+
+*"Fire engines don't seem to care about police cars, and also like they were just ramming into me, like even ... when it wasn't an
+emergency."* A fire engine or an ambulance on its way (Responder._yield) now slows for anything on its route, not only another of
+them: a police car, you, traffic. It stops 4 m short, and creeps after 5 s held up but never into the last 1.5 m. *"2 ambulances would
+just like head on each other ... they couldn't seem to work out to reverse."* Two nose to nose and both stopped: one backs off for
+2.6 s, toward the kerb, and finds a new route (Responder._backOff). The one with lights on keeps going, else the later-made one
+backs. tests/rams.js on Wexbury in the ambulance (a fire, an ambulance call every 20 s, 150 s, touches while going or coming back):
+8 bumps / 14 s touching before, 0 / 0 after (`window.__oldYield`). The two runs were not started at the same game time (50 s and
+160 s in), so take it as "much less", not "none".
+
+*"Cars should never honk at a police officer, a fire engine, or a ambulance because obviously, they're emergency services."* No
+honking at you in a police car, fire engine or ambulance (`window.__honkAll`).
+
+*"I think there's the fires a little bit too often, just a little bit."* First fire 300 s in (was 240), then every 540-900 s (was
+420-720; `window.__oldFireEvery`). *"The fires need to happen in lots of different places."* The last 8 fires' places are kept per
+map (localStorage `pc.fires.<map>`), and a new one is not within 150 m of any of them while somewhere else in range will do
+(`window.__fireAnywhere`).
+
+*"Can you make it so it's not always looks exactly the same as the car crash? Have different variations."* A crash scene is one of
+four: into the side (the old one), head on, into the back (two cars, or three half the time), or one car turned into the kerb. The
+daily's stays into the side, from its own numbers, so the day's scene did not move. *"Sometimes it's on fire, sometimes it's not.
+And obviously that means that the ambulance sometimes has to wait for the fire engine."* A third of them have a car alight
+(Emergency.startCarFire): reported in 4 s, the engines go as to any fire, and the ambulance, yours or not, waits (Emergency.carAlight,
+"Car on fire · wait for the fire crews"). Checked as the police on Wexbury: head-on alight, 3 engines out, fire put out, then the
+ambulance treated them and left.
