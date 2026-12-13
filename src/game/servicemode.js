@@ -194,7 +194,8 @@ export class ServiceMode {
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
         const what = f.kind === 'building' ? 'Building fire' : 'Forest fire';
-        g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
+        if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
+        else g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
         if (s) g.hud.setNav(s.x, s.z);
       }
     }
@@ -587,7 +588,8 @@ export class ServiceMode {
     const road = g.roadName(c.at);
     if (c.kind === 'fire') {
       if (g.hud) {
-        g.hud.notice('FIRE', `Building fire ${road}, someone trapped. Wait up the road till the fire crews have it out.`, 7);
+        if (c.tr.train) g.hud.notice('MAJOR INCIDENT', `Train crash ${road}, people trapped. Wait up the road till the fire crews have it out.`, 9);
+        else g.hud.notice('FIRE', `Building fire ${road}, someone trapped. Wait up the road till the fire crews have it out.`, 7);
         g.hud.setNav(c.stage.x, c.stage.z);
       }
       if (c.out || c.tr.state === 'safe') this._go(c);
@@ -787,6 +789,8 @@ export class ServiceMode {
     if (take || !free) {
       // Yours, and one of the others with you (if one is back at the station), going now.
       this._mine = f;
+      // Their time from now, all of it.
+      if (f.trapped && f.trapped.max) f.trapped.left = f.trapped.max;
       const sent = em.dispatchEngines(1);
       if (g.hud) g.hud.toast(!take ? 'No other engine free · this one is yours' : sent ? 'Taken · one more engine is coming with you' : 'Taken · the others are still out', take ? 'good' : 'warn');
       return;
@@ -1011,8 +1015,8 @@ export class ServiceMode {
     }
     // The gauge: whoever is trapped (yours to put out in time), or your patient.
     if (this.kind === 'fireengine') {
-      const f = g.emergency && g.emergency.fire, tr = f && f.trapped;
-      this._paintGauge(tr && tr.state === 'trapped' && tr.max ? 'TRAPPED' : null, tr ? tr.left : 0, tr ? tr.max : 0);
+      const f = g.emergency && g.emergency.fire, tr = f && f.trapped, mine = this._mine === f || window.__oldGauge;
+      this._paintGauge(mine && tr && tr.state === 'trapped' && tr.max ? 'TRAPPED' : null, tr ? tr.left : 0, tr ? tr.max : 0);
     } else {
       const c = this.call;
       this._paintGauge(c && c.max ? 'PATIENT' : null, c ? c.life : 0, c ? c.max : 0);

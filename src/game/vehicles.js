@@ -1034,11 +1034,13 @@ const HUMAN_POLICE = {};
  * fast ... And the old interceptor is kind of probably the worst out of the 3." On top of the fleet's own (below). Not your car's.
  * "The interceptors should have a bit less health ... The SUVs should have quite a lot of health, but I think the old interceptors
  * should have, say, a little bit more health." Interceptor 0.85 to 0.7, cruiser 1 to 1.15 (tests/policewreck.js). Then back up to 0.78:
- * "I think the interceptor police cars are a little bit too easy to wreck, only a little bit."
+ * "I think the interceptor police cars are a little bit too easy to wreck, only a little bit." Then 0.78 to 1.5: "Make it so the
+ * interceptors have quite a lot more health. I think the normal patrol cars shouldn't have much health. I think that's good."
+ * (tests/policewreck.js, 60 km/h: wrecked in 4 rams, as many as a patrol car, before.)
  */
 const AI_CHARACTER = {
-  // Five stars only: the insanely fast one. More engine and less drag; fragile with it.
-  interceptor: { power: 1.3, drag: 0.82, top: 1.15, durability: 0.78 },
+  // Five stars only: the insanely fast one. More engine and less drag; tough with it.
+  interceptor: { power: 1.3, drag: 0.82, top: 1.15, durability: window.__oldInterceptorHp ? 0.78 : 1.5 },
   // Three and four: the old one, the slowest of the three.
   cruiser: { power: 0.95, drag: 1.05, top: 0.95, durability: 1.15 },
   // Four: off the road as well as on it, and hard to break.

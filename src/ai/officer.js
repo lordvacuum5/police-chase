@@ -19,6 +19,8 @@ import { freeLine } from './freeline.js';
 // A cycle (traffic.js takes ROLE from here), safe because neither side uses the
 // other's exports until the game is running.
 import { spurNodes } from '../game/traffic.js';
+/** Out of the way of a siren (Officer._makeWay): coming within this, m; and stopped this long after, s. */
+const MAKE_WAY_RANGE = 70, MAKE_WAY_HOLD = 4;
 
 /**
  * How far back a turn starts, in metres: the tangent length of the fillet the
@@ -997,7 +999,48 @@ export class Officer {
     return false;
   }
 
+  /**
+   * On its beat, out of the way of a fire engine or an ambulance coming with its siren on, as the traffic is (traffic.js _sirenNear,
+   * _pullOver): "the police officers of cars don't seem to respond to my siren ... And also with the ambulance, they don't seem to
+   * respond to the ambulance siren." In to the near verge at a crawl and stopped there, MAKE_WAY_HOLD s after the last one passes.
+   * Controls while it is, else null (`window.__oldMakeWay`: it drove on).
+   */
+  _makeWay(dt) {
+    if (window.__oldMakeWay) return null;
+    const G = this.game, v = this.vehicle, me = G.player;
+    const coming = (o) => {
+      if (!o || o === v || o.removed || o.disabled) return false;
+      const dx = v.position.x - o.position.x, dz = v.position.z - o.position.z, l = Math.hypot(dx, dz);
+      if (l > MAKE_WAY_RANGE || o.speed < 5) return false;
+      const theirs = (o.linvel.x * dx + o.linvel.z * dz) / (l || 1), mine = (v.linvel.x * dx + v.linvel.z * dz) / (l || 1);
+      return theirs - mine > 2;
+    };
+    let near = !!(me && me.isService && me.sirenOn && coming(me));
+    if (!near && G.emergency && G.emergency.sounding) for (const o of G.emergency.sounding()) if (coming(o)) { near = true; break; }
+    const was = (this._wayFor || 0) > 0;
+    this._wayFor = near ? MAKE_WAY_HOLD : Math.max(0, (this._wayFor || 0) - dt);
+    if (this._wayFor <= 0) {
+      // Back on its beat: a new route from where it pulled in.
+      if (was) { this.driver.setPath([]); this.goalNode = null; }
+      return null;
+    }
+    const g = G.graph, here = g.nearestEdge(v.position.x, v.position.z, 30);
+    const deck = here && (here.edge.elevated || here.edge.bridge);
+    const onVerge = !here || here.dist > here.edge.width * 0.5 + (deck ? -1.9 : 0.3);
+    if (onVerge || v.forwardSpeed < -0.5) return { throttle: 0, brake: v.forwardSpeed > 2.5 ? 0.5 : 0, steer: 0, handbrake: v.forwardSpeed > 2.5 ? 0 : 1 };
+    const snap = g.nearestEdge(v.position.x + v.forward.x * 8, v.position.z + v.forward.z * 8, 30);
+    if (!snap) return { throttle: 0, brake: 0, steer: 0, handbrake: 1 };
+    const t = g.edgeDirection(snap.edge, snap.along, { x: 0, z: 1 });
+    const sg = t.x * v.forward.x + t.z * v.forward.z >= 0 ? 1 : -1, tx = t.x * sg, tz = t.z * sg;
+    const off = snap.edge.width * 0.5 + (deck ? -1.5 : 0.9);
+    const out = this.driver.driveTo({ x: snap.x - tz * off, z: snap.z + tx * off }, 3, dt, {});
+    if (v.forwardSpeed > 4.5) { out.throttle = 0; out.brake = 0.4; }
+    return out;
+  }
+
   _patrol(dt) {
+    const way = this._makeWay(dt);
+    if (way) return way;
     const g = this.game.graph;
     if (!this.driver.hasPath || this.driver.remaining(40) < 40) {
       // Patrol the player's part of town rather than the whole map. Three cars

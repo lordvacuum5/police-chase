@@ -12667,3 +12667,56 @@ went lit and one stayed dark at home; both out, pass disabled and G gave it to y
 *"Maybe it is a bit too hard to put out the fire. Make it how it was. It was quite easy then. I kind of like that maybe."*
 HOSE_DOUSE_BUILDING 0.12 -> 0.8 again, as a forest: a house fire out in 2-7 s, as measured before (`window.__hardHose` for 0.12).
 The trapped person's base time stays 55 s.
+
+### A train crash; parking at the station; out of the way for a siren; a cordon on every road in; the gauge once it is yours; tougher interceptors
+
+*"Add like a new scenario where a train crashes ... on its side with like fire all over it ... quite occasionally, but you have to
+take the call basically, and it's like a critical incident. Every single fire engine comes out, and there's like police just
+everywhere ... blocking off roads ... send all 3 ambulances ... massive like this disaster."* And: *"you need to get there and you have
+to wait until a fire's out ... send airborne up with a spotlight ... to survey the scene ... SUVs, police cars, and no interceptor
+police cars."* On Wexbury and Haldon (the maps with a railway), 15% of fires, at most one in 25 minutes, are a train off the rails
+by a level crossing out of sight: four of the train's own carriages, two on their sides, one tilted, jackknifed either side of the
+road, solid, alight along the top (as far as a hose reaches from the crossing's road), with someone waving on the cab. The trains
+stop running until the wreck is taken away (150 s after it is out, once nobody is looking). Not offered to your fire engine: it is
+yours, with a MAJOR INCIDENT notice, and every engine goes. All three ambulances wait up the road; when it is out one goes in for the
+person (yours, if you are the ambulance, told to wait up the road as for a building fire) and the other two in after it. Police
+cordons on every road in, two rings out, patrol cars and SUVs alternately (six on Wexbury's test). The helicopter circles 110 m out
+with its light wandering over the wreck, and goes home when it is out (unless there is a chase at four stars to be in). New radio
+lines, voice pack rebuilt. Checked in game on Wexbury (all three engines, ambulances, six cordons, helicopter; out about 40 s after the
+engines got there; ambulances in and home; wreck cleared) and on Haldon. Not drawn on a guest's screen in multiplayer: the guest sees
+the flames, not the carriages.
+
+*"When the fire engines and ambulances come back to their base ... they kind of just snap into position. Make it so they actually
+properly park and just keep trying until they perfectly do it, even if sometimes there's interference."* Within 30 m of the bay (plus
+its length) it parks itself: out along the bay's line nose first until straight on it, then back down it into the bay; off the line
+or crooked, out and again; held up 2.5 s, the other way for a moment. In within 0.8 m and 0.12 rad, left where it stopped (no snap).
+After 120 s, and only out of sight, put there. tests/enginestuck.js park(), all three engines brought back at once, 45 m out, nose to
+the station, 3 m off line: first went back and forth between the two phases every step (169 goes in 42 s) until the two had room
+between them; then all three in, no second goes, 0.5-0.7 m along and 0.2 m across the bay, in 99, 76, 69 s; reversing faster when
+far out, 73, 57, 56 s.
+
+*"Make sure the fire engines don't get stuck, because they get stuck and then they suddenly teleport back onto the road, and it looks
+really bad. If anything, they should just continue along the road ... until they have lots of space to turn around."* A stuck engine is
+now never put back while anyone can see it. The turning was tried three ways and each measured worse (tests/enginestuck.js, Wexbury,
+700 m out, seeds 1-5, before: there in 86, 88, 97, 98, 98 s, one put back): never turning round, not even at the junction ahead
+(seed 1 not there in 150 s); not turning where it stands but allowed back from the junction (seed 1 went round the block near Albion
+Road / Chapel Street again and again); and with the driver's turn-round banned too (seed 3 put back and never got there). The routing
+is as it was (`window.__engineNoTurnHere` to try it again).
+
+*"The police officers of cars don't seem to respond to my siren ... with the ambulance, they don't seem to respond to the ambulance
+siren."* Traffic pulled over; a patrolling police car did not. Now one with your siren (or an engine's or ambulance's) coming up within
+70 m pulls onto the verge on its side and waits until 4 s after it has passed (`window.__oldMakeWay`). Checked: a patrol car with your
+engine 45 m behind it went from 12.5 m/s to a stop, 0.5 m onto the verge.
+
+*"If there's say like a 4-direction road, the cars still just end up managing to get through the roadblock ... sometimes there needs
+to be like 4 different directions all blocked."* A cordon's walk out from the fire carried straight on through a junction; now every
+other road into it is blocked too, 14 m down it. Twelve Wexbury building fires: 2.00 cordons each before, 3.17 now
+(`window.__oldCordonSides`).
+
+*"There should be no gauge until you take the call ... because it should be impossible for the other fire engines to not get there in
+time."* The trapped person's clock runs only once you have taken the fire, and starts full. Checked: undecided, no gauge and the time
+held at 112 s; taken, the gauge up and counting.
+
+*"Make it so the interceptors have quite a lot more health. I think the normal patrol cars shouldn't have much health."* The computer's
+interceptor's durability 0.78 -> 1.5 (`window.__oldInterceptorHp`). tests/policewreck.js at 60 km/h: wrecked in 4 rams before (as
+many as a patrol car), 6 now; the patrol car still 4, the SUV 9.

@@ -1154,7 +1154,8 @@ export class RoadGraph {
     // Only from a crawl: tried at any speed, priced by it, it cost the chase
     // (keepup.js Haldon, 90 km/h: 114 -> 163 m behind) -- a unit at speed
     // turned round for a target that was only behind it for a moment.
-    if ((typeof window === 'undefined' || window.__uTurn !== false) && speed < UTURN_MAX && !(opts && opts.noUTurn)) {
+    // `opts.noTurnHere`: not here, but at the junction ahead it may come back down this road (a fire engine: Responder._drive).
+    if ((typeof window === 'undefined' || window.__uTurn !== false) && speed < UTURN_MAX && !(opts && (opts.noUTurn || opts.noTurnHere))) {
       const back = this._pathAhead(x, z, -dirX, -dirZ, goalId, laneOffset, speedCap, corner, opts);
       if (back.length && pathTime(back) + UTURN_COST + speed * UTURN_PER_MS < bestT) best = back;
     }

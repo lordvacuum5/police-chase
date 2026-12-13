@@ -21,6 +21,8 @@ const SURFACE_RAYS = groups(0xFFFF, GROUP.BUILDING);
 const DOWN = { x: 0, y: -1, z: 0 };
 const _down = { x: 0, y: 0, z: 0 };
 
+/** Over a train crash: circling this far out, m, at this many rad/s (Helicopter.survey). */
+const SURVEY_R = 110, SURVEY_TURN = 0.11;
 /** Cruise height above the ground. */
 const ALTITUDE = 62;
 
@@ -154,6 +156,8 @@ export class Helicopter {
     // means the routing never has to work: every car is handed your position
     // whatever the roads are doing. Earn five stars the ordinary way and it
     // flies. See Game._setWanted.
+    // Over a train crash (Emergency._trainCall): "send airborne up with a spotlight and stuff ... to survey the scene."
+    if (this.survey && this.refuelTimer <= 0) return true;
     if (this.game.heliGrounded) return false;
     return this.game.heat.tier >= (this.active ? 4 : 5) && this.refuelTimer <= 0;
   }
@@ -246,6 +250,9 @@ export class Helicopter {
       this.refuelTimer -= dt;
       if (this.refuelTimer <= 0) this.fuel = ENDURANCE;
     }
+    // Circling the train crash, light on it, unless there is a chase at four stars or more to be in.
+    const sv = this.survey, surveying = !!sv && !(this.game.heat && this.game.heat.tier >= 4);
+    if (surveying || !target) target = { position: { x: sv ? sv.x : 0, y: 0, z: sv ? sv.z : 0 }, forward: { x: 0, z: 1 }, linvel: { x: 0, y: 0, z: 0 }, speed: 0 };
     if (this.wanted && !this.active) this.launch(target);
     else if (!this.wanted && this.active) this.stand_down();
     if (!this.active) return;
@@ -279,7 +286,11 @@ export class Helicopter {
     const k = this.game.dispatcher ? this.game.dispatcher.knowledge : null;
     const tracking = !k || k.seen || this.beamLocked || k.timeSinceSeen < 3;
     let wantX, wantZ;
-    if (tracking) {
+    if (surveying) {
+      this._orbit = (this._orbit || 0) + dt * SURVEY_TURN;
+      wantX = sv.x + Math.cos(this._orbit) * SURVEY_R;
+      wantZ = sv.z + Math.sin(this._orbit) * SURVEY_R;
+    } else if (tracking) {
       const lead = clamp(target.speed * 0.9, 0, LEAD);
       wantX = target.position.x + target.forward.x * lead;
       wantZ = target.position.z + target.forward.z * lead;
@@ -331,7 +342,14 @@ export class Helicopter {
     this.roll = damp(this.roll, clamp(turn * 1.6, -0.5, 0.5), 3, dt);
     this.rotor += dt * 34;
 
-    this._updateBeam(dt, target);
+    if (surveying) {
+      // The light over the wreck, wandering along it.
+      const tt = this.game.clock || 0;
+      this.beamLocked = false;
+      this.spotlight = damp(this.spotlight, 1, 2.5, dt);
+      this.beam.x = damp(this.beam.x, sv.x + Math.sin(tt * 0.35) * 22, 1.2, dt);
+      this.beam.z = damp(this.beam.z, sv.z + Math.cos(tt * 0.27) * 22, 1.2, dt);
+    } else this._updateBeam(dt, target);
     this._syncMesh();
   }
 

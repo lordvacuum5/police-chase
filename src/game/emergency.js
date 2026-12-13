@@ -22,8 +22,8 @@
 import * as THREE from 'three';
 import { Driver, SKILL } from '../ai/driver.js';
 import { Officer } from '../ai/officer.js';
-import { dist2 } from '../util/math.js';
-import { addCone, GROUP } from '../physics/world.js';
+import { dist2, angleDelta, clamp } from '../util/math.js';
+import { addCone, GROUP, groups, RAPIER } from '../physics/world.js';
 import { session } from '../net/session.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
@@ -72,9 +72,26 @@ const STUCK_FOR = 6;
 const STUCK_SEEN = 25;
 /** Back within this of its place, m, and slow: put exactly in it. */
 const HOME_SNAP = 7;
+/** Parking (Responder._parkIn): begun this near the bay (plus the vehicle's length), m; out past it before backing in, m; in within, m
+ * and rad; held up this long, s, before trying the other way; given up after, s (and put there, out of sight). */
+const PARK_FROM = 30, PARK_OUT = 9, PARK_TOL = 0.8, PARK_YAW = 0.12, PARK_STUCK = 2.5, PARK_GIVE_UP = 120;
 /** A fire: no sooner than this into a game, s, then one every FIRE_EVERY s or so; from this far from you, m. */
 const FIRE_FIRST = 240;
 const FIRE_EVERY = [420, 720];
+/**
+ * The train crash (Emergency.startTrainCrash): now and then instead of a fire, on a map with a railway. "Add like a new scenario where a
+ * train crashes ... on its side with like fire all over it. Now this happens quite occasionally, but you have to take the call basically,
+ * and it's like a critical incident." This share of the fires, none within TRAIN_AGAIN s of the last; the wreck taken away TRAIN_CLEAR s
+ * after it is out (once nobody is looking), and the trains run again.
+ */
+const TRAIN_SHARE = 0.15, TRAIN_AGAIN = 1500, TRAIN_CLEAR = 150;
+/** The wreck's carriages: where along the line from the crossing (m, either side), how far off it (m), turned (rad), rolled (rad). */
+const WRECK = [
+  { s: 19, off: 1.5, yaw: 0.28, roll: Math.PI / 2 },
+  { s: 33, off: 5.5, yaw: -0.45, roll: Math.PI / 2 },
+  { s: -19, off: -1.2, yaw: -0.18, roll: -0.42 },
+  { s: -33, off: -4.5, yaw: 0.36, roll: -Math.PI / 2 },
+];
 const FIRE_FROM = [250, 800];
 /** Stopped this near the fire station, m, this long, s: a fire, this far from it, m (Emergency._fireUpdate). */
 const STATION_NEAR = 70;
@@ -139,6 +156,8 @@ const TRAPPED_PACE = window.__oldTrapped ? 14 : 17, TRAPPED_BASE = 55, TRAPPED_P
  * once, a run sat at the station still saved the person trapped.
  */
 const BACKUP_AFTER = 45;
+/** A side road into a junction the cordon's walk out went through: blocked this far down it, m (Emergency._walkOut). */
+const SIDE_OUT = 14;
 /** The hospital's ambulances: three, one to a call. "There's 3 ambulances and only one goes on one call at a time, not like the fire engines." */
 const AMB_BAYS = [18.5, 23, 14];
 /**
@@ -148,6 +167,8 @@ const AMB_BAYS = [18.5, 23, 14];
 const BIG_ROADS = { weight: (e) => (e.kind === 'alley' || e.width < 8 ? 8 : 1) };
 const NO_UTURN = { ...BIG_ROADS, noUTurn: true };
 const LEAVING = { noTurnRound: true };
+/** A fire engine on its way: no turn-round where it is, but back down the road from the junction ahead is allowed (RoadGraph). */
+const NO_TURN_HERE = { ...BIG_ROADS, noTurnHere: true };
 
 export class Emergency {
   constructor(game) {
@@ -302,14 +323,154 @@ export class Emergency {
    * along the road from the fire, facing out. "And make sure the police move out the way for the fire engines": the car pulls in to
    * the kerb on the fire side while one comes through (_cordonUpdate), and back.
    */
-  _planCordon(f) {
+  /**
+   * A train off the rails by a level crossing, out of sight, on its side and alight from end to end; someone trapped in it. False if
+   * the map has no railway (the city) or every crossing is in view. The trains stop running (Railway.off) until the wreck is cleared.
+   */
+  startTrainCrash() {
+    const g = this.game, rw = g.world && g.world.__map && g.world.__map.railway;
+    if (this.fire || !this.engines.length || !rw || !rw.rail.cross || !rw.rail.cross.length || this.wreck) return false;
+    const p = g.player.position;
+    const ok = rw.rail.cross.filter((c) => !g.seenByAnyone({ x: c.x, y: 0, z: c.z }) && g.graph.edges[c.edge]);
+    if (!ok.length) return false;
+    // Not on top of you, not across the map: nearest to 400 m.
+    ok.sort((a, b) => Math.abs(dist2(a.x, a.z, p.x, p.z) - 400) - Math.abs(dist2(b.x, b.z, p.x, p.z) - 400));
+    const cr = ok[0];
+    const f = this.fire = { kind: 'train', t: 0, big: true, cells: new Map(), called: false, out: false, x: cr.x, z: cr.z, spots: [] };
+    this._buildWreck(rw, cr, f);
+    f.size = f.spots.length;
+    // Most of it alight from the start: "fire all over it".
+    for (const o of f.spots) if (Math.random() < 0.8) f.cells.set(o.key, { ...o, heat: 0.45, burning: true, phase: Math.random() * 10 });
+    // Someone trapped on the cab's side, waving: the ambulances' to take once it is out (the building fire's way: Emergency._standby).
+    const top = this.wreck.cars[0];
+    const sr = this._sprayRoad(cr.x, cr.z);
+    const e = sr ? sr.edge : g.graph.edges[cr.edge], along = sr ? sr.along : cr.along;
+    const st = pointAlong(e, Math.max(2, Math.min(e.length - 2, along + (along + 45 < e.length - 2 ? 45 : -45))));
+    f.trapped = { x: top.x, y: top.y + 1.1, z: top.z, yaw: top.yaw, state: 'trapped', left: 0, max: 0, train: true,
+      stage: { x: st.x, z: st.z }, door: { x: sr ? sr.x : cr.x, z: sr ? sr.z : cr.z } };
+    f.reportAt = 6;
+    this._trainAt = g.clock;
+    return true;
+  }
+
+  /** The carriages (the train's own bodywork, Railway.cars), each a fixed box, and the spots on them that burn. */
+  _buildWreck(rw, cr, f) {
+    const g = this.game, W = this.wreck = { cars: [], wasOff: rw.off, rw };
+    rw.off = true;
+    const seen = new Set();
+    WRECK.forEach((w, i) => {
+      const src = rw.cars[i === 0 ? 0 : Math.min(i, rw.cars.length - 2)];
+      const sc = cr.s + w.s, a = rw._pose(sc + 6), b = rw._pose(sc - 6);
+      const tx = a.x - b.x, tz = a.z - b.z, tl = Math.hypot(tx, tz) || 1, ux = tx / tl, uz = tz / tl;
+      const x = (a.x + b.x) * 0.5 + uz * w.off, z = (a.z + b.z) * 0.5 - ux * w.off;
+      const yaw = Math.atan2(ux, uz) + w.yaw + (w.s < 0 ? Math.PI : 0);
+      const ground = g.groundAt ? g.groundAt(x, z) : 0;
+      const side = Math.abs(Math.abs(w.roll) - Math.PI / 2) < 0.1;
+      const y = ground + (side ? 1.45 : 1.9);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, w.roll, 'YXZ'));
+      const mesh = new THREE.Mesh(src.mesh.geometry, src.mesh.material);
+      mesh.castShadow = true;
+      mesh.name = 'wreck';
+      mesh.position.set(x, y, z);
+      mesh.quaternion.copy(q);
+      g.scene.add(mesh);
+      const body = g.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+      g.world.createCollider(RAPIER.ColliderDesc.cuboid(1.4, 1.85, 11.5).setTranslation(0, 0.2, 0).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)), body);
+      const topY = ground + (side ? 2.9 : 3.6);
+      W.cars.push({ mesh, body, x, y: topY, z, yaw });
+      // Burning along it, as far as the hoses reach from the crossing's road; one to a square of the grid (as the guests draw them).
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      for (const d of [-8, -2.5, 3, 8.5]) {
+        const px = x + fx * d, pz = z + fz * d;
+        if (dist2(px, pz, cr.x, cr.z) > 40) continue;
+        const ci = Math.round(px / CELL), cj = Math.round(pz / CELL), key = `${ci},${cj}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        f.spots.push({ key, i: ci, j: cj, x: px, z: pz, y: topY, tall: 1, row: 1 });
+      }
+    });
+  }
+
+  /** The wreck away, the trains back. */
+  _clearWreck() {
+    const W = this.wreck, g = this.game;
+    if (!W) return;
+    for (const c of W.cars) { g.scene.remove(c.mesh); g.world.removeRigidBody(c.body); }
+    W.rw.off = W.wasOff;
+    this.wreck = null;
+  }
+
+  _wreckUpdate() {
+    const g = this.game, W = this.wreck;
+    if (!W || this.fire) return;
+    if (g.clock - (this._outAt || 0) < TRAIN_CLEAR) return;
+    if (W.cars.some((c) => g.seenByAnyone({ x: c.x, y: c.y, z: c.z }))) return;
+    this._clearWreck();
+  }
+
+  /**
+   * The call: every engine, every ambulance, police on every road in, and the helicopter over it. "Every single fire engine comes out,
+   * and there's like police just everywhere ... blocking off roads ... send all 3 ambulances ... massive like this disaster basically."
+   * "Send airborne up with a spotlight and stuff ... to survey the scene ... SUVs, police cars ... no interceptor police cars."
+   * Not offered to your fire engine: yours (ServiceMode._mine), and the others with you.
+   */
+  _trainCall(f) {
+    const g = this.game, road = g.roadName({ x: f.x, z: f.z });
+    g.say('trainCrash', [
+      (x) => `Control, all units, major incident. A train has derailed ${x.road} and is on fire, persons trapped. All fire, ambulance and police units respond.`,
+      (x) => `Control, all units, declaring a major incident. Derailed train ${x.road}, carriages alight, casualties reported. Every available unit to attend.`,
+      (x) => `Control, all units, train crash ${x.road}, carriages on their side and burning. All fire crews, all ambulances, police to close the roads.`,
+    ], { road }, true, { every: 1, final: true });
+    if (g.service && g.service.kind === 'fireengine') g.service._mine = f;
+    if (g.service && g.service.criticalCall) g.service.criticalCall(f);
+    if (!this.noBackup) this.dispatchEngines(this.engines.length);
+    // The ambulances up the road, waiting for it to be out; yours told where (ServiceMode.fireCall).
+    const tr = f.trapped;
+    f.ambs = [];
+    if (g.service && g.service.kind === 'ambulance' && g.service.fireCall) g.service.fireCall(tr, f);
+    let k = 0;
+    for (const a of this.ambulances) {
+      if (a.state !== 'home' || !a.v || a.v.removed || a.v.disabled) continue;
+      const along = { x: tr.stage.x + (k % 2 ? 6 : -6) * Math.floor((k + 1) / 2), z: tr.stage.z };
+      a.send(k ? along : tr.stage, 1e9, false, k * ENGINE_GAP);
+      if (!k && !(g.service && g.service.kind === 'ambulance')) a.rescue = tr;
+      else f.ambs.push(a);
+      k++;
+    }
+    // Police: on every road in, two rings out, SUVs and patrol cars.
+    if (!window.__noCordon) {
+      const before = this.cordonPlan.length;
+      this._planCordon(f, [CORDON_OUT, CORDON_OUT * 2.4]);
+      this.cordonPlan.slice(before).forEach((c, i) => { c.kind = i % 2 ? 'suv' : 'patrol'; });
+    }
+    if (g.helicopter && !window.__noTrainHeli) g.helicopter.survey = { x: f.x, z: f.z };
+  }
+
+  /** Out: the other ambulances in to the wreck as well, a while there each, and home. */
+  _trainAmbulancesIn(f) {
+    (f.ambs || []).forEach((a, i) => {
+      if (!a.v || a.v.removed || a.state === 'home') return;
+      const d = f.trapped.door;
+      a.send({ x: d.x + (i % 2 ? 7 : -7), z: d.z + (i % 2 ? 4 : -4) }, EMS_WAIT + 4 * i);
+    });
+  }
+
+  _planCordon(f, rings = [CORDON_OUT]) {
     const s = this._sprayRoad(f.x, f.z);
     if (!s || s.dist > CORDON_NEAR) return;
-    for (const sgn of [-1, 1]) {
+    for (const out of rings) for (const sgn of [-1, 1]) {
       // Along the roads, on through a junction if the fire's road runs out first: a fire near the end of a short road had no room for
       // one (it skipped any less than 22 m out), "sometimes when a fire happens, the police roadblock doesn't appear".
-      const at = this._walkOut(s.edge, s.along, sgn, CORDON_OUT);
-      if (at) this.cordonPlan.push({ edge: at.edge, along: at.along, sgn: at.sgn, wait: CORDON_SEEN_WAIT });
+      const sides = [];
+      const at = this._walkOut(s.edge, s.along, sgn, out, window.__oldCordonSides ? null : sides);
+      // Not two on one spot (a second ring, a side road reached both ways).
+      const dup = (c) => this.cordonPlan.some((o) => o.edge === c.edge && Math.abs(o.along - c.along) < 20)
+        || this.cordons.some((k) => k.edge === c.edge && dist2(k.x, k.z, ...(() => { const q = this.game.graph.pointAt(c.edge, c.along); return [q.x, q.z]; })()) < 20);
+      if (at && !dup(at)) this.cordonPlan.push({ edge: at.edge, along: at.along, sgn: at.sgn, wait: CORDON_SEEN_WAIT });
+      // And every other road into a junction it went through: "if there's say like a 4-direction road, the cars still just end up
+      // managing to get through the roadblock because there's different roads going onto that ... sometimes there needs to be like
+      // 4 different directions all blocked." A little way down each, away from the junction.
+      for (const sd of sides) if (!dup(sd)) this.cordonPlan.push({ edge: sd.edge, along: sd.along, sgn: sd.sgn, wait: CORDON_SEEN_WAIT });
     }
   }
 
@@ -317,7 +478,7 @@ export class Emergency {
    * `dist` m along the roads from `along` on `e`, going `sgn` (+1: towards e.b); through a junction by the straightest road on. As far as
    * a dead end allows if that is 30 m or more; else null.
    */
-  _walkOut(e, along, sgn, dist) {
+  _walkOut(e, along, sgn, dist, sides = null) {
     const gr = this.game.graph;
     let left = dist;
     for (let guard = 0; guard < 6; guard++) {
@@ -338,6 +499,15 @@ export class Emergency {
       const used = dist - left + Math.max(0, room - 8);
       left -= Math.max(0, room);
       if (!best) return used >= 30 && room > 8 ? { edge: e, along: sgn > 0 ? e.length - 8 : 8, sgn } : null;
+      // The roads into this junction it does not take: each blocked SIDE_OUT m down it, facing away.
+      if (sides) {
+        for (const id of node.edges) {
+          const o = gr.edges[id];
+          if (!o || o === e || o === best.o || o.dead || o.cut || o.kind === 'track' || o.length < SIDE_OUT + 8) continue;
+          const os = o.a === nodeId ? 1 : -1;
+          sides.push({ edge: o, along: os > 0 ? SIDE_OUT : o.length - SIDE_OUT, sgn: os });
+        }
+      }
       e = best.o; sgn = best.os; along = sgn > 0 ? 0 : e.length;
     }
     return null;
@@ -396,7 +566,8 @@ export class Emergency {
     const gy = (x, z) => (g.roadY ? g.roadY(x, z, e) : g.groundAt(x, z));
     const heading = Math.atan2(ox, oz) + Math.PI * 0.4;
     const at = carAt || { x: p.x, z: p.z, heading };
-    const v = g.createVehicle('patrol', 'patrol', { x: at.x, y: gy(at.x, at.z) + 0.95, z: at.z }, at.heading, { police: true, spawn: true });
+    const kind = c.kind || 'patrol';
+    const v = g.createVehicle(kind, kind, { x: at.x, y: gy(at.x, at.z) + 0.95, z: at.z }, at.heading, { police: true, spawn: true });
     if (!v) return null;
     v.lampPhase = Math.random();
     v.onCall = true;
@@ -901,6 +1072,8 @@ export class Emergency {
     }
     for (const k of this.cordons.slice()) this._removeCordon(k);
     this.cordonPlan = [];
+    this._clearWreck();
+    if (g.helicopter) g.helicopter.survey = null;
     this.nextFire = FIRE_FIRST + Math.random() * 120;
   }
 
@@ -924,7 +1097,8 @@ export class Emergency {
       }
       if (this.nextFire <= 0 && !g.daily && !g.outcome) {
         this.nextFire = FIRE_EVERY[0] + Math.random() * (FIRE_EVERY[1] - FIRE_EVERY[0]);
-        this.startFire();
+        const trainOk = g.clock - (this._trainAt ?? -1e9) > TRAIN_AGAIN && Math.random() < (window.__trainShare ?? TRAIN_SHARE);
+        if (!(trainOk && this.startTrainCrash())) this.startFire();
       }
       return;
     }
@@ -941,14 +1115,20 @@ export class Emergency {
       if (c.wall || c.roof) c.char = Math.min(1, (c.char || 0) + dt / 40);
       if (c.heat > 0.6 && Math.random() < SPREAD * dt) {
         if (f.kind === 'building') this._spreadSlot(f, c.i);
-        else {
+        else if (f.kind === 'train') {
+          const o = f.spots[Math.floor(Math.random() * f.spots.length)];
+          if (!f.cells.has(o.key)) f.cells.set(o.key, { ...o, heat: 0.2, burning: true, phase: Math.random() * 10 });
+        } else {
           const n = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]][Math.floor(Math.random() * 8)];
           this._ignite(c.i + n[0], c.j + n[1]);
         }
       }
       if (c.heat <= 0.06) { c.burning = false; c.heat = 0; }
     }
-    if (!f.called && f.t >= f.reportAt) {
+    if (!f.called && f.t >= f.reportAt && f.kind === 'train') {
+      f.called = true;
+      this._trainCall(f);
+    } else if (!f.called && f.t >= f.reportAt) {
       f.called = true;
       const road = g.roadName({ x: f.x, z: f.z });
       if (f.trapped) {
@@ -978,14 +1158,18 @@ export class Emergency {
     }
     // Whoever is trapped: an ambulance up the road, and (yours to beat: Emergency.trappedClock) their time running out.
     const tr = f.trapped;
-    if (tr && f.called && tr.state === 'trapped') {
+    if (tr && f.called && tr.state === 'trapped' && f.kind !== 'train') {
       if (!tr.max) {
         const st = this.station && this.station.site;
         const d = st ? this._roadLength({ x: st.cx, z: st.cz }, f.face.road) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
         tr.max = tr.left = (window.__trappedTime || (d / TRAPPED_PACE + (window.__trappedBase || TRAPPED_BASE) + TRAPPED_PER * f.slots.length));
         this._standby(f);
       }
-      if (this.trappedClock && burning) {
+      // In your fire engine's game, only once it is yours: "there should be no gauge until you take the call ... If you say I'm not
+      // gonna take it, or even before you decide ... because it should be impossible for the other fire engines to not get there in
+      // time." (ServiceMode._mine; the clock starts full when you take it.)
+      const svc = g.service, yours = !svc || svc.kind !== 'fireengine' || svc._mine === f || window.__oldGauge;
+      if (this.trappedClock && burning && yours) {
         const at = f.slots[tr.slot];
         const hot = [...f.cells.values()].some((c) => c.burning && c.heat > 0.5 && f.slots[c.i] && Math.abs(f.slots[c.i].col - at.col) + Math.abs(f.slots[c.i].row - at.row) === 1);
         tr.left -= dt * (hot ? TRAPPED_HOT : 1);
@@ -999,6 +1183,10 @@ export class Emergency {
     }
     if (!burning) {
       if (tr && tr.state === 'trapped') this._collect(tr);
+      if (f.kind === 'train') {
+        this._trainAmbulancesIn(f);
+        if (this.game.helicopter) this.game.helicopter.survey = null;
+      }
       if (f.called) {
         g.say('fireOut', [
           (x) => `Control, all units, fire department reports the fire ${x.road} is out.`,
@@ -1007,7 +1195,7 @@ export class Emergency {
           (x) => `Control, fire service confirms the fire ${x.road} is out. Thanks, all.`,
         ], { road: g.roadName({ x: f.x, z: f.z }) }, false, { every: 30, final: true });
       }
-      for (const e of this.engines) if (e.state !== 'home') e.goHome();
+      for (const e of this.engines) if (e.state !== 'home' && e.state !== 'parking') e.goHome();
       this._scorchedUntil = g.clock + 240;
       f.out = true;
       this.fire = null;
@@ -1042,7 +1230,7 @@ export class Emergency {
     for (const e of this.engines) {
       if (k >= n) break;
       // On its way home from the last one too: turned round, not left out (fires come often in the fire crew's mode).
-      if ((e.state !== 'home' && e.state !== 'back') || !e.v || e.v.removed || e.v.disabled) continue;
+      if ((e.state !== 'home' && e.state !== 'back' && e.state !== 'parking') || !e.v || e.v.removed || e.v.disabled) continue;
       e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? later + k * ENGINE_GAP : later);
       k++;
     }
@@ -1291,6 +1479,7 @@ export class Emergency {
     for (const e of this.engines) e.update(dt, this);
     // Extra engines gone home are put away.
     this._fireUpdate(dt);
+    this._wreckUpdate();
     this._ambientUpdate(dt);
     this._drawFx(dt);
   }
@@ -1794,6 +1983,59 @@ class Responder {
     this._park();
   }
 
+  /**
+   * Into its bay backwards, so it leaves forwards: out along the bay's line, nose out, till it is straight on it (the driver turns it
+   * round if it came in facing the station), then back down the line to the bay, steering the back end onto it. Off the line or not
+   * straight, out again and another go; held up (something in the way) PARK_STUCK s, the other way for a moment. In when it is within
+   * PARK_TOL m and PARK_YAW rad of the bay; then the last few centimetres settled. After PARK_GIVE_UP s, and nobody looking, put there.
+   */
+  _parkIn(dt) {
+    const g = this.game, v = this.v, d = this.driver, h = this.returnTo, P = this._parking;
+    P.t += dt;
+    const fx = Math.sin(h.heading), fz = Math.cos(h.heading);
+    const rx = v.position.x - h.x, rz = v.position.z - h.z;
+    const s = rx * fx + rz * fz, lat = rx * fz - rz * fx;
+    const nose = Math.atan2(v.forward.x, v.forward.z), err = angleDelta(h.heading, nose);
+    const L = v.spec.dims.l, out = L * 0.5 + PARK_OUT;
+    // In: left where it stopped, not put on the spot (a jump of half a metre is the snap the player saw).
+    if (Math.abs(s) < PARK_TOL && Math.abs(lat) < PARK_TOL && Math.abs(err) < PARK_YAW && v.speed < 0.8) return true;
+    if (P.t > PARK_GIVE_UP && !g.seenByAnyone(v.position)) {
+      const y = g.groundAt ? g.groundAt(h.x, h.z) : v.position.y;
+      v.teleport({ x: h.x, y: y + 1.0, z: h.z }, h.heading);
+      v.setVelocity({ x: 0, y: 0, z: 0 });
+      return true;
+    }
+    // Something in the way: the other phase for a moment.
+    P.still = v.speed < 0.3 ? P.still + dt : 0;
+    if (P.still > PARK_STUCK) { P.still = 0; P.phase = P.phase === 'in' ? 'out' : 'in'; P.flip = 1.5; }
+    if (P.flip > 0) P.flip -= dt;
+    if (P.phase === 'out') {
+      // Straight on the line, nose out, far enough out to back in: go.
+      // Well inside what would send it out again (the in phase's 1.6 m and 0.45 rad), or it went back and forth every step: 169 goes in
+      // 42 s (tests/enginestuck.js park()).
+      if ((Math.abs(lat) < 0.5 && Math.abs(err) < 0.1 && s > out - 3) || (s > out + 20 && Math.abs(lat) < 1.2 && Math.abs(err) < 0.28)) { P.phase = 'in'; return false; }
+      const ahead = Math.max(s, 0) + 9;
+      const c = d.driveTo({ x: h.x + fx * ahead, z: h.z + fz * ahead }, Math.abs(lat) > 2 || Math.abs(err) > 0.5 ? 2.5 : 2, dt, {});
+      if (v.forwardSpeed > 3) { c.throttle = 0; c.brake = 0.4; }
+      v.setControls(c);
+      return false;
+    }
+    // In: backwards down the line, the back end aimed at a point on it behind.
+    // Off the line, not straight, or past the bay (into the wall behind it): out again for another go.
+    if (P.flip <= 0 && (((Math.abs(lat) > 1.6 || Math.abs(err) > 0.45) && s > 1) || s < -PARK_TOL || (s < PARK_TOL && (Math.abs(lat) >= PARK_TOL || Math.abs(err) >= PARK_YAW)))) {
+      P.phase = 'out'; P.tries = (P.tries || 0) + 1; return false;
+    }
+    const back = Math.max(0, s - 6);
+    const tx = h.x + fx * back - v.position.x, tz = h.z + fz * back - v.position.z;
+    const alpha = angleDelta(nose + Math.PI, Math.atan2(tx, tz));
+    const want = s < 3 ? 0.7 : s < 15 ? 1.5 : 3.5;
+    if (s < PARK_TOL * 0.5) { v.setControls({ throttle: 0, brake: 1, steer: 0 }); return false; }
+    const rev = -v.forwardSpeed;
+    if (v.gear >= 0 && v.forwardSpeed > 0.3) { v.setControls({ throttle: 0, brake: 1, steer: 0 }); return false; }
+    v.setControls({ throttle: rev > want + 0.4 ? 0.5 : 0, brake: rev < want ? 0.55 : 0, steer: clamp(-alpha * 1.8, -1, 1) });
+    return false;
+  }
+
   _park() {
     const v = this.v;
     v.sirenOn = false;
@@ -1863,11 +2105,18 @@ class Responder {
       // (a wall behind it: seen leaving the Wexbury station backwards and put back off the apron). Pointed only the way its nose
       // happened to fall, it went the long way round the block, 20 s.
       const leaving = this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10;
+      // Tried, and measured worse (tests/enginestuck.js, Wexbury, seeds 1-5): a fire engine that never turns round where it stands, "if
+      // they're like on a tree-lined road, they should just continue on until they have lots of space to turn around". With NO_UTURN (no
+      // coming back from the junction ahead either) seed 1 went the long way round and was not there in 150 s (86 before); with only the
+      // turn here banned (NO_TURN_HERE) it missed the Albion Road / Chapel Street corner and went round the block again and again; with
+      // the driver's turn-round banned as well, seed 3 was put back once and never got there (97 s before). `window.__engineNoTurnHere`
+      // to try it again. What holds: it is never put back while anyone can see it (_unstick).
+      const longOne = this.kind === 'fireengine' && !!window.__engineNoTurnHere;
       // A point with no road given (an EMS call, home): along its road to it (RoadGraph.pathToPoint), not to the nearest junction.
       const route = (fx, fz) => (e ? g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
-        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS)
+        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : BIG_ROADS)
         : g.graph.pathToPoint(v.position.x, v.position.z, fx, fz, to, call ? 0 : 3.0, Infinity, v.speed,
-          call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : BIG_ROADS));
+          call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : BIG_ROADS));
       let pts = n && route(v.forward.x, v.forward.z);
       if (n && leaving && v.speed < 4 && !window.__oneWayOut) {
         const s = g.graph.nearestEdge(v.position.x, v.position.z, 40);
@@ -1883,7 +2132,8 @@ class Responder {
       if (pts && pts.length > 1) d.setPath(this._onTo(pts, n, to));
     }
     // Out of the bay forwards: no three-point turn backing it into the station wall.
-    const out = this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10 ? LEAVING : undefined;
+    // Nor a fire engine anywhere (a 10 m engine backing and filling across a lined road), as its routes never ask it to.
+    const out = (this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10) || (this.kind === 'fireengine' && window.__engineNoTurnRound) ? LEAVING : undefined;
     v.setControls(d.hasPath ? d.followPath(dt, this._follow(cap), out) : d.driveTo({ x: to.x, z: to.z }, 12, dt, out));
     return false;
   }
@@ -1964,7 +2214,10 @@ class Responder {
     // Crawling on purpose after a missed turn (LOST_CRAWL) is not stuck.
     if (!driving || v.speed > (this.lost > 0 ? 0.8 : 2.5)) { this.stuckFor = 0; return; }
     this.stuckFor = (this.stuckFor || 0) + dt;
-    if (this.stuckFor < STUCK_FOR || (this.stuckFor < STUCK_SEEN && g.seenByAnyone(v.position))) return;
+    // A fire engine never while anyone can see it: "they get stuck and then they suddenly teleport back onto the road, and it looks
+    // really bad."
+    const seen = g.seenByAnyone(v.position);
+    if (this.stuckFor < STUCK_FOR || (seen && (this.stuckFor < STUCK_SEEN || (this.kind === 'fireengine' && !window.__oldEngineTurn)))) return;
     this.stuckFor = 0;
     // Somewhere clear on it: put down inside another engine, "they got it stuck, and it was a bit of a mess".
     const pts = d.path;
@@ -2080,8 +2333,21 @@ class Responder {
       }
       return;
     }
+    if (this.state === 'parking') {
+      if (this._parkIn(dt)) { this.state = 'home'; this._park(); }
+      return;
+    }
     if (this.state === 'back') {
       const h = this.returnTo;
+      // Near its bay: backed into it, not put there. "When the fire engines and ambulances come back to their base ... they kind of just
+      // snap into position. Make it so they actually properly park and just keep trying until they perfectly do it, even if sometimes
+      // there's interference." (`window.__oldPark`: put there.)
+      if (!window.__oldPark && h.heading !== undefined && dist2(v.position.x, v.position.z, h.x, h.z) < PARK_FROM + v.spec.dims.l) {
+        this.state = 'parking';
+        this._parking = { phase: 'out', t: 0, still: 0 };
+        this.driver.setPath([]);
+        return;
+      }
       const there = this._drive(h, dt, 3, this.urgent ? PACE : PACE * 0.7);
       const close = dist2(v.position.x, v.position.z, h.x, h.z) < HOME_SNAP + v.spec.dims.l * 0.5;
       if ((there || close) && v.speed < 2) {
