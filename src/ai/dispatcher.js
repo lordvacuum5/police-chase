@@ -1004,11 +1004,37 @@ export class Dispatcher {
     const k = this.knowledge;
     const rules = this.rules;
 
+    // A train crash (Emergency.majorPoint): every car on patrol to it, lights and siren. "I want every single patrolling police car
+    // also to turn on their sirens and everything, and just zoom to there ... just send every single unit there." Only those on
+    // patrol: a chase keeps its cars. Each to its own point round the wreck, not all onto the crossing. (`window.__oldMajor`.)
+    const major = !window.__oldMajor && this.tier === 0 && this.game.emergency && this.game.emergency.majorPoint ? this.game.emergency.majorPoint() : null;
+    for (const u of this.units) {
+      if (u._toMajor && !major) { u._toMajor = false; u._atMajor = false; if (u.vehicle) u.vehicle.onCall = false; if (this.tier === 0) u.setRole(ROLE.PATROL); }
+    }
     if (this.tier === 0 || k.timeSinceSeen > LOST_CONTACT_SECONDS) {
       const trail = this.tier > 0 ? this._trail(k) : null;
+      let ring = 0;
       for (const u of this.units) {
         if (u.role === ROLE.HOLD) continue;
         if (this.tier === 0) {
+          if (major && u.vehicle && !u.vehicle.disabled) {
+            if (!u._toMajor) {
+              // On a road, 45 m out or more: not on the crossing, where the engines go (one stopped on it, 4 m from the middle).
+              let pt = null;
+              for (let tries = 0; tries < 8 && !pt; tries++) {
+                const a = (ring++ * 2.39996) % (Math.PI * 2), r = 50 + (ring % 3) * 18;
+                const s = this.game.graph.nearestEdge(major.x + Math.cos(a) * r, major.z + Math.sin(a) * r, 60);
+                if (s && dist2(s.x, s.z, major.x, major.z) > 45) pt = s;
+              }
+              if (!pt) pt = { x: major.x + 60, z: major.z };
+              u.setRole(ROLE.RESPOND, { point: new THREE.Vector3(pt.x, 0, pt.z) });
+              u.driver.setPath([]);
+              u._toMajor = true;
+              u._atMajor = false;
+              u.vehicle.onCall = true;
+            }
+            continue;
+          }
           if (u.role !== ROLE.PATROL) u.setRole(ROLE.PATROL);
           continue;
         }

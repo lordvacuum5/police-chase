@@ -345,7 +345,13 @@ export class Emergency {
     const top = this.wreck.cars[0];
     const sr = this._sprayRoad(cr.x, cr.z);
     const e = sr ? sr.edge : g.graph.edges[cr.edge], along = sr ? sr.along : cr.along;
-    const st = pointAlong(e, Math.max(2, Math.min(e.length - 2, along + (along + 45 < e.length - 2 ? 45 : -45))));
+    const st = pointAlong(e, Math.max(2, Math.min(e.length - 2, along + (along + 28 < e.length - 2 ? 28 : -28))));
+    // The ambulances' places, beside the wreck along the crossing's road, either side, and off to the side of it: "the ambulances,
+    // just have them right next to the train wreck and everything."
+    f.ambAt = [20, -20, 30].map((d) => {
+      const a = Math.max(2, Math.min(e.length - 2, along + d)), q = g.graph.pointAt(e, a), side = e.width * 0.5 - 1.6;
+      return { x: q.x - q.tz * side * Math.sign(d), z: q.z + q.tx * side * Math.sign(d) };
+    });
     f.trapped = { x: top.x, y: top.y + 1.1, z: top.z, yaw: top.yaw, state: 'trapped', left: 0, max: 0, train: true,
       stage: { x: st.x, z: st.z }, door: { x: sr ? sr.x : cr.x, z: sr ? sr.z : cr.z } };
     f.reportAt = 6;
@@ -430,9 +436,10 @@ export class Emergency {
     if (g.service && g.service.kind === 'ambulance' && g.service.fireCall) g.service.fireCall(tr, f);
     let k = 0;
     for (const a of this.ambulances) {
-      if (a.state !== 'home' || !a.v || a.v.removed || a.v.disabled) continue;
+      if (!['home', 'back', 'parking'].includes(a.state) || !a.v || a.v.removed || a.v.disabled) continue;
       const along = { x: tr.stage.x + (k % 2 ? 6 : -6) * Math.floor((k + 1) / 2), z: tr.stage.z };
-      a.send(k ? along : tr.stage, 1e9, false, k * ENGINE_GAP);
+      a._parking = null;
+      a.send(window.__oldAmbAt ? (k ? along : tr.stage) : f.ambAt[k % f.ambAt.length], 1e9, false, a.state === 'home' ? k * ENGINE_GAP : 0);
       if (!k && !(g.service && g.service.kind === 'ambulance')) a.rescue = tr;
       else f.ambs.push(a);
       k++;
@@ -446,12 +453,24 @@ export class Emergency {
     if (g.helicopter && !window.__noTrainHeli) g.helicopter.survey = { x: f.x, z: f.z };
   }
 
+  /** Where a train crash is, while it burns and has been called in: for the dispatcher, which sends every patrol car to it. */
+  majorPoint() {
+    const f = this.fire;
+    if (f && f.kind === 'train' && f.called) return { x: f.x, z: f.z };
+    // Out, and still there until the ambulance has been: "after the fire's been put out, the police cars still don't wait until the
+    // ambulance gets there". As the cordons (CORDON_HOLD at most).
+    const l = this._lastFire;
+    if (l && l.kind === 'train' && l.trapped && l.trapped.state === 'safe' && this.game.clock - (this._outAt || 0) < CORDON_HOLD) return { x: l.x, z: l.z };
+    return null;
+  }
+
   /** Out: the other ambulances in to the wreck as well, a while there each, and home. */
   _trainAmbulancesIn(f) {
     (f.ambs || []).forEach((a, i) => {
       if (!a.v || a.v.removed || a.state === 'home') return;
-      const d = f.trapped.door;
-      a.send({ x: d.x + (i % 2 ? 7 : -7), z: d.z + (i % 2 ? 4 : -4) }, EMS_WAIT + 4 * i);
+      // Already beside it: a while where it is, then home.
+      const d = f.trapped.door, at = window.__oldAmbAt ? { x: d.x + (i % 2 ? 7 : -7), z: d.z + (i % 2 ? 4 : -4) } : { x: a.v.position.x, z: a.v.position.z };
+      a.send(at, EMS_WAIT + 4 * i);
     });
   }
 
@@ -1158,7 +1177,14 @@ export class Emergency {
     }
     // Whoever is trapped: an ambulance up the road, and (yours to beat: Emergency.trappedClock) their time running out.
     const tr = f.trapped;
-    if (tr && f.called && tr.state === 'trapped' && f.kind !== 'train') {
+    // A train's too: "there's no like gauge for the casualties". From the station by road, the base time, and a little for each burning
+    // place on the wreck; its ambulances are its own (_trainCall). (`window.__oldTrainGauge`: none.)
+    if (tr && f.called && tr.state === 'trapped' && f.kind === 'train' && !tr.max && !window.__oldTrainGauge) {
+      const st = this.station && this.station.site;
+      const d = st ? this._roadLength({ x: st.cx, z: st.cz }, { x: f.x, z: f.z }) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
+      tr.max = tr.left = window.__trappedTime || (d / TRAPPED_PACE + (window.__trappedBase || TRAPPED_BASE) + TRAPPED_PER * f.spots.length);
+    }
+    if (tr && f.called && tr.state === 'trapped' && (f.kind !== 'train' || tr.max)) {
       if (!tr.max) {
         const st = this.station && this.station.site;
         const d = st ? this._roadLength({ x: st.cx, z: st.cz }, f.face.road) || 1.4 * dist2(st.cx, st.cz, f.x, f.z) : 800;
@@ -1170,8 +1196,8 @@ export class Emergency {
       // time." (ServiceMode._mine; the clock starts full when you take it.)
       const svc = g.service, yours = !svc || svc.kind !== 'fireengine' || svc._mine === f || window.__oldGauge;
       if (this.trappedClock && burning && yours) {
-        const at = f.slots[tr.slot];
-        const hot = [...f.cells.values()].some((c) => c.burning && c.heat > 0.5 && f.slots[c.i] && Math.abs(f.slots[c.i].col - at.col) + Math.abs(f.slots[c.i].row - at.row) === 1);
+        const at = f.slots && f.slots[tr.slot];
+        const hot = !!at && [...f.cells.values()].some((c) => c.burning && c.heat > 0.5 && f.slots[c.i] && Math.abs(f.slots[c.i].col - at.col) + Math.abs(f.slots[c.i].row - at.row) === 1);
         tr.left -= dt * (hot ? TRAPPED_HOT : 1);
         if (tr.left <= 0) {
           tr.left = 0;
@@ -1205,7 +1231,13 @@ export class Emergency {
   }
 
   /** The engines at the station, free to go: not out at a fire, nor on their way back from one. */
-  freeEngines() { return this.engines.filter((e) => e.state === 'home' && e.v && !e.v.removed && !e.v.disabled); }
+  // And on the way home, or parking: "2 fire engines, they were going back home, so they weren't actually on a call, and I couldn't
+  // send them ... if they go into a fire or put a fire out, then they can't be sent, but they can be sent any other time."
+  // (`window.__oldFreeEngines`: at the station only.)
+  freeEngines() {
+    const ok = window.__oldFreeEngines ? ['home'] : ['home', 'back', 'parking'];
+    return this.engines.filter((e) => ok.includes(e.state) && e.v && !e.v.removed && !e.v.disabled);
+  }
 
   /** `n` of the free engines to the fire now, ENGINE_GAP s apart; how many went. */
   dispatchEngines(n) {
@@ -1214,7 +1246,9 @@ export class Emergency {
     let k = 0;
     for (const e of this.freeEngines()) {
       if (k >= n) break;
-      e.send({ x: f.x, z: f.z }, 0, true, k * ENGINE_GAP);
+      // One already on the road goes now; those at the station a few seconds apart, so they leave in a line.
+      e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? k * ENGINE_GAP : 0);
+      e._parking = null;
       k++;
     }
     return k;
@@ -2015,8 +2049,12 @@ class Responder {
       // 42 s (tests/enginestuck.js park()).
       if ((Math.abs(lat) < 0.5 && Math.abs(err) < 0.1 && s > out - 3) || (s > out + 20 && Math.abs(lat) < 1.2 && Math.abs(err) < 0.28)) { P.phase = 'in'; return false; }
       const ahead = Math.max(s, 0) + 9;
-      const c = d.driveTo({ x: h.x + fx * ahead, z: h.z + fz * ahead }, Math.abs(lat) > 2 || Math.abs(err) > 0.5 ? 2.5 : 2, dt, {});
-      if (v.forwardSpeed > 3) { c.throttle = 0; c.brake = 0.4; }
+      // Out in front at a fair pace, slowing to line up: "they kind of go out in front of the fire station. That's a bit slow ... they
+      // can reverse nice and slow so that they can maneuver perfectly". It was 2-2.5 m/s all the way. (`window.__oldParkOut`.)
+      const lining = Math.abs(lat) < 1.5 && Math.abs(err) < 0.3 && s > out - 8;
+      const pace = window.__oldParkOut ? (Math.abs(lat) > 2 || Math.abs(err) > 0.5 ? 2.5 : 2) : lining ? 2.5 : Math.abs(err) > 1.2 ? 4 : 6;
+      const c = d.driveTo({ x: h.x + fx * ahead, z: h.z + fz * ahead }, pace, dt, {});
+      if (v.forwardSpeed > pace + 1) { c.throttle = 0; c.brake = 0.4; }
       v.setControls(c);
       return false;
     }

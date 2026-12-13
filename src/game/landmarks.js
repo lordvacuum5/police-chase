@@ -212,11 +212,15 @@ export class Hospital extends Landmark {
     this._block(b, 15, 5, 14, 18.5, 11, WHITE);
     b.addBox(15.2, 0.9, 14.2, 18.5, y0 + 4.6, 11, RED);
     glass.addBox(6, 2.6, 0.2, 18.5, y0 + 1.3, 3.9, 0x6f9fbf);
-    b.addBox(12, 0.45, 9, 18.5, y0 + 4.2, -0.5, 0xd7d9dc);
-    b.addBox(12.1, 0.5, 0.3, 18.5, y0 + 3.85, -5, RED);
-    for (const du of [-5.6, 5.6]) this._block(b, 0.4, 4.2, 0.4, 18.5 + du, -4.6, TRIM);
-    // Bay markings under the canopy.
-    for (const du of [-3, 3]) flat.addQuadY(18.5 + du - 0.08, -4, 18.5 + du + 0.08, -4, 18.5 + du + 0.08, 3, 18.5 + du - 0.08, 3, y0 + 0.012, 0xe0b43a);
+    // Wide enough that its posts stand clear of all three bays (game/emergency.js AMB_BAYS, u 14, 18.5, 23): "the two side ones
+    // actually can't very easily get out of where they're parked because of struts either side". 12 m wide, its posts at u 12.9 and
+    // 24.1 were a metre from the side ambulances. Now 18 m, the posts at u 9.9 and 27.1 (`window.__oldCanopy`).
+    const CW = window.__oldCanopy ? 12 : 18, PU = CW * 0.5 - 0.4;
+    b.addBox(CW, 0.45, 9, 18.5, y0 + 4.2, -0.5, 0xd7d9dc);
+    b.addBox(CW + 0.1, 0.5, 0.3, 18.5, y0 + 3.85, -5, RED);
+    for (const du of [-PU, PU]) this._block(b, 0.4, 4.2, 0.4, 18.5 + du, -4.6, TRIM);
+    // Bay markings under the canopy: either side of each bay.
+    for (const du of window.__oldCanopy ? [-3, 3] : [-6.75, -2.25, 2.25, 6.75]) flat.addQuadY(18.5 + du - 0.08, -4, 18.5 + du + 0.08, -4, 18.5 + du + 0.08, 3, 18.5 + du - 0.08, 3, y0 + 0.012, 0xe0b43a);
     // Parking at the front, left of the entrance (the pad is further left).
     for (let u = -4; u <= 8; u += 2.6) flat.addQuadY(u - 0.06, -14, u + 0.06, -14, u + 0.06, -9, u - 0.06, -9, y0 + 0.012, LINE_WHITE);
     // A drop-off loop line along the front of the building.
@@ -248,7 +252,7 @@ export class Hospital extends Landmark {
     this._solid(-8, 11, y0 + ST * MF / 2, 34, ST * MF, 14);
     this._solid(-8, 12, y0 + ST * TF / 2, 12, ST * TF, 10);
     this._solid(18.5, 11, y0 + 2.5, 15, 5, 14);
-    for (const du of [-5.6, 5.6]) this._solid(18.5 + du, -4.6, y0 + 2.1, 0.4, 4.2, 0.4, GROUP.PROP);
+    for (const du of [-PU, PU]) this._solid(18.5 + du, -4.6, y0 + 2.1, 0.4, 4.2, 0.4, GROUP.PROP);
     for (const du of [-5.5, 5.5]) this._solid(-8 + du, 0.3, y0 + 1.7, 0.35, 3.4, 0.35, GROUP.PROP);
     this._solid(SU, SV, y0 + 2.1, 0.3, 4.2, 0.3, GROUP.PROP);
   }

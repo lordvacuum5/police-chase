@@ -12740,3 +12740,28 @@ lines (tests/radiovoice.js) is said by the packs, so the packs were not short; w
   __oldVoiceWait` for the old way). Checked: with the pack held back, a line waited, nothing was said in the browser's voice, and it
   went out recorded once the pack was back.
 A line said in the browser's voice with the pack on is kept in `window.__voiceMissed`, to find any that are left.
+
+### The hospital's canopy, a pass to engines on their way home, every patrol to a train crash, give way, a casualty gauge
+
+*"The two side ones actually can't very easily get out of where they're parked because of struts either side."* The emergency
+department's canopy was 12 m wide with its posts at u 12.9 and 24.1, a metre from the side ambulances (bays at u 14 and 23). Now 18 m,
+posts at u 9.9 and 27.1, and a line either side of each bay (`window.__oldCanopy`).
+
+*"2 fire engines, they were going back home, so they weren't actually on a call, and I couldn't send them ... if they go into a fire
+or put a fire out, then they can't be sent, but they can be sent any other time."* An engine on its way back or parking counts as
+free to pass a fire to (`window.__oldFreeEngines`).
+
+*"With the train wreck, I want every single patrolling police car also to turn on their sirens and everything, and just zoom to
+there ... And also the ambulances, just have them right next to the train wreck."* Every car on patrol (not one in a chase) goes, lit,
+to its own place on a road 45-90 m round the wreck and stops there; one had stopped on the crossing itself, another went round again
+from 22 m past at 25 m/s, so they stay once there. The ambulances go straight to places 20-30 m along the crossing's road, either side.
+*"After the fire's been put out, the police cars still don't wait until the ambulance gets there, and they just kind of ram into the
+fire engine."* They stay until the casualty is away (as the cordons, 150 s at most), and a patrolling car now waits behind a fire
+engine or an ambulance in its way, lit or not (`window.__oldGiveWay`). Checked: three patrols there and stopped; on patrol again only
+once the casualty was rescued.
+
+*"There's no like gauge for the casualties."* The train crash has the trapped gauge too, in your fire engine: the time from the
+station by road, the base 55 s and 2 s for each burning place (131 s on Wexbury's test).
+
+*"With fire engines backing in, they kind of go out in front of the fire station. That's a bit slow."* Out in front at 6 m/s (4 turning,
+2.5 lining up), not 2-2.5; park(): 59, 52, 53 s (73, 57, 56 before), still within 0.7 m (`window.__oldParkOut`).

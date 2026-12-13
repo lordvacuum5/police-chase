@@ -857,6 +857,12 @@ export class Officer {
       const ahead = this.driver.carInWay(this.game.vehicles, 45, this.game.world.__map && this.game.world.__map.movers);
       if (ahead && ahead !== this.game.player && ahead.isTraffic) obstacle = ahead;
     }
+    // And behind a fire engine or an ambulance, lit or not: "when police cars on patrol, they need to give way to fire engines ...
+    // they just kind of ram into the fire engine". (`window.__oldGiveWay`.)
+    if (patrolling && obstacle !== this.game.player && !window.__oldGiveWay) {
+      const ahead = this.driver.carInWay(this.game.vehicles, 45, null);
+      if (ahead && ahead.isService && !ahead.isPolice) obstacle = ahead;
+    }
     this._heldByPlayer = obstacle === this.game.player;
     // What it is waiting behind, for the suspects' obstruction rule.
     this._obstacle = obstacle;
@@ -950,7 +956,15 @@ export class Officer {
       case ROLE.BLOCK:     controls = this._block(dt, target); break;
       case ROLE.RHINO:     controls = this._rhino(dt, target); break;
       case ROLE.HOLD:      controls = this._hold(dt, target); break;
-      case ROLE.RESPOND:   controls = this._goTo(dt, this.orders.point, 1.0); break;
+      case ROLE.RESPOND:
+        // At its place round a train crash (Dispatcher._assignRoles): stopped there, lights on, not circling the block.
+        // Once there, it stays, even run on past it at speed (it went round again at 25 m/s from 22 m past).
+        if (this._toMajor && this.orders.point && this.distanceTo(this.orders.point) < (this._atMajor ? 50 : 20)) {
+          this._atMajor = true;
+          const sp = this.vehicle.forwardSpeed;
+          controls = { throttle: 0, brake: sp > 0.8 ? 1 : 0, steer: 0, handbrake: Math.abs(sp) < 1 ? 1 : 0 };
+        } else controls = this._goTo(dt, this.orders.point, 1.0);
+        break;
       case ROLE.SEARCH:    controls = this._search(dt); break;
       default:             controls = this._patrol(dt); break;
     }
