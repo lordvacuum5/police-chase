@@ -12955,3 +12955,58 @@ round ... otherwise they end up just kind of getting a bit stuck."* On the way h
 instead of 5 (Responder._drive, HOME_UTURN; RoadGraph opts.uTurnCost; `window.__oldHomeTurn`). tests/enginestuck.js, Wexbury, seeds
 1/3/5, 500 m, one reload each: home legs 118/120/140 s before, 119/133/128 after (378 vs 380 s in all), crawling 65 s vs 55 s, one
 put-back each way. No measurable change on that route either way; kept, as it was asked for and costs nothing measured.
+
+## Police thrown sideways off a hill: the seams in the hill
+
+*"In the countryside map, police cars do, when they're going up a hill, they do sometimes just almost hit invisible barrier and
+then fly sideways and go flying ... It's in different locations ... not just in that map, it's also in the UK map. When you're about
+to go on the canal ... the river ... that uphill bit ... especially steep hills it happens on."*
+
+`tests/hillfling.js` has the real police driver do the climbing: a ghost target is carried up a hill at 150 km/h (as keepup.js does)
+and one AI interceptor chases it, steering and cutting as it likes. Every physics step of that car is watched; a step that changes
+its velocity more than a tyre or a spring could (2 m/s sideways, 3 up, 4 lost forward, or 2.5 rad/s of roll or pitch) is logged with
+every contact, its push direction next to the hill's own surface normal there, what the solver did and what the car's own
+corrections then did. Climbs: the 16 steepest open slopes, each at 0 and 35 degrees either side of the fall line; the 12 steepest
+roads; on Wexbury also each road bridge's approach both ways in three lanes, and 56 crossings of the river and up its far bank.
+
+What it was, in one step: the keel (the low box under a car that alone meets the hill, physics/vehicle.js), springs through, met
+the heightfield **on the join between two of its triangles**, and Rapier pushed it off that edge as if it were a wall: a push flat
+and square to the slope, 83-90 degrees off the hill's face (world-axis or diagonal, the directions of the grid's own edges). The car
+lost up to 39 m/s on in that step, the invisible barrier. Then `_rideUpHill` (there for the old invisible wall) put 98.5% of the
+speed back -- along whatever way the solver had turned it: 158 km/h, left going 12 m/s sideways and 4 on, came out 41 m/s sideways.
+That is the fly sideways, and the going flying is what a car does leaving a slope sideways at 150 km/h.
+
+Two changes. The hill's heightfield is made with Rapier's `FIX_INTERNAL_EDGES` (world/terrain.js `addHeightfield`; `?oldhill` in
+the address leaves it off), so a join between two triangles pushes like the face it belongs to. And `_rideUpHill` puts speed back
+along the way the car was going only, keeping whatever sideways the step left as it is, never larger (`window.__oldRideUp`).
+
+Interceptor at 150 km/h, same climbs, a reload between, police 30 m behind the target (near the camera) unless said:
+
+| | Haldon before | after | Haldon, 80 m back* before | after | Wexbury before | after |
+|---|---|---|---|---|---|---|
+| climbs | 60 | 60 | 60 | 60 | 128 | 128 |
+| invisible wall (ground alone took 8 m/s on in a step) | 9 | 1** | 7 | 1** | 10 | 0 |
+| ... then thrown sideways | 8 | 1 | 6 | 1 | 10 | 0 |
+| worst sideways throw, m/s | 41.1 | 3.7 | 40.3 | 3.7 | 38.2 | 3.4 |
+| climbs with a wall or a sideways throw | 15 | 6 | 10 | 1 | 16 | 1 |
+| ground pushes more than 45 deg off the hill's face | 11 | 0 | 8 | 0 | 13 | 0 |
+| all ground-only jolts (flew after) | 41 (9) | 34 (6) | 29 (7) | 21 (5) | 77 (19) | 64 (19) |
+
+\* Over 45 m from the camera, where a police car's wheels are worked every other substep (`Game._pickHalf`): what you see of a
+chase ahead of you. \*\* Not the hill: the body meeting one of Haldon's jump kickers (see below). Haldon's other sideways throws
+after (5) are all under 3.7 m/s: the face's own lean on a diagonal climb, the push square to the slope as it should be. Rig repeatable: Haldon's before run twice gave the same
+figures. Wall time for a batch the same before and after. The player's own car (`hillwall.js`, Runner at 200 km/h, 40 slopes):
+walls 1 to 0, objects 3 and 3. Wexbury's bridge approaches: no ground jolt either way; what was hit there were houses and a parked
+car, all solid and drawn.
+
+What is left is not the barrier. Springs through, the keel still meets the hill face on and the car jolts in pitch and roll (Haldon
+38 to 33 of those, Wexbury 68 to 62): bottoming out, the face's own push. And the river: at 145 km/h the bank, 4.5 m deep over
+about 15 m, itself asks 14.7 m/s upward, and a car that follows it leaves the top 10 m up -- 19 of the 56 crossings, before and after,
+a jump rather than a throw. Tried and dropped: holding the keel's upward push to what the slope under it asks (+0.5 m/s): flew 19 to
+17, highest 16 m to 15.9. The bank, not the keel. Not kept.
+
+Found on the way, not changed: Haldon's jumps are `GROUP.HILL | GROUP.RAMP`, and an upright car's body, which leaves out only HILL,
+still meets them through RAMP (one in the 60 Haldon climbs: 134 km/h into a kicker, 11.6 m/s gone).
+
+`tests/hillfling.js`: `m.begin({ kph, lead, kinds })`, then `m.run(28000)` until done (a call the browser tool cuts off at about 38 s
+stops the page mid physics step and Rapier is unusable until a reload), then `m.report()`.

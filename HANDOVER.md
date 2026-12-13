@@ -160,6 +160,20 @@ scoring, deliberately.
 
 ### Recently finished
 
+* **Police thrown sideways off hills** (13 Dec 2026). The hill heightfield is built with Rapier's
+  `FIX_INTERNAL_EDGES` (`addHeightfield` in world/terrain.js; `?oldhill` in the address turns it off):
+  without it a keel scraping a slope met the joins between triangles as walls, lost up to 39 m/s in
+  a step, and `_rideUpHill` then put the speed back along the new sideways heading (41 m/s sideways).
+  `_rideUpHill` now restores speed along the old heading only (`window.__oldRideUp`). Rig:
+  `tests/hillfling.js` (the real police driver chasing a ghost up slopes, roads, Wexbury's bridge
+  approaches and river banks, every physics step). Numbers in the README, last section. Left as
+  found: bottoming-out jolts (the face's own push) and river-bank launches at 150 km/h (the bank's
+  own 14.7 m/s upward). **Trap:** the claim below that jumps (`HILL | RAMP`) do not catch an upright
+  car's body is false: its filter leaves out only HILL, so RAMP matches and the body meets them.
+  **Rig traps:** a browser-tool call cut off at ~38 s stops the page inside a physics step and
+  Rapier is dead until a reload (keep chunks under ~28 s); a rig that despawns its units between
+  runs must stub `dispatcher.update`, which adds units by a dozen routes.
+
 * **Remote cars and the hill** (20 Nov 2026). Cars another machine owns
   skip `Vehicle.prepare`, so nothing done there happens to them.
   `Vehicle.remoteHill` (called for remote cars in the substep loop) takes

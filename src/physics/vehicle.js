@@ -520,8 +520,23 @@ export class Vehicle {
     // very thing this is for. "When you go up a really steep hill really fast ... hitting that
     // invisible wall." The way it was going, then.
     const dead = now < 0.5;
-    const bx = dead ? pv.x : lv.x, bz = dead ? pv.z : lv.z, bl = dead ? before : now;
-    const k = want / bl;
+    let nx, nz;
+    if (window.__oldRideUp) {
+      const bx = dead ? pv.x : lv.x, bz = dead ? pv.z : lv.z, bl = dead ? before : now, k = want / bl;
+      nx = bx * k; nz = bz * k;
+    } else {
+      // Put back along the way it was going, and only that. Scaled up whole, the speed went back along whatever
+      // way the solver had turned the car -- a keel caught on the hill at 158 km/h was left going 12 m/s sideways
+      // and 4 on, and came out of this 41 m/s sideways: "hit invisible barrier and then fly sideways and go flying"
+      // (tests/hillfling.js). The sideways part the step left is kept as it is, never made bigger.
+      const ux = pv.x / before, uz = pv.z / before;
+      const on = dead ? 0 : Math.max(0, lv.x * ux + lv.z * uz);
+      const sx = dead ? 0 : lv.x - on * ux, sz = dead ? 0 : lv.z - on * uz;
+      const back = Math.sqrt(Math.max(0, want * want - sx * sx - sz * sz));
+      if (back <= on) return;
+      nx = sx + ux * back; nz = sz + uz * back;
+    }
+    const bl = Math.hypot(nx, nz) || 1;
     // What it keeps along the ground it does not also get upward: the solver's bounce on top of the
     // speed threw a car 30 m/s into the air and on to its roof. No more than the slope asks.
     // Holding it to at least what the slope asks as well was tried, for a car stopped dead with the
@@ -529,11 +544,11 @@ export class Vehicle {
     // runs of tests/hillcharge.js against none.
     let vy = lv.y;
     if (vy > 0 && this.sim.heightAt) {
-      const ux = bx / bl, uz = bz / bl, px = this.position.x, pz = this.position.z;
+      const ux = nx / bl, uz = nz / bl, px = this.position.x, pz = this.position.z;
       const grade = Math.max(0, (this.sim.heightAt(px + ux * 3, pz + uz * 3) - this.sim.heightAt(px, pz)) / 3);
       vy = Math.min(vy, want * grade + 1);
     }
-    this.body.setLinvel({ x: bx * k, y: vy, z: bz * k }, true);
+    this.body.setLinvel({ x: nx, y: vy, z: nz }, true);
   }
 
   /**

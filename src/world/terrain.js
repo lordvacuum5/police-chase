@@ -500,7 +500,14 @@ export function addHeightfield(world, grid, sink = HILL_SINK) {
   // slope. The collider is a net for a car that has left its wheels, not a
   // second road surface.
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -sink, 0));
-  const desc = RAPIER.ColliderDesc.heightfield(rows, cols, heights, { x: half * 2, y: 1, z: half * 2 })
+  // Smooth across the joins between its triangles. Without it a box scraping over the field could be pushed off one
+  // triangle's edge as if it were a wall: a police car's keel (physics/vehicle.js), springs through at 150 km/h up a
+  // slope, met an edge with the push flat and square to the hill, lost 39 m/s on in one physics step and was thrown
+  // sideways. "In the countryside map, police cars do, when they're going up a hill, they do sometimes just almost
+  // hit invisible barrier and then fly sideways and go flying ... it's also in the UK map." tests/hillfling.js.
+  // `?oldhill` in the address leaves it off, for measuring against.
+  const flags = /[?&]oldhill\b/.test(location.search) ? 0 : RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES;
+  const desc = RAPIER.ColliderDesc.heightfield(rows, cols, heights, { x: half * 2, y: 1, z: half * 2 }, flags)
     .setFriction(0.9)
     .setRestitution(0.02)
     .setCollisionGroups(groups(GROUP.HILL, 0xFFFF));
