@@ -12720,3 +12720,8 @@ held at 112 s; taken, the gauge up and counting.
 *"Make it so the interceptors have quite a lot more health. I think the normal patrol cars shouldn't have much health."* The computer's
 interceptor's durability 0.78 -> 1.5 (`window.__oldInterceptorHp`). tests/policewreck.js at 60 km/h: wrecked in 4 rams before (as
 many as a patrol car), 6 now; the patrol car still 4, the SUV 9.
+
+Type `train` for a train crash now (any map with a railway, not in the daily, the host's game in multiplayer): whatever is burning is
+put out, the last wreck taken away, and the crash called in at once. *"When I type train, can you make it so it just instant spawns
+the train crash?"* Its R does not hop the car and its N does not mute (tapped() uses a tap up, so the N is read once and checked
+against the word). Checked: typed, the crash was called in, no mute, no hop; N on its own still mutes.

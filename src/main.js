@@ -2976,6 +2976,19 @@ class Game {
    * Only where the force is run: a police player in someone else's game has no
    * officers on their machine to ask.
    */
+  _trainCrashNow() {
+    const em = this.emergency;
+    if (session.active && !session.isHost) { this.hud.toast('TRAIN CRASH: ONLY ON THE HOST'); return; }
+    if (this.daily) { this.hud.toast('NO TRAIN CRASH IN THE DAILY'); return; }
+    if (!em || !(this.world.__map && this.world.__map.railway)) { this.hud.toast('NO RAILWAY ON THIS MAP'); return; }
+    // Whatever is burning put out first, and the last wreck taken away.
+    if (em.fire) { for (const c of em.fire.cells.values()) { c.burning = false; c.heat = 0; } em._fireUpdate(0); }
+    em._clearWreck();
+    if (!em.startTrainCrash()) { this.hud.toast('NO CROSSING OUT OF SIGHT'); return; }
+    em.fire.reportAt = 0.5;
+    this.hud.toast('TRAIN CRASH');
+  }
+
   _policeReport() {
     if (session.active && !session.isHost) {
       this.hud.toast('POLICE REPORT: ONLY ON THE HOST');
@@ -3396,7 +3409,10 @@ class Game {
       }
     }
     // N, not M: M is the menu, and was checked first, so muting could never happen.
-    if ((i.tapped('KeyN') || i.tapped('Mute')) && this.audio) {
+    // Not the N of `train` (_trainCrashNow).
+    // (tapped() uses the tap up: asked once.)
+    const nKey = i.tapped('KeyN'), ofTrain = nKey && i.word.endsWith('train');
+    if ((nKey || i.tapped('Mute')) && this.audio && !ofTrain) {
       // Said out loud on screen, not just written to the radio log -- the log
       // is hidden now, so muting was a key press with no visible answer at
       // all, and a mute you cannot see is indistinguishable from one that did
@@ -3421,7 +3437,9 @@ class Game {
     // nothing else in the game, and R -- which "drive" would have needed --
     // respawns the car.
     if (i.typed('log')) this._driveReport();
-    if (i.tapped('KeyR')) {
+    // "When I type train, can you make it so it just instant spawns the train crash?" (Not the R of it: that would hop the car.)
+    if (i.typed('train')) this._trainCrashNow();
+    if (i.tapped('KeyR') && !i.word.endsWith('tr')) {
       // Starting again is the escapee's call: there is one chase, and a police
       // player restarting their own copy of it would only desynchronise them.
       // Righting an upside-down car is still theirs to do.
