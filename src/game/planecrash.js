@@ -21,7 +21,7 @@ import { session } from '../net/session.js';
 
 const FIRST = 600, CHECK = 60, CHANCE = 1 / 25, AGAIN = 2700;
 /** Flight: this long, s, this far, m, from this high, m. */
-const FLY_FOR = 21, FLY_LEN = 1500, FLY_HIGH = 230, VIA_AHEAD = 320;
+const FLY_FOR = 21, FLY_LEN = 1500, FLY_HIGH = 230;
 /** Crash sites: this far from the camera, m, within this of straight ahead (cos), this far from a building, m. */
 const SITE_FROM = [160, 650], SITE_AHEAD = 0.82, SITE_CLEAR = 18, SITE_FOG = 0.55;
 /** Kept per map: the last RECENT sites, and a new one this far from all of them, m. */
@@ -91,7 +91,9 @@ export class PlaneCrash {
     const fog = g.scene.fog, far0 = Math.min(SITE_FROM[1], fog && fog.far ? fog.far * SITE_FOG : Infinity);
     // Straight ahead and near enough first; then wider and a little further; then anywhere not long ago or not.
     // On the road itself, ahead, before off to the side: in snow on Wexbury nothing open was in front, and one to the side was not seen.
-    for (const [ahead, reach, avoid, road] of [[SITE_AHEAD, 1, true, false], [SITE_AHEAD, 1.3, true, true], [0.2, 1.3, true, false], [0.2, 1.3, false, true]]) {
+    // "In front": inside what the camera shows across (a phone held upright shows far less than 35 degrees either side).
+    const half = Math.atan(Math.tan((cam.fov || 60) * Math.PI / 360) * (cam.aspect || 1)) * 0.75, inView = Math.max(SITE_AHEAD, Math.cos(half));
+    for (const [ahead, reach, avoid, road] of [[inView, 1, true, false], [inView, 1.3, true, true], [inView, 1.6, false, true], [0.2, 1.3, true, false], [0.2, 1.3, false, true]]) {
       const site = this._siteTry(fwd, blds, avoid ? recent : [], ahead, Math.max(SITE_FROM[0] + 60, far0 * reach), road);
       if (site) return site;
     }
@@ -127,24 +129,36 @@ export class PlaneCrash {
 
   _start(site) {
     const g = this.game, cam = g.camera;
-    // Through a point straight ahead of the camera on its way down, wherever it lands: a curve (quadratic) from far off, through V
-    // halfway, to the site. Aimed straight at a site in front, a site off to the side (all there was in a street of terraces in snow)
-    // meant it was never on screen.
+    // A straight line in, from whichever way keeps it longest on screen on the way down. A curve through a point ahead of the camera
+    // turned it round: "it kind of turns round for some reason."
     const fwd = new THREE.Vector3();
     cam.getWorldDirection(fwd);
     fwd.y = 0;
     fwd.normalize();
-    const fog = g.scene.fog, dv = Math.min(VIA_AHEAD, fog && fog.far ? fog.far * 0.6 : VIA_AHEAD);
+    const fog = g.scene.fog, far = fog && fog.far ? fog.far * 0.85 : 1200;
+    // In fog, a shorter run in, slower and lower: 1500 m in snow's 460 m fog was out of sight for all but the last 4 s of 21.
+    const len = Math.min(FLY_LEN, Math.max(380, far * 1.05)), dur = Math.max(13, FLY_FOR * len / FLY_LEN), high = FLY_HIGH * Math.min(1, len / 900);
+    const half = Math.atan(Math.tan((cam.fov || 60) * Math.PI / 360) * (cam.aspect || 1)) * 0.8, cosHalf = Math.cos(half);
+    let best = null;
+    const a0 = Math.random() * Math.PI * 2;
+    for (let k = 0; k < 36; k++) {
+      const a = a0 + k * Math.PI / 18, ux = Math.sin(a), uz = Math.cos(a);
+      let seen = 0;
+      for (let s = 0.3; s <= 1.001; s += 0.05) {
+        const x = site.x - ux * len * (1 - s), z = site.z - uz * len * (1 - s);
+        const y = site.y + high * Math.pow(1 - s, 1.7) - cam.position.y;
+        const dx = x - cam.position.x, dz = z - cam.position.z, d = Math.hypot(dx, dz);
+        if (d < 30 || Math.hypot(d, y) > far) continue;
+        if ((dx * fwd.x + dz * fwd.z) / d < cosHalf) continue;
+        seen++;
+      }
+      if (!best || seen > best.seen) best = { seen, ux, uz };
+    }
+    const ux = best.ux, uz = best.uz;
     const side = Math.random() < 0.5 ? 1 : -1;
-    const V = { x: cam.position.x + fwd.x * dv + fwd.z * side * 40, z: cam.position.z + fwd.z * dv - fwd.x * side * 40 };
-    let dx = V.x - site.x, dz = V.z - site.z, dl = Math.hypot(dx, dz);
-    if (dl < 60) { dx = fwd.z * side; dz = -fwd.x * side; dl = 1; }
-    dx /= dl; dz /= dl;
-    const P0 = { x: V.x + dx * FLY_LEN * 0.55 + dz * side * 150, z: V.z + dz * FLY_LEN * 0.55 - dx * side * 150 };
-    const C = { x: 2 * V.x - 0.5 * (P0.x + site.x), z: 2 * V.z - 0.5 * (P0.z + site.z) };
     const model = buildPlane();
     g.scene.add(model.root);
-    this.flight = { site, P0, C, side, t: 0, model, ux: 0, uz: 1 };
+    this.flight = { site, side, t: 0, model, ux, uz, from: { x: site.x - ux * len, z: site.z - uz * len }, len, dur, high, speed: len / dur };
     this._keep(site.x, site.z);
     this._smokeInit();
     this._loadBoom();
@@ -160,16 +174,13 @@ export class PlaneCrash {
   _fly(dt) {
     const g = this.game, F = this.flight, m = F.model;
     F.t += dt;
-    const s = Math.min(1, F.t / FLY_FOR), a = 1 - s, P0 = F.P0, C = F.C, S = F.site;
-    const x = a * a * P0.x + 2 * a * s * C.x + s * s * S.x, z = a * a * P0.z + 2 * a * s * C.z + s * s * S.z;
-    // Its heading: the curve's direction here.
-    const tx = 2 * a * (C.x - P0.x) + 2 * s * (S.x - C.x), tz = 2 * a * (C.z - P0.z) + 2 * s * (S.z - C.z), tl = Math.hypot(tx, tz) || 1;
-    F.ux = tx / tl; F.uz = tz / tl; F.speed = tl / FLY_FOR;
+    const s = Math.min(1, F.t / F.dur);
+    const x = F.from.x + F.ux * F.len * s, z = F.from.z + F.uz * F.len * s, tl = F.len;
     const gy = g.groundAt(x, z);
-    const alt = FLY_HIGH * Math.pow(1 - s, 1.7);
+    const alt = F.high * Math.pow(1 - s, 1.7);
     const y = Math.max(gy, F.site.y) + alt + 2.2;
     // Nose down as steep as it is coming down; rolling over a little more as it goes, and wallowing.
-    const pitch = Math.atan(FLY_HIGH * 1.7 * Math.pow(1 - s, 0.7) / tl);
+    const pitch = Math.atan(F.high * 1.7 * Math.pow(1 - s, 0.7) / tl);
     const roll = F.side * (0.18 + 0.42 * s) + 0.07 * Math.sin(F.t * 1.3);
     m.root.position.set(x, y, z);
     m.root.rotation.set(pitch, Math.atan2(F.ux, F.uz), roll, 'YXZ');
@@ -393,11 +404,12 @@ export class PlaneCrash {
     } catch (e) { this.boomBuf = null; }
   }
 
-  /** The explosion, `d` m off: later the further (sound at 343 m/s), quieter and duller. */
+  /** The explosion, `d` m off: quieter and duller the further. */
   _boom(d) {
     const a = this.game.audio, ctx = a && a.ctx;
     if (!ctx || !this.boomBuf || !a.master) return;
-    const at = ctx.currentTime + Math.min(2, d / 343);
+    // The moment it hits, wherever you are: "the second it kind of hits the ground, it needs to explode." (It came d / 343 s late.)
+    const at = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.boomBuf;
     const lp = ctx.createBiquadFilter();

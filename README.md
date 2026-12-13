@@ -12913,3 +12913,18 @@ the first (a road 40-300 m from a point, out of sight). So when the police searc
 was put down on the search point itself, turned to the wanted level as if it were a heading (Dispatcher._manageRoster). The first is
 `spawnPoliceNearPoint` now. Checked on Wexbury: five asked for at a point 250 m off, three placed, 74-178 m from it, none in sight
 (two refused, no room).
+
+Plane, second pass. Played as the police: *"I got the Mayday thing. I couldn't see the plane, and it didn't even give me a route ...
+I didn't think any of the fire engines or ambulances did anything. It should be on every single mode except multiplayer."* And as the
+fire crew: *"it kind of turns round for some reason ... the second it kind of hits the ground, it needs to explode. But then all the
+parts just kind of vanished, and the smoke stopped ... the fires need to be less often, especially when you first go in."*
+- The vanishing: a fire had started while the plane was in the air, so Emergency.startPlaneCrash refused it and took the pieces away,
+  and nobody was sent. Now no fire, train crash or car fire starts while a plane is coming down (Emergency.planeComing), and an
+  ordinary fire still burning is put out for it.
+- A route: the police job ends whatever you were on for it (it gave none while you had a crash job); running from the police you get
+  the notice and a route as well, cleared when it is out; the ambulance puts the call it is going to second, behind it.
+- The turn: the curved path is gone. A straight line in, from whichever of 36 directions keeps it longest inside the camera's view;
+  sites are chosen inside the real field of view (it was 35 degrees either side, wider than a phone shows). In fog the run is
+  shorter and slower (snow, 460 m: 1500 m over 21 s was in view for the last 4 s; now 13 s, in view for 10).
+- The explosion is heard the moment it hits, not d / 343 s later.
+- The fire crew's fires: first at 45 s, then 75-120 s after the last is out (were 15 s and 30-55 s; `window.__oldFireCalls`).

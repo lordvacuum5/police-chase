@@ -48,6 +48,8 @@ export class PoliceJobs {
     const f = em && em.fire;
     if (f && f.called && f !== this._fireSeen) {
       this._fireSeen = f;
+      // A plane or a train before whatever you were on: with a crash job already, the plane gave no route.
+      if (this.job && f.major) this._finish(this.job, true);
       if (!this.job) this._give({ kind: 'fire', at: { x: f.x, z: f.z }, f });
     }
     if (!this.job) {
@@ -134,11 +136,11 @@ export class PoliceJobs {
     return out && (!tr || tr.state === 'safe' || tr.state === 'lost' || tr.state === 'rescued');
   }
 
-  _finish(j) {
+  _finish(j, quiet = false) {
     const g = this.game;
     if (g.hud) {
       g.hud.clearNav();
-      if (j.there) g.hud.toast('Scene clear · back on patrol', 'good');
+      if (j.there && !quiet) g.hud.toast('Scene clear · back on patrol', 'good');
     }
     if (j.cones) (this.oldCones || (this.oldCones = [])).push(j.cones);
     this.job = null;

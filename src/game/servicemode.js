@@ -29,6 +29,10 @@ import { dist2 } from '../util/math.js';
 /** The first call this long after starting, s; the next this long after the last is done. */
 const CALL_FIRST = 15;
 const CALL_EVERY = [30, 55];
+/** The fire engine's: its first fire this long in, s, the next this long after the last is out. "The fires need to be less often,
+ * especially when you first go in. Because I was the fire engine that time." Were CALL_FIRST and CALL_EVERY (15 s, 30-55 s). */
+const FIRE_CALL_FIRST = window.__oldFireCalls ? CALL_FIRST : 45;
+const FIRE_CALL_EVERY = window.__oldFireCalls ? CALL_EVERY : [75, 120];
 /** A crash for the ambulance this far from you, m. */
 const CRASH_FROM = [320, 900];
 /** Stopped within this of the casualty, m, for LOAD_TIME s; at the hospital within HOSPITAL_NEAR, for UNLOAD_TIME. */
@@ -121,7 +125,7 @@ export class ServiceMode {
       this.jet = { v: p, cannon: this.cannon, spraying: false, target: { x: 0, y: 0, z: 0 } };
       if (em) {
         em.playerJet = this.jet;
-        em.nextFire = CALL_FIRST;
+        em.nextFire = FIRE_CALL_FIRST;
       }
       this.aim = null;
       this._wireHose();
@@ -146,7 +150,7 @@ export class ServiceMode {
     this._called = null;
     this._lastDmg = undefined;
     const em = this.game.emergency;
-    if (em && this.kind === 'fireengine') em.nextFire = CALL_FIRST;
+    if (em && this.kind === 'fireengine') em.nextFire = FIRE_CALL_FIRST;
     if (this.game.hud) this.game.hud.clearNav();
   }
 
@@ -224,7 +228,7 @@ export class ServiceMode {
         if (g.hud.flash) g.hud.flash('FIRE OUT', `${saved ? 'They are safe · ' : ''}Fires put out: <b>${this.done}</b>`, 4);
         g.hud.toast(saved ? 'Fire out · the ambulance has them' : 'Fire out · well done', 'good');
       }
-      em.nextFire = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
+      em.nextFire = FIRE_CALL_EVERY[0] + Math.random() * (FIRE_CALL_EVERY[1] - FIRE_CALL_EVERY[0]);
     }
     // The hose.
     this._feelRoof();
@@ -568,6 +572,12 @@ export class ServiceMode {
   /** A building fire with someone trapped (Emergency._standby): wait up the road till it is out, then take them. */
   fireCall(tr) {
     const c = { kind: 'fire', tr, at: { x: tr.door.x, y: 0, z: tr.door.z }, stage: tr.stage, cars: [], state: 'standby', t: 0, made: false };
+    // A plane or a train: before the call you are on, unless you have someone aboard already. "Whatever any ambulance ... is doing, just
+    // cancel it and send everything there." (The crash you were going to waits, next after this.)
+    if (this.call && tr.train && this.call.state !== 'hospital') {
+      this.queue.unshift(this.call);
+      this.call = null;
+    }
     if (this.call) this.queue.push(c);
     else this._start(c);
   }

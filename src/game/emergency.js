@@ -338,7 +338,7 @@ export class Emergency {
    */
   startTrainCrash() {
     const g = this.game, rw = g.world && g.world.__map && g.world.__map.railway;
-    if (this.fire || !this.engines.length || !rw || !rw.rail.cross || !rw.rail.cross.length || this.wreck) return false;
+    if (this.fire || !this.engines.length || !rw || !rw.rail.cross || !rw.rail.cross.length || this.wreck || this.planeComing()) return false;
     const p = g.player.position;
     const ok = rw.rail.cross.filter((c) => !g.seenByAnyone({ x: c.x, y: 0, z: c.z }) && g.graph.edges[c.edge]);
     if (!ok.length) return false;
@@ -374,6 +374,11 @@ export class Emergency {
    */
   startPlaneCrash(at, pieces, extra = []) {
     const g = this.game;
+    // A fire or a crash still going: put out and cleared, the plane before it. It used to be refused, pieces and all, if a fire had
+    // started while the plane was coming down: "I got the Mayday thing ... it didn't even give me a route ... I didn't think any of the
+    // fire engines or ambulances did anything." (No fire starts while one is coming down now either: planeComing.)
+    if (this.fire && !this.fire.major) { for (const c of this.fire.cells.values()) { c.burning = false; c.heat = 0; } this._fireUpdate(0); }
+    if (this.wreck && !this.fire) this._clearWreck();
     if (this.fire || this.wreck || !this.engines.length) {
       for (const p of pieces) { g.scene.remove(p.mesh); g.world.removeRigidBody(p.body); }
       for (const m of extra) g.scene.remove(m);
@@ -511,6 +516,13 @@ export class Emergency {
       this.cordonPlan.slice(before).forEach((c, i) => { c.kind = i % 2 ? 'suv' : 'patrol'; });
     }
     if (g.helicopter && !window.__noTrainHeli) g.helicopter.survey = { x: f.x, z: f.z };
+    // Where it is, in every game but a shared one: "it didn't even give me a route ... I didn't know even where the plane had crashed
+    // ... It should be on every single mode except multiplayer." The police are sent by PoliceJobs, the fire engine and the ambulance
+    // by ServiceMode; running from them, a notice and the route, unless you are already going somewhere.
+    if (!g.service && !g.soloPolice && !session.active && g.hud) {
+      g.hud.notice('MAJOR INCIDENT', `${f.kind === 'plane' ? 'Plane down' : 'Train crash'} ${road}. Every fire engine, ambulance and police car is going.`, 8);
+      if (!g.hud.nav) { const s = this._sprayRoad(f.x, f.z); g.hud.setNav(s ? s.x : f.x, s ? s.z : f.z); this._majorNav = true; }
+    }
   }
 
   /** Where a train crash is, while it burns and has been called in: for the dispatcher, which sends every patrol car to it. */
@@ -1043,7 +1055,7 @@ export class Emergency {
    */
   startFire(at = null, big = this._r() < 0.4, kind = null, range = null) {
     const g = this.game;
-    if (this.fire || !this.engines.length) return false;
+    if (this.fire || !this.engines.length || this.planeComing()) return false;
     const from = at || g.player.position;
     range = range || (at ? [0, 90] : FIRE_FROM);
     const order = kind ? [kind, kind === 'building' ? 'forest' : 'building'] : this._r() < BUILDING_SHARE ? ['building', 'forest'] : ['forest', 'building'];
@@ -1085,7 +1097,7 @@ export class Emergency {
    */
   startCarFire(cars) {
     const live = (cars || []).filter((v) => v && !v.removed);
-    if (this.fire || !this.engines.length || !live.length || window.__noCarFire) return false;
+    if (this.fire || !this.engines.length || !live.length || window.__noCarFire || this.planeComing()) return false;
     const v0 = live[0];
     const f = this.fire = { kind: 'car', t: 0, big: false, cells: new Map(), called: false, out: false, x: v0.position.x, z: v0.position.z, spots: [] };
     let k = 0;
@@ -1101,6 +1113,12 @@ export class Emergency {
     for (const v of live) v.smoking = true;
     f.reportAt = 4;
     return true;
+  }
+
+  /** A plane in the air or its pieces still coming to rest (game/planecrash.js): no other fire or crash starts meanwhile. */
+  planeComing() {
+    const pc = this.game.planeCrash;
+    return !!(pc && (pc.flight || pc.impactAt));
   }
 
   /** A car fire burning within CAR_FIRE_NEAR of a point: the ambulance's to wait for. */
@@ -1345,6 +1363,7 @@ export class Emergency {
         ], { road: g.roadName({ x: f.x, z: f.z }) }, false, { every: 30, final: true });
       }
       for (const e of this.engines) if (e.state !== 'home' && e.state !== 'parking') e.goHome();
+      if (this._majorNav && g.hud) { g.hud.clearNav(); this._majorNav = false; }
       this._scorchedUntil = g.clock + 240;
       f.out = true;
       this.fire = null;
