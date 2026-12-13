@@ -86,12 +86,12 @@ const GAUGE = 1.435;
 const RAIL_TOP = 0.14;
 const BED_HALF = 9;
 /** The train: how fast, how many cars, how long each, how long between runs, s. */
-const TRAIN_SPEED = 33;
+export const TRAIN_SPEED = 33;
 /** A train braking for a station, and pulling away from it, m/s/s. */
 const TRAIN_BRAKE = 0.9;
 const CARS = 5;
-const CAR_LEN = 23;
-const CAR_GAP = 1;
+export const CAR_LEN = 23;
+export const CAR_GAP = 1;
 const TRAIN_WAIT = 30;
 /** Lights flash this long before the train is on the crossing, s, and the barriers are down for the last DOWN_AT. */
 const LIGHTS_AT = 14;
@@ -1503,6 +1503,9 @@ export class Railway {
   frontAt(t) {
     // Taken off for the daily challenge (game/daily.js): no train, the crossings open.
     if (this.off) return null;
+    // A run of its own (game/derail.js): from s0 at t0, `dir`, at full speed, until `until` (when it comes off the rails).
+    const R = this.forced;
+    if (R) return t >= R.t0 && t < R.until ? { s: R.s0 + R.dir * TRAIN_SPEED * (t - R.t0), dir: R.dir } : null;
     const P = this.period, p = ((t % P) + P) % P, half = this.runTime + TRAIN_WAIT;
     const dir = p < half ? 1 : -1;
     const q = p < half ? p : p - half;
@@ -1554,6 +1557,8 @@ export class Railway {
   step(dt) {
     this.clock += dt;
     this._stepGates(dt);
+    // The carriages someone else's to move (game/derail.js, coming off the rails).
+    if (this.scripted) return;
     const f = this.frontAt(this.clock);
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
@@ -1613,7 +1618,7 @@ export class Railway {
     // At the same moment the cars are drawn, a step behind the physics and part way through the next.
     const ahead = game && game.fixedStep ? game.accumulator - game.fixedStep : 0;
     const fd = this.frontAt(this.clock + ahead);
-    for (let i = 0; i < this.cars.length; i++) {
+    for (let i = 0; i < this.cars.length && !this.scripted; i++) {
       const car = this.cars[i];
       car.mesh.visible = !car.away;
       if (car.away) continue;

@@ -1157,7 +1157,9 @@ export class RoadGraph {
     // `opts.noTurnHere`: not here, but at the junction ahead it may come back down this road (a fire engine: Responder._drive).
     if ((typeof window === 'undefined' || window.__uTurn !== false) && speed < UTURN_MAX && !(opts && (opts.noUTurn || opts.noTurnHere))) {
       const back = this._pathAhead(x, z, -dirX, -dirZ, goalId, laneOffset, speedCap, corner, opts);
-      if (back.length && pathTime(back) + UTURN_COST + speed * UTURN_PER_MS < bestT) best = back;
+      // `opts.uTurnCost`: priced higher (a fire engine going home: Responder._drive).
+      const cost = opts && opts.uTurnCost !== undefined ? opts.uTurnCost : UTURN_COST;
+      if (back.length && pathTime(back) + cost + speed * UTURN_PER_MS < bestT) best = back;
     }
     return best;
   }

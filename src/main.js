@@ -99,6 +99,7 @@ import { CarSmoke } from './game/carsmoke.js';
 import { ServiceMode } from './game/servicemode.js';
 import { PoliceJobs } from './game/policejobs.js';
 import { PlaneCrash } from './game/planecrash.js';
+import { Derail } from './game/derail.js';
 import { Commentary } from './game/commentary.js';
 import { Phrasebook } from './game/phrases.js';
 import { vertexColorMaterial, shinyVertexMaterial } from './util/meshbuild.js';
@@ -622,6 +623,8 @@ class Game {
     this.policeJobs = this.soloPolice && !this.serviceMode ? new PoliceJobs(this) : null;
     // Now and then, very rarely, a plane coming down (game/planecrash.js).
     this.planeCrash = new PlaneCrash(this);
+    // The train coming off its rails in view (game/derail.js).
+    this.derail = new Derail(this);
     // Long grass and flowers along the verges (game/verges.js): after the garage, whose forecourt they keep off.
     this.verges = addVerges(this, this._mapBlocks);
     this._gatherFogCull();
@@ -3036,7 +3039,9 @@ class Game {
     // Whatever is burning put out first, and the last wreck taken away.
     if (em.fire) { for (const c of em.fire.cells.values()) { c.burning = false; c.heat = 0; } em._fireUpdate(0); }
     em._clearWreck();
-    if (!em.startTrainCrash()) { this.hud.toast('NO CROSSING OUT OF SIGHT'); return; }
+    // Off the rails at a crossing in view (game/derail.js); with none in view, the old one out of sight.
+    if (this.derail && this.derail.now()) { this.hud.toast('TRAIN CRASH'); return; }
+    if (!em.startTrainCrash(true)) { this.hud.toast('NO CROSSING NEAR'); return; }
     em.fire.reportAt = 0.5;
     this.hud.toast('TRAIN CRASH');
   }
@@ -4446,6 +4451,7 @@ class Game {
         if (this.policeJobs) this.policeJobs.update(dt);
         if (this.honks) this.honks.update(dt);
         if (this.planeCrash) this.planeCrash.update(dt);
+        if (this.derail) this.derail.update(dt);
       } else {
         this.heat.update(dt, hunted, this.dispatcher);
         this._checkProvocation(dt);
@@ -4461,6 +4467,7 @@ class Game {
         if (this.service) this.service.update(dt);
         if (this.honks) this.honks.update(dt);
         if (this.planeCrash) this.planeCrash.update(dt);
+        if (this.derail) this.derail.update(dt);
         if (!this.service) this.steal.update(dt);
         this.jobs.update(dt);
         this.lockdown.update(dt);

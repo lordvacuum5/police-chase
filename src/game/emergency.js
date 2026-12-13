@@ -178,6 +178,13 @@ const NO_UTURN = { ...BIG_ROADS, noUTurn: true };
 const LEAVING = { noTurnRound: true };
 /** A fire engine on its way: no turn-round where it is, but back down the road from the junction ahead is allowed (RoadGraph). */
 const NO_TURN_HERE = { ...BIG_ROADS, noTurnHere: true };
+/**
+ * A fire engine going home, done: turned round where it stands only when that saves HOME_UTURN s or more (5 s otherwise, RoadGraph's
+ * UTURN_COST). "When a fire engine's finished ... going back to the fire station, try and favour to not turn round ... Because otherwise
+ * they end up just kind of getting a bit stuck." `window.__oldHomeTurn` for the old way.
+ */
+const HOME_UTURN = 40;
+const HOME_ROADS = { ...BIG_ROADS, uTurnCost: HOME_UTURN };
 
 export class Emergency {
   constructor(game) {
@@ -336,8 +343,15 @@ export class Emergency {
    * A train off the rails by a level crossing, out of sight, on its side and alight from end to end; someone trapped in it. False if
    * the map has no railway (the city) or every crossing is in view. The trains stop running (Railway.off) until the wreck is cleared.
    */
-  startTrainCrash() {
+  startTrainCrash(outOfSight = false) {
     const g = this.game, rw = g.world && g.world.__map && g.world.__map.railway;
+    // Now one you see happen (game/derail.js): armed, it waits for a crossing in view. "You need to be able to see it derail and make it
+    // look really good." This one, out of sight, if none comes into view (or `window.__oldTrainCrash`).
+    if (!outOfSight && g.derail && !window.__oldTrainCrash && !this.fire && !this.wreck && !this.planeComing()) {
+      if (!g.derail.arm()) return false;
+      this._trainAt = g.clock;
+      return true;
+    }
     if (this.fire || !this.engines.length || !rw || !rw.rail.cross || !rw.rail.cross.length || this.wreck || this.planeComing()) return false;
     const p = g.player.position;
     const ok = rw.rail.cross.filter((c) => !g.seenByAnyone({ x: c.x, y: 0, z: c.z }) && g.graph.edges[c.edge]);
@@ -372,7 +386,7 @@ export class Emergency {
    * A plane down (game/planecrash.js), its pieces settled where they fell: a major incident as a train crash is (f.major), burning
    * where the hoses reach from the road beside it, someone trapped in the front of it. False with a fire already going.
    */
-  startPlaneCrash(at, pieces, extra = []) {
+  startPlaneCrash(at, pieces, extra = [], kind = 'plane', rw = null) {
     const g = this.game;
     // A fire or a crash still going: put out and cleared, the plane before it. It used to be refused, pieces and all, if a fire had
     // started while the plane was coming down: "I got the Mayday thing ... it didn't even give me a route ... I didn't think any of the
@@ -384,8 +398,9 @@ export class Emergency {
       for (const m of extra) g.scene.remove(m);
       return false;
     }
-    const f = this.fire = { kind: 'plane', major: true, t: 0, big: true, cells: new Map(), called: false, out: false, x: at.x, z: at.z, spots: [] };
-    this.wreck = { cars: pieces.map((p) => ({ mesh: p.mesh, body: p.body, x: p.x, y: p.y, z: p.z, yaw: p.yaw })), rw: null, extra };
+    // The train come off its rails in view (game/derail.js) as well: kind 'train', the trains stopped till it is cleared (`rw`).
+    const f = this.fire = { kind, major: true, t: 0, big: true, cells: new Map(), called: false, out: false, x: at.x, z: at.z, spots: [] };
+    this.wreck = { cars: pieces.map((p) => ({ mesh: p.mesh, body: p.body, x: p.x, y: p.y, z: p.z, yaw: p.yaw })), rw, wasOff: false, extra };
     const seen = new Set();
     for (const p of pieces) for (const o of p.along) {
       const r = this._sprayRoad(o.x, o.z);
@@ -407,7 +422,7 @@ export class Emergency {
       const a = Math.max(2, Math.min(e.length - 2, along + d)), q = g.graph.pointAt(e, a), side = e.width * 0.5 - 1.6;
       return { x: q.x - q.tz * side * Math.sign(d), z: q.z + q.tx * side * Math.sign(d) };
     });
-    f.trapped = { x: top.x, y: top.y + 0.6, z: top.z, yaw: top.yaw, state: 'trapped', left: 0, max: 0, train: true, plane: true,
+    f.trapped = { x: top.x, y: top.y + 0.6, z: top.z, yaw: top.yaw, state: 'trapped', left: 0, max: 0, train: true, plane: kind === 'plane',
       stage: { x: st.x, z: st.z }, door: { x: sr.x, z: sr.z } };
     f.reportAt = 2;
     return true;
@@ -1117,8 +1132,8 @@ export class Emergency {
 
   /** A plane in the air or its pieces still coming to rest (game/planecrash.js): no other fire or crash starts meanwhile. */
   planeComing() {
-    const pc = this.game.planeCrash;
-    return !!(pc && (pc.flight || pc.impactAt));
+    const pc = this.game.planeCrash, dr = this.game.derail;
+    return !!((pc && (pc.flight || pc.impactAt)) || (dr && dr.busy()));
   }
 
   /** A car fire burning within CAR_FIRE_NEAR of a point: the ambulance's to wait for. */
@@ -1312,7 +1327,9 @@ export class Emergency {
       else {
         // The daily's Fire Crew (yours alone), and the old way: yours without asking.
         if (g.service && g.service.kind === 'fireengine') g.service._mine = f;
-        this._sendEngines(this.engines.length);
+        // One, the nearest free: "only ever send one fire engine at a time. Unless obviously a plane crash or a train crash." (It was all
+        // three: "the fire department should send all 3 fire engines at all times." `window.__allEngines` for that.)
+        this._sendEngines(window.__allEngines ? this.engines.length : 1);
       }
       if (!window.__noCordon) this._planCordon(f);
     }
@@ -1386,7 +1403,9 @@ export class Emergency {
     const f = this.fire;
     if (!f) return 0;
     let k = 0;
-    for (const e of this.freeEngines()) {
+    // The nearest first.
+    const free = this.freeEngines().sort((a, b) => dist2(a.v.position.x, a.v.position.z, f.x, f.z) - dist2(b.v.position.x, b.v.position.z, f.x, f.z));
+    for (const e of free) {
       if (k >= n) break;
       // One already on the road goes now; those at the station a few seconds apart, so they leave in a line.
       e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? k * ENGINE_GAP : 0);
@@ -1403,7 +1422,8 @@ export class Emergency {
     if (this.noBackup) return;
     const later = g.service && g.service.kind === 'fireengine' ? BACKUP_AFTER : 0;
     let k = 0;
-    for (const e of this.engines) {
+    const near = (e) => (e.v ? dist2(e.v.position.x, e.v.position.z, f.x, f.z) : 1e12);
+    for (const e of this.engines.slice().sort((a, b) => near(a) - near(b))) {
       if (k >= n) break;
       // On its way home from the last one too: turned round, not left out (fires come often in the fire crew's mode).
       if ((e.state !== 'home' && e.state !== 'back' && e.state !== 'parking') || !e.v || e.v.removed || e.v.disabled) continue;
@@ -2296,11 +2316,12 @@ class Responder {
       // the driver's turn-round banned as well, seed 3 was put back once and never got there (97 s before). `window.__engineNoTurnHere`
       // to try it again. What holds: it is never put back while anyone can see it (_unstick).
       const longOne = this.kind === 'fireengine' && !!window.__engineNoTurnHere;
+      const home = this.kind === 'fireengine' && this.state === 'back' && !call && !window.__oldHomeTurn;
       // A point with no road given (an EMS call, home): along its road to it (RoadGraph.pathToPoint), not to the nearest junction.
       const route = (fx, fz) => (e ? g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
-        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : BIG_ROADS)
+        call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : home ? HOME_ROADS : BIG_ROADS)
         : g.graph.pathToPoint(v.position.x, v.position.z, fx, fz, to, call ? 0 : 3.0, Infinity, v.speed,
-          call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : BIG_ROADS));
+          call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : home ? HOME_ROADS : BIG_ROADS));
       let pts = n && route(v.forward.x, v.forward.z);
       if (n && leaving && v.speed < 4 && !window.__oneWayOut) {
         const s = g.graph.nearestEdge(v.position.x, v.position.z, 40);

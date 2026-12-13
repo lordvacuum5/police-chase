@@ -856,14 +856,16 @@ export class ServiceMode {
       this._mine = f;
       // Their time from now, all of it.
       if (f.trapped && f.trapped.max) f.trapped.left = f.trapped.max;
-      const sent = em.dispatchEngines(1);
-      if (g.hud) g.hud.toast(!take ? 'No other engine free · this one is yours' : sent ? 'Taken · one more engine is coming with you' : 'Taken · the others are still out', take ? 'good' : 'warn');
+      // You alone: "if I choose to take the job and I'm the fire person, then only me go." (One more went with you; `window.__allEngines`.)
+      const sent = window.__allEngines ? em.dispatchEngines(1) : 0;
+      if (g.hud) g.hud.toast(!take ? 'No other engine free · this one is yours' : sent ? 'Taken · one more engine is coming with you' : 'Taken · it is yours', take ? 'good' : 'warn');
       return;
     }
     // Both (or whichever is back) go; you stay free.
     this._passed = f;
-    const n = em.dispatchEngines(2);
-    if (g.hud) { g.hud.clearNav(); g.hud.toast(`Passed on · ${n > 1 ? 'the other two engines are' : 'the other engine is'} going`, 'good'); }
+    // One of them, the nearest: "only ever send one fire engine at a time".
+    const n = em.dispatchEngines(window.__allEngines ? 2 : 1);
+    if (g.hud) { g.hud.clearNav(); g.hud.toast(`Passed on · ${n > 1 ? 'the other two engines are' : 'another engine is'} going`, 'good'); }
   }
 
   _ambulance(dt) {

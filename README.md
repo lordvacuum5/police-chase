@@ -12928,3 +12928,30 @@ parts just kind of vanished, and the smoke stopped ... the fires need to be less
   shorter and slower (snow, 460 m: 1500 m over 21 s was in view for the last 4 s; now 13 s, in view for 10).
 - The explosion is heard the moment it hits, not d / 343 s later.
 - The fire crew's fires: first at 45 s, then 75-120 s after the last is out (were 15 s and 30-55 s; `window.__oldFireCalls`).
+
+## The train comes off the rails where you can see it
+
+*"Same with the train, you need to be able to see it derail and make it look really good."* (src/game/derail.js.) A train crash due
+(Emergency.startTrainCrash) now waits, up to 6 minutes, for a level crossing in plain view: on screen, inside the fog, nothing in the
+way (the first one tried was behind a row of houses: Derail._inView casts a ray), with three of four points where it comes off and
+ends up seen. Then a train is given a run of its own (Railway.forced) from out of sight at full speed, the barriers coming down for
+it like any train. 22 m short of the crossing it comes off: the carriages are moved by Derail (Railway.scripted) as a chain that
+folds up, the front ploughing on off the line and stopping in 3.6 s, each carriage after it 0.24 s later swinging the other way
+(the angles alternate, so their middles stay roughly in line and they never cross), the outer ones tipping over onto their sides,
+up on their edge first. Sparks and dust while they slide, a scream of steel, and at 1.7 s the bang and a fireball as the front goes
+over (the plane's: PlaneCrash._boom, _fireball) with the camera shaken. Once still, a solid copy of each carriage is left where it
+lies, alight where the hoses reach, and it is a major incident as the plane is (Emergency.startPlaneCrash, kind 'train'): every
+engine, every ambulance, 4 more police. With no crossing in view in time, the old crash out of sight (`window.__oldTrainCrash` for
+that always). Typing `train` does it now if a crossing is in view. Checked on Wexbury and Haldon: 13 and 15 burning spots, every
+crew called, a route, no errors.
+
+Fire engines, one at a time. *"Only ever send one fire engine at a time. Unless obviously a plane crash or a train crash. So if I
+... choose to take the job and I'm the fire person, then only me go."* An ordinary fire gets the nearest free engine (it was all
+three: *"the fire department should send all 3 fire engines at all times"*; `window.__allEngines`); taken in the fire crew, yours
+alone; passed on, one other.
+
+Going home without turning round. *"When a fire engine's finished ... going back to the fire station, try and favour to not turn
+round ... otherwise they end up just kind of getting a bit stuck."* On the way home a turn-round where it stands is priced at 40 s
+instead of 5 (Responder._drive, HOME_UTURN; RoadGraph opts.uTurnCost; `window.__oldHomeTurn`). tests/enginestuck.js, Wexbury, seeds
+1/3/5, 500 m, one reload each: home legs 118/120/140 s before, 119/133/128 after (378 vs 380 s in all), crawling 65 s vs 55 s, one
+put-back each way. No measurable change on that route either way; kept, as it was asked for and costs nothing measured.
