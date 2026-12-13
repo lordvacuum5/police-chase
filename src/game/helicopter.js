@@ -535,7 +535,9 @@ export class Helicopter {
         beam.quaternion.setFromUnitVectors(UP, _axis);
         beam.scale.set(1, len / BEAM_LEN, 1);
         const boost = this.game.weather ? this.game.weather.lightBoost : 1;
-        beam.material.opacity = Math.min(0.5, this.spotlight * 0.12 * boost);
+        const op = Math.min(0.5, this.spotlight * (window.__oldBeam ? 0.12 : 0.3) * boost);
+        beam.material.opacity = op;
+        if (beam.material.uniforms) beam.material.uniforms.uOpacity.value = op;
       }
     }
     if (pool) {
@@ -554,7 +556,7 @@ export class Helicopter {
         // strength the two added together and blew a night-time junction out
         // to flat white.
         pool.position.set(this.beam.x, landsAt + 0.4, this.beam.z);
-        pool.material.opacity = Math.min(0.2, this.spotlight * 0.075 * (this.game.weather ? this.game.weather.lightBoost : 1));
+        pool.material.opacity = Math.min(window.__oldBeam ? 0.2 : 0.4, this.spotlight * (window.__oldBeam ? 0.075 : 0.16) * (this.game.weather ? this.game.weather.lightBoost : 1));
       }
     }
 
@@ -646,18 +648,56 @@ function buildBeam() {
   // its wide end at +Y, on the pool. It was moved along by half its length after the flip, which put its point on the ground
   // where the light landed and its wide end as far again under it: "I can see it just underneath my car ... a really small
   // version, like ... just underneath the boot of my car."
-  const geo = new THREE.ConeGeometry(BEAM_RADIUS, BEAM_LEN, 20, 1, true);
+  const geo = new THREE.ConeGeometry(BEAM_RADIUS, BEAM_LEN, window.__oldBeam ? 20 : 40, 1, true);
   geo.rotateX(Math.PI);
-  const beam = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+  // "The spotlight on the helicopter doesn't look very good." It was one flat sheet of colour, as bright at its hard edges as down
+  // its middle and right up to the aircraft. Now a shaft: brightest where you look through the most of it (down the middle), fading
+  // to nothing at its sides, and out of nothing just under the light, so it reads as light in the air and not a cone of plastic.
+  // (`window.__oldBeam`.)
+  const beamMat = window.__oldBeam ? new THREE.MeshBasicMaterial({
     color: 0xfff3c4, transparent: true, opacity: 0.12,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  }));
+  }) : new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xfff3c4) }, uOpacity: { value: 0.3 } },
+    vertexShader: `
+      varying vec3 vN; varying vec3 vV; varying float vT;
+      void main() {
+        vT = position.y / ${BEAM_LEN.toFixed(1)} + 0.5;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uOpacity;
+      varying vec3 vN; varying vec3 vV; varying float vT;
+      void main() {
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float along = smoothstep(0.0, 0.3, vT) * (0.55 + 0.45 * vT);
+        gl_FragColor = vec4(uColor * uOpacity * edge * along, 1.0);
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(geo, beamMat);
   beam.frustumCulled = false;
 
-  const poolGeo = new THREE.CircleGeometry(BEAM_RADIUS, 26);
+  const poolGeo = new THREE.CircleGeometry(BEAM_RADIUS, 40);
   poolGeo.rotateX(-Math.PI / 2);
+  // The pool soft at its edge, brightest in the middle, not a flat disc.
+  let soft = null;
+  if (!window.__oldBeam && typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.75)');
+    gr.addColorStop(0.8, 'rgba(255,255,255,0.25)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 128);
+    soft = new THREE.CanvasTexture(c);
+  }
   const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({
-    color: 0xfff6d2, transparent: true, opacity: 0.3,
+    color: 0xfff6d2, transparent: true, opacity: 0.3, map: soft, alphaMap: soft,
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
   pool.frustumCulled = false;

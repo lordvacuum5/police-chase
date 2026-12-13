@@ -233,7 +233,7 @@ export class Emergency {
     const g = this.game, a = this._freeAmbulance();
     if (forV) forV.emsReported = true;
     // You are the ambulance (Game.serviceMode): the call is yours.
-    if (g.service && g.service.kind === 'ambulance') return g.service.emsCall(at, forV);
+    if (g.service && g.service.kind === 'ambulance') return g.service.emsCall(at, forV, who, unit);
     if (!a) return false;
     const road = g.roadName(at);
     if (who === 'officer' && unit) {
@@ -468,6 +468,7 @@ export class Emergency {
   _trainAmbulancesIn(f) {
     (f.ambs || []).forEach((a, i) => {
       if (!a.v || a.v.removed || a.state === 'home') return;
+      a.patient = true;
       // Already beside it: a while where it is, then home.
       const d = f.trapped.door, at = window.__oldAmbAt ? { x: d.x + (i % 2 ? 7 : -7), z: d.z + (i % 2 ? 4 : -4) } : { x: a.v.position.x, z: a.v.position.z };
       a.send(at, EMS_WAIT + 4 * i);
@@ -803,7 +804,10 @@ export class Emergency {
       c.t -= dt;
       if (c.t > 0) continue;
       this.pending.splice(this.pending.indexOf(c), 1);
-      if (c.who === 'officer') this.callEMS(c.at, 'officer', c.unit && c.unit.vehicle && !c.unit.vehicle.removed ? c.unit : null);
+      // Where the car is now, not where it was hit: "I hit a police car really hard ... it said where I actually hit the police car
+      // ... and the police car had actually gone flying somewhere else. So it made me stop at the wrong place." (`window.__oldCallAt`.)
+      if (c.v && !c.v.removed && !window.__oldCallAt) c.at = { x: c.v.position.x, y: c.v.position.y, z: c.v.position.z };
+      if (c.who === 'officer') this.callEMS(c.at, 'officer', c.unit && c.unit.vehicle && !c.unit.vehicle.removed ? c.unit : null, window.__oldCallAt ? null : c.v);
       else if (!this.callEMS(c.at, 'public', this._nearestUnit(c.at), c.v) && c.v && c.v.injured && !c.v.treated && !c.v.removed && !(c.tries > 30)) {
         // The ambulance out on another call: asked again in a while, so somebody does come (it was dropped, and the car waited for
         // nobody).
@@ -1342,7 +1346,9 @@ export class Emergency {
   _ambientUpdate(dt) {
     const g = this.game, t = g.traffic;
     if (this.ambient && (this.ambient.removed || !t || !t.recordOf(this.ambient))) this.ambient = null;
-    if (this.ambient || !t || !t.enabled || g.daily || window.__noAmbientAmbulance) return;
+    // None any more: "Never have an ambulance sometimes patrolling around ... when we spawn and just kind of drive around like a normal
+    // civilian car. We don't do that anymore." Ambulances are the hospital's, out on a call or there. (`window.__ambientAmbulance`.)
+    if (this.ambient || !t || !t.enabled || g.daily || !window.__ambientAmbulance) return;
     this.nextAmbient -= dt;
     if (this.nextAmbient > 0) return;
     this.nextAmbient = AMB_EVERY[0] + Math.random() * (AMB_EVERY[1] - AMB_EVERY[0]);
@@ -1690,7 +1696,9 @@ export class Emergency {
     const f = this.fire || null, t = this.game.clock;
     // Whoever is trapped: at the window till the ambulance has them.
     const tr = (f && f.trapped) || this.rescue;
-    const showP = !!(tr && (tr.state === 'trapped' || tr.state === 'safe'));
+    // Not drawn: "the people, I think just remove them ... the people in the train buildings or everything ... You can't see them."
+    // Still there for the gauge and the ambulance. (`window.__showTrapped`.)
+    const showP = !!(window.__showTrapped && tr && (tr.state === 'trapped' || tr.state === 'safe'));
     if (showP !== this.person.visible) this.person.visible = showP;
     if (showP) {
       this.person.position.set(tr.x, tr.y, tr.z);
@@ -2365,7 +2373,10 @@ class Responder {
         // Someone aboard: back on lights and siren as fast as it goes. "The ambulance should go back to the ... ambulance station ...
         // with its flashing lights on, like zoom as fast as it can, trying to get the person back, to safety." (It went at 0.7 pace,
         // lights off, whoever it had.)
-        const aboard = (hurt || !!this.onDone) && this.kind === 'ambulance' && !window.__oldGoHome;
+        // And every ambulance from a fire or a train crash: "on the way back from the train fire, the ambulances don't have their
+        // flashing lights on. They should be rushing back to the hospital ... the same with house fires." (`this.patient`.)
+        const aboard = (hurt || !!this.onDone || (this.patient && !window.__oldScenePatient)) && this.kind === 'ambulance' && !window.__oldGoHome;
+        this.patient = false;
         if (this.onDone) { const d = this.onDone; this.onDone = null; d(); }
         this.goHome(aboard);
       }

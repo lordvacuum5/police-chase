@@ -805,7 +805,7 @@ export class GameAudio {
       gain.connect(this.master);
       src.start();
       if (!this.sirenVoices) this.sirenVoices = {};
-      this.sirenVoices[key] = { src, gain, scale: SIREN_LEVEL / (Math.sqrt(sum / (d.length / 4)) || 1) };
+      this.sirenVoices[key] = { src, gain, scale: SIREN_LEVEL / (Math.sqrt(sum / (d.length / 4)) || 1), loop };
     } catch (e) { /* the synthesised siren carries on for that kind of car */ }
   }
 
@@ -1329,6 +1329,22 @@ export class GameAudio {
     o.connect(g); g.connect(this.radioIn);
     o.start(at); o.stop(at + 0.2);
     return at + 0.19;
+  }
+
+  /** Time knocked off the patient's clock: a short falling tone, not on the radio. */
+  timeLost() {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx, at = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(660, at);
+    o.frequency.exponentialRampToValueAtTime(220, at + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.09, at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
+    o.connect(g); g.connect(this.master);
+    o.start(at); o.stop(at + 0.45);
   }
 
   /** One short tone into the radio channel. Returns when it ends. */
@@ -1950,6 +1966,14 @@ export class GameAudio {
     // one-second "move along" blip (Officer._warnIfBlocked) -- which is always
     // the yelp: a couple of whoops, not a wail starting up.
     let nearest = Infinity, blip = false, sirenCar = null;
+    // The nearest of each kind as well, police, ambulance, fire engine, each heard on its own: "there aren't multiple siren sounds at
+    // the same time ... if they have fire engines, police, and ambulance, you have all their combined sounds there." Only the nearest
+    // car of all was heard. (`window.__oneSiren`.)
+    const near = { police: null, ambulance: null, fireengine: null };
+    const note = (v, d) => {
+      const k = v.specKey === 'ambulance' || v.specKey === 'fireengine' ? v.specKey : 'police';
+      if (!near[k] || d < near[k].d) near[k] = { v, d };
+    };
     if (dispatcher) {
       // Those after a civilian as well, who are off this list and on a call whatever
       // anybody's wanted level: they were silent.
@@ -1962,6 +1986,7 @@ export class GameAudio {
         if (!blipping && !called && !u.vehicle.sirenOn && (heat.tier === 0 || u.vehicle.unmarked)) continue;
         if (u.vehicle.disabled) continue;
         const d = u.distanceTo(player.position);
+        if (!blipping) note(u.vehicle, d);
         if (d < nearest) { nearest = d; blip = blipping && heat.tier === 0; sirenCar = u.vehicle; }
       }
     }
@@ -1970,6 +1995,7 @@ export class GameAudio {
     if (em) {
       for (const v of em.sounding()) {
         const d = Math.hypot(v.position.x - player.position.x, v.position.z - player.position.z);
+        note(v, d);
         if (d < nearest) { nearest = d; blip = false; sirenCar = v; }
       }
     }
@@ -2020,5 +2046,100 @@ export class GameAudio {
       }
       this.sirenSounding = null;
     }
+    this._otherSirens(near, sirenCar, t);
+    this._fireSound(em, player, dt, t);
+  }
+
+  /**
+   * A fire burning: "Also add fire sounds." A low roar (noise, lowpassed, breathing slowly) and the crackle of wood going, louder
+   * the nearer and the more of it alight; heard from about 160 m. (`window.__noFireSound`.)
+   */
+  _fireSound(em, player, dt, t) {
+    const f = em && em.fire;
+    let want = 0;
+    // Off until there is a recording: "it sounds awful ... like a roaring blaze." (`window.__fireSynth` to hear it.)
+    if (f && window.__fireSynth) {
+      let lit = 0;
+      if (f.cells) for (const c of f.cells.values()) if (c.burning) lit++;
+      const d = Math.hypot(f.x - player.position.x, f.z - player.position.z);
+      const size = Math.min(1, 0.35 + lit * 0.08);
+      if (lit > 0 || f.kind === 'train') want = Math.pow(1 - clamp01(d / 160), 1.6) * size * this.duck;
+    }
+    if (!this._fire && want <= 0) return;
+    const ctx = this.ctx;
+    if (!this._fire) {
+      const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), b = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { last = 0.97 * last + 0.03 * (Math.random() * 2 - 1); b[i] = last * 6; }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 520;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.master);
+      src.start();
+      this._fire = { gain, lp, pop: 0, ph: 0 };
+    }
+    const F = this._fire;
+    F.ph += dt;
+    // The roar breathes, the flames drawing and falling back.
+    const breath = 0.8 + 0.2 * Math.sin(F.ph * 1.7) + 0.1 * Math.sin(F.ph * 4.3);
+    F.gain.gain.setTargetAtTime(want * 0.22 * breath, t, 0.3);
+    F.lp.frequency.setTargetAtTime(420 + 260 * breath, t, 0.2);
+    this.fireLevel = want;
+    // Crackle: short bright pops, more of them the nearer.
+    if (want > 0.02) {
+      F.pop -= dt;
+      if (F.pop <= 0) {
+        F.pop = 0.03 + Math.random() * (0.25 / (0.3 + want));
+        const n = Math.floor(ctx.sampleRate * (0.004 + Math.random() * 0.01)), pb = ctx.createBuffer(1, n, ctx.sampleRate), d = pb.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+        const s = ctx.createBufferSource();
+        s.buffer = pb;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1200 + Math.random() * 2500;
+        const g = ctx.createGain();
+        g.gain.value = want * (0.12 + Math.random() * 0.3);
+        s.connect(hp);
+        hp.connect(g);
+        g.connect(this.master);
+        s.start(t + Math.random() * 0.02);
+      }
+    }
+  }
+
+  /** Every other kind's nearest siren, on a voice of its own: the wail at that kind's pitch, by its distance. */
+  _otherSirens(near, sirenCar, t) {
+    const loops = this.sirenVoices;
+    if (!loops || !loops.wail || !loops.wail.loop) return;
+    if (!this._kindVoices) this._kindVoices = {};
+    const mine = sirenCar ? (sirenCar.specKey === 'ambulance' || sirenCar.specKey === 'fireengine' ? sirenCar.specKey : 'police') : null;
+    for (const k of Object.keys(near)) {
+      const n = near[k], on = !window.__oneSiren && n && k !== mine && n.d < 190 && n.v !== sirenCar;
+      let vo = this._kindVoices[k];
+      if (!vo && !on) continue;
+      if (!vo) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = loops.wail.loop;
+        src.loop = true;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain);
+        gain.connect(this.master);
+        // Started part way in, so two of a kind side by side are not in step.
+        src.start(0, Math.random() * loops.wail.loop.duration);
+        vo = this._kindVoices[k] = { src, gain };
+      }
+      const prox = on ? 1 - clamp01(n.d / 190) : 0;
+      vo.gain.gain.setTargetAtTime(on ? Math.pow(prox, 1.5) * 0.075 * this.duck * loops.wail.scale : 0, t, 0.2);
+      if (on) vo.src.playbackRate.setTargetAtTime(SIREN_RATE[n.v.specKey] || 1, t, 0.25);
+    }
+    this.sirensHeard = 1 + Object.keys(near).filter((k) => this._kindVoices[k] && this._kindVoices[k].gain.gain.value > 0.001).length;
   }
 }

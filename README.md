@@ -12765,3 +12765,34 @@ station by road, the base 55 s and 2 s for each burning place (131 s on Wexbury'
 
 *"With fire engines backing in, they kind of go out in front of the fire station. That's a bit slow."* Out in front at 6 m/s (4 turning,
 2.5 lining up), not 2-2.5; park(): 59, 52, 53 s (73, 57, 56 before), still within 0.7 m (`window.__oldParkOut`).
+
+### Ambulances back lit, the trapped figures gone, a softer spotlight, every kind's siren, the knock gauge, the stray ambulance, the right call
+
+*"On the way back from the train fire, the ambulances don't have their flashing lights on. They should be rushing back to the hospital
+... the same with house fires."* An ambulance from a fire or a train crash goes back on lights and siren (`window.__oldScenePatient`).
+
+*"The people, I think just remove them ... You can't see them."* The figure at the window is no longer drawn; the casualty is still
+there for the gauge and the ambulance (`window.__showTrapped`).
+
+*"The spotlight on the helicopter doesn't look very good."* It was one flat sheet of colour, as bright at its edges as down the middle.
+Now a shaft, brightest through its middle and fading to nothing at its sides and just under the aircraft, and a pool soft at its edge
+(`window.__oldBeam`).
+
+*"There aren't multiple siren sounds at the same time ... if they have fire engines, police, and ambulance, you have all their combined
+sounds there."* Only the nearest car of all was heard. Now the nearest of each kind, police, ambulance, fire engine, each on its own
+voice at its own pitch; checked at the train crash: two heard at once (`window.__oneSiren`).
+
+*"Also add fire sounds."* A synthesised roar and crackle was tried and is off: *"it sounds awful ... like a roaring blaze."* Wikimedia
+Commons has no roaring blaze (a campfire and a forge); BigSoundBank's CC0 "Gasoline fire #5" refuses a scripted download.
+`window.__fireSynth` to hear the synthesised one.
+
+*"It shouldn't say -7 ... it suddenly looks like it's 7 seconds left for a second ... the bar should go and ... have a little like
+decreased sound."* The knock shows the new time, the bar slides down, and a short falling tone plays (`window.__oldJolt`).
+
+*"Never have an ambulance sometimes patrolling around ... just kind of drive around like a normal civilian car."* The ambient
+ambulance put into traffic is gone (`window.__ambientAmbulance`).
+
+*"I hit a police car really hard when I was in an ambulance, and it said, 'A member of the public has been injured' ... where I actually
+hit the police car ... the police car had actually gone flying somewhere else."* A hurt driver's call goes to where the car is when it
+is called in, not where it was hit (checked: 30 m moved, call at the car), and a police car's is said as an officer injured by its crew
+(`window.__oldCallAt`).

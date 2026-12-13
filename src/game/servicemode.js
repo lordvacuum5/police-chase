@@ -574,8 +574,8 @@ export class ServiceMode {
   }
 
   /** A hurt driver of your own making (Emergency.callEMS): your call, now or after the one you are on. */
-  emsCall(at, forV) {
-    const c = { at: { x: at.x, y: at.y, z: at.z }, cars: forV ? [forV] : [], state: 'going', t: 0, made: false };
+  emsCall(at, forV, who = 'public', unit = null) {
+    const c = { at: { x: at.x, y: at.y, z: at.z }, cars: forV ? [forV] : [], state: 'going', t: 0, made: false, who, unit };
     if (this.call || this.offered) this.queue.push(c);
     else if (this.game.daily) this._start(c);
     else this._offer(c);
@@ -597,10 +597,7 @@ export class ServiceMode {
     }
     c.max = c.life = this._lifeFor(c.at);
     // The line Control always says for a crash, so the voice pack has it (tools/voice/build.py).
-    if (!said) g.say('emsControl', [
-      (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
-      (x) => `Control, all units, a member of the public injured ${x.road}. EMS have been called.`,
-    ], { road }, true, { every: 1, final: true });
+    if (!said) this._sayCall(c, road);
     if (g.hud) {
       g.hud.notice('CRASH', `Serious collision ${road}. Get there, lights on.`, 7);
       g.hud.setNav(c.at.x, c.at.z);
@@ -727,6 +724,25 @@ export class ServiceMode {
     }
     el.style.display = 'block';
     if (c.kind === 'fireOffer') return;
+    this._sayCall(c, road);
+  }
+
+  /**
+   * The radio for a crash: a police car's said as an officer hurt, by that car's crew, not "a member of the public" ("it said, a
+   * member of the public has been injured ... so it shouldn't have said member of the public"). The same lines as Emergency.callEMS.
+   */
+  _sayCall(c, road) {
+    const g = this.game, u = c.unit && c.unit.callsign ? c.unit : null;
+    if (c.who === 'officer' && !window.__oldCallAt) {
+      if (u) g.say('emsOfficer', [
+        (x) => `${x.cs}, officer injured ${x.road}. We need EMS here now.`,
+        (x) => `${x.cs}, officer down ${x.road}. Requesting an ambulance urgently.`,
+      ], { cs: u.callsign, road }, true, { every: 1, final: true });
+      else g.say('emsControl', [
+        (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
+      ], { road }, true, { every: 1, final: true });
+      return;
+    }
     g.say('emsControl', [
       (x) => `Control, all units, reports of a serious collision ${x.road}. An ambulance is on its way.`,
       (x) => `Control, all units, a member of the public injured ${x.road}. EMS have been called.`,
@@ -826,6 +842,9 @@ export class ServiceMode {
       if (c.state === 'hospital' && hit > 0.002) {
         const lost = hit >= JOLT_KILL ? c.life : Math.min(c.life, hit * JOLT_LOSS * c.max);
         c.life -= lost;
+        // "It shouldn't say -7 ... it suddenly looks like it's 7 seconds left for a second ... the bar should go and ... have a little
+        // like decreased sound ... and just go to the new number of seconds." The bar slides down (_gauge) and this, once a knock.
+        if (!window.__oldJolt && g.audio && g.audio.timeLost && g.clock - (this._joltAt ?? -9) > 0.5) g.audio.timeLost();
         this._joltAt = g.clock;
         this._joltLost = lost;
         if (g.hud && g.clock - (this._joltSaid || -9) > 1.5) { this._joltSaid = g.clock; g.hud.toast(hit >= JOLT_KILL ? 'You crashed with the patient on board' : 'Careful · the patient felt that', 'warn'); }
@@ -936,8 +955,10 @@ export class ServiceMode {
     if (label !== this._gLabel) { this._gLabel = label; G.lbl.textContent = label; }
     const jolt = this._joltAt != null && this.game.clock - this._joltAt < 1.2;
     if (jolt !== this._gJolt) { this._gJolt = jolt; G.el.firstElementChild.nextElementSibling.style.boxShadow = jolt ? '0 0 0 3px #ff3b30, 0 0 26px 6px rgba(255,59,48,.8)' : ''; }
-    const sec = jolt ? `−${Math.round(this._joltLost)}s` : `${Math.ceil(left)}s`;
+    const sec = jolt && window.__oldJolt ? `−${Math.round(this._joltLost)}s` : `${Math.ceil(left)}s`;
     if (sec !== this._gSec) { this._gSec = sec; G.sec.textContent = sec; }
+    const ease = jolt && !window.__oldJolt ? 'height .45s ease-out' : '';
+    if (ease !== this._gEase) { this._gEase = ease; G.fill.style.transition = ease; }
     G.fill.style.height = `${(k * 100).toFixed(1)}%`;
     const col = k > 0.5 ? '#4cd964' : k > 0.25 ? '#ffb020' : (k > 0.12 || Math.sin(this.game.clock * 10) > 0) ? '#ff3b30' : '#7a1510';
     if (col !== this._gCol) { this._gCol = col; G.fill.style.background = col; }
