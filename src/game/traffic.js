@@ -460,6 +460,7 @@ export class Traffic {
       const pickE = outs.length ? outs[Math.floor(g.rng() * outs.length)] : null;
       const place = g._placeOnRoad(n, pickE ? (e) => e === pickE : (e) => through(e) && e.kind !== 'ramp');
       if (!place) continue;
+      if (this._closedOff(place.position)) continue;
       let crowd = 0;
       for (const c of this.cars) if (dist2(c.v.position.x, c.v.position.z, place.position.x, place.position.z) < CROWD_R) crowd++;
       if (crowd >= CROWD_MAX) continue;
@@ -498,6 +499,21 @@ export class Traffic {
       this._route(c);
       return;
     }
+  }
+
+  /**
+   * Inside a road the police have closed (Emergency cordons round a fire, a plane or a train): never made there. "Say the police have
+   * blocked off a road ... I'll be driving up, but a civilian car will spawn inside that roadblock area. That's kind of annoying." Within
+   * the furthest cordon's distance of the fire, and 10 m more. (`window.__oldClosedSpawn`.)
+   */
+  _closedOff(pos) {
+    const em = this.game.emergency;
+    if (window.__oldClosedSpawn || !em || !em.cordons || !em.cordons.length) return false;
+    const f = em.fire || em._lastFire;
+    if (!f) return false;
+    let r = 0;
+    for (const k of em.cordons) r = Math.max(r, dist2(k.x, k.z, f.x, f.z));
+    return dist2(pos.x, pos.z, f.x, f.z) < r + 10;
   }
 
   /**

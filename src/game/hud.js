@@ -1458,7 +1458,10 @@ export class Hud {
         ctx.stroke();
         continue;
       }
-      ctx.fillStyle = '#4ea3ff';
+      // Flashing, as the ones sent in are: its lights are on. "Some of them on the map are flashing ... and some of them aren't. I think
+      // the ones that are have rushed to the scene, and those that haven't are roadblocking ... all of them should be flashing on the map
+      // with their lights on and everything." (`window.__oldCordonDot`.)
+      ctx.fillStyle = v.onCall && !window.__oldCordonDot ? (flashRed ? '#ff3b30' : '#2f7bff') : '#4ea3ff';
       ctx.beginPath();
       ctx.arc(q.x, q.y, 7, 0, Math.PI * 2);
       ctx.fill();

@@ -838,7 +838,7 @@ export class ServiceMode {
         width:min(420px,90vw);padding:14px 16px 16px;border-radius:14px;background:rgba(10,14,20,.92);border:1px solid rgba(60,200,255,.5);
         border-top:4px solid #3cc8ff;box-shadow:0 12px 34px rgba(0,0,0,.6);color:#e8eef5;font:14px/1.4 system-ui,"Segoe UI",sans-serif;`;
       el.innerHTML = `<div style="font-weight:800;letter-spacing:3px;color:#7fd8ff;font-size:13px">NEW CALL</div>
-        <div class="what" style="margin:6px 0 2px;font-size:16px;font-weight:700"></div><div class="far" style="color:#9fb0c2;font-size:12px"></div>
+        <div class="what" style="margin:6px 0 2px;font-size:16px;font-weight:700"></div><div class="dist" style="margin:4px 0 2px;font-size:26px;font-weight:800;letter-spacing:1px"></div><div class="far" style="color:#9fb0c2;font-size:12px"></div>
         <div style="display:flex;gap:10px;margin-top:12px">
           <button type="button" class="take" style="flex:1;padding:12px 8px;border:0;border-radius:10px;cursor:pointer;font:800 14px system-ui,sans-serif;letter-spacing:1.5px;color:#03190c;background:#2ccf7c">TAKE IT <small>(T)</small></button>
           <button type="button" class="pass" style="flex:1;padding:12px 8px;border:1px solid rgba(255,255,255,.25);border-radius:10px;cursor:pointer;font:800 14px system-ui,sans-serif;letter-spacing:1.5px;color:#e8eef5;background:rgba(255,255,255,.08)">PASS IT ON <small>(G)</small></button>
@@ -850,18 +850,23 @@ export class ServiceMode {
     const touch = document.body.classList.contains('touch');
     for (const s of el.querySelectorAll('small')) s.style.display = touch ? 'none' : '';
     const pass = el.querySelector('.pass');
+    // How far, big: "Have a little thing showing how far away it is. Because obviously if it's really far away, you just send it to
+    // another unit." It was there, in the small grey line under the call. Coloured by how far: under 600 m green, over 1.5 km red.
+    const dEl = el.querySelector('.dist');
+    dEl.textContent = m >= 1000 ? `${(m / 1000).toFixed(1)} km away` : `${m} m away`;
+    dEl.style.color = m < 600 ? '#4fe08f' : m < 1500 ? '#ffd166' : '#ff6b6b';
     if (c.kind === 'fireOffer') {
       // "There's no option to give the fire to another fire engine." And "occasionally ... another fire ... they're not ready to take
       // the fire yet because they're still dealing with the other fire": with no engine back at the station, it is yours.
       const free = g.emergency ? g.emergency.freeEngines().length : 0;
       el.querySelector('.what').textContent = `${c.f.kind === 'building' ? 'Building fire' : 'Forest fire'} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
-      el.querySelector('.far').textContent = free ? `${m.toLocaleString()} m away · take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
-        : `${m.toLocaleString()} m away · the other engines are still out at the last one`;
+      el.querySelector('.far').textContent = free ? `Take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
+        : `The other engines are still out at the last one`;
       pass.disabled = !free;
       pass.style.opacity = free ? '' : '0.35';
     } else {
       el.querySelector('.what').textContent = `Serious collision ${road}`;
-      el.querySelector('.far').textContent = `${m.toLocaleString()} m away · one of the other ambulances can go instead`;
+      el.querySelector('.far').textContent = `One of the other ambulances can go instead`;
       pass.disabled = false;
       pass.style.opacity = '';
     }

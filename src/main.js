@@ -1,7 +1,7 @@
 // Entry point: builds the world, owns the loop, wires everything together.
 
 import * as THREE from 'three';
-import { initPhysics, createWorld, hasLineOfSight, addStaticBox, GROUP, groups } from './physics/world.js';
+import { initPhysics, createWorld, hasLineOfSight, addStaticBox, GROUP, groups, keepUp } from './physics/world.js';
 import { Vehicle, setQuarry } from './physics/vehicle.js';
 import {
   SPECS, LIVERIES, buildCarGeometry, buildWheelGeometry, LAMP_OFFSETS,
@@ -4532,6 +4532,7 @@ class Game {
       // Anything the map moves itself: Haldon Vale's train (world/countryextras.js).
       if (this.world.__map && this.world.__map.step) this.world.__map.step(FIXED);
       this.world.step();
+      keepUp(this.world, this.sim && this.sim.heightAt ? (x, z) => this.sim.heightAt(x, z) : null);
       for (const v of this.vehicles) {
         // A car somebody else owns has no engine, tyres or damage of its own
         // here; it only needs its pose read back for drawing and for the AI

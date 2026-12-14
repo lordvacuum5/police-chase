@@ -16,6 +16,9 @@ import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
 import { loadHelicopterModel, buildImportedHelicopter } from './helimodel.js';
 import { raycast, groups, GROUP } from '../physics/world.js';
 
+/** Sent over a crash (survey): this long getting up, s, and then in from this far off, m (at up to 78 m/s, about 20 s more). */
+const SURVEY_LIFT = 40, SURVEY_FROM = 1500;
+
 /** What the searchlight lands on besides the ground: rock, walls, roofs. See _surfaceAt. */
 const SURFACE_RAYS = groups(0xFFFF, GROUP.BUILDING);
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -157,7 +160,10 @@ export class Helicopter {
     // whatever the roads are doing. Earn five stars the ordinary way and it
     // flies. See Game._setWanted.
     // Over a train crash (Emergency._trainCall): "send airborne up with a spotlight and stuff ... to survey the scene."
-    if (this.survey && this.refuelTimer <= 0) return true;
+    // Not at once: "the helicopter should take a bit of time to get there, because otherwise it's instant." SURVEY_LIFT s to get up,
+    // then in from SURVEY_FROM m off (launch) rather than 420. (`window.__oldSurvey`: up the moment it was asked for.)
+    if (this.survey !== this._svSeen) { this._svSeen = this.survey; this._svAt = this.game.clock || 0; }
+    if (this.survey && this.refuelTimer <= 0 && (window.__oldSurvey || (this.game.clock || 0) - this._svAt > SURVEY_LIFT)) return true;
     if (this.game.heliGrounded) return false;
     return this.game.heat.tier >= (this.active ? 4 : 5) && this.refuelTimer <= 0;
   }
@@ -179,10 +185,11 @@ export class Helicopter {
 
     // Comes in from off to one side rather than appearing overhead.
     const a = this.game.rng() * Math.PI * 2;
+    const from = this.survey && !window.__oldSurvey ? SURVEY_FROM : 420;
     this.pos.set(
-      target.position.x + Math.cos(a) * 420,
+      target.position.x + Math.cos(a) * from,
       ALTITUDE + 30,
-      target.position.z + Math.sin(a) * 420,
+      target.position.z + Math.sin(a) * from,
     );
     this.vel.set(0, 0, 0);
     this.game.say('heli-up', [
@@ -521,8 +528,11 @@ export class Helicopter {
     // down to sea level whatever was under it, so over the quarry it stopped
     // in mid air and on a hill it went into it.
     const landsAt = this.spotlight > 0.05 ? this._surfaceAt(this.beam.x, this.beam.z) : 0;
+    // Not drawn by day: "the spotlight I almost think it shouldn't show in daylight." Still the crew's eyes (canSee): only the beam, the
+    // pool and the light are not shown. (`window.__dayBeam` shows them as before.)
+    const shown = !!window.__dayBeam || !this.game.weather || !!this.game.weather.night;
     if (beam) {
-      const on = this.spotlight > 0.05;
+      const on = this.spotlight > 0.05 && shown;
       beam.visible = on;
       if (on) {
         _from.copy(this.pos);
@@ -545,7 +555,7 @@ export class Helicopter {
       // under its middle: across the quarry's terraces it was buried under
       // one ledge and hanging in the air off the next. The spot light lights
       // whatever it falls on, ledge by ledge, and is the pool there.
-      const on = this.spotlight > 0.05 && !(this.game.sim && this.game.sim.terrainAt);
+      const on = this.spotlight > 0.05 && shown && !(this.game.sim && this.game.sim.terrainAt);
       pool.visible = on;
       if (on) {
         // Above the kerb, or the footway hides it. Additive and not writing depth,
@@ -563,7 +573,7 @@ export class Helicopter {
     // The real light: from the aircraft, down the beam, the cone sized so its
     // edge lands where the pool's does.
     if (this.light) {
-      const on = this.active && this.spotlight > 0.05;
+      const on = this.active && this.spotlight > 0.05 && shown;
       if (on) {
         this.light.position.copy(this.pos);
         this.lightTarget.position.set(this.beam.x, landsAt, this.beam.z);

@@ -237,6 +237,38 @@ export const RAY_WALL = groups(0xFFFF, GROUP.BUILDING);
  * and the ground -- not with other cones, and not with anything the AI probes
  * for, so a scattered cone never becomes an obstacle the police brake for.
  */
+/**
+ * Loose things kept on the ground they are drawn on: knocked lamp posts, bins and signs (game/streetprops.js) and every cone. The
+ * colliders under a pavement are 0.35 m below the kerb the cars drive on (Sim.heightAt), so a lamp post knocked over lay 0.2 m under
+ * it, gone: "Sometimes like streetlights just kind of vanish into the ground, kind of sink into the ground." And cones, "sometimes like
+ * half of them are in the grounds ... I want everything you knocked over and stuff to be still on the ground." Each step (keepUp) one
+ * whose lowest corner is up to KEEP_DEEP m under that surface is lifted onto it and stops falling; further down than that it is under
+ * a bridge or a deck, not under the road, and left. `window.__oldSink`: as before.
+ */
+const KEEP = new Map();
+const KEEP_DEEP = 1.0;
+export function keepOnGround(body, hx, hy, hz) { KEEP.set(body.handle, { hx, hy, hz }); }
+const _corner = (r, x, y, z) => {
+  const ix = r.w * x + r.y * z - r.z * y, iy = r.w * y + r.z * x - r.x * z, iz = r.w * z + r.x * y - r.y * x, iw = -r.x * x - r.y * y - r.z * z;
+  return iy * r.w - iw * r.y - iz * r.x + ix * r.z;
+};
+export function keepUp(world, heightAt) {
+  if (!heightAt || window.__oldSink) return;
+  for (const [h, e] of KEEP) {
+    const body = world.bodies.get(h);
+    if (!body) { KEEP.delete(h); continue; }
+    if (body.isSleeping()) continue;
+    const t = body.translation(), r = body.rotation();
+    let low = Infinity;
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) low = Math.min(low, _corner(r, a * e.hx, b * e.hy, c * e.hz));
+    const under = heightAt(t.x, t.z) - (t.y + low);
+    if (under <= 0.005 || under > KEEP_DEEP) continue;
+    body.setTranslation({ x: t.x, y: t.y + under, z: t.z }, true);
+    const v = body.linvel();
+    if (v.y < 0) body.setLinvel({ x: v.x * 0.9, y: 0, z: v.z * 0.9 }, true);
+  }
+}
+
 export function addCone(world, x, y, z, radius = 0.30, height = 0.75) {
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
@@ -251,6 +283,8 @@ export function addCone(world, x, y, z, radius = 0.30, height = 0.75) {
     .setRestitution(0.12)
     .setCollisionGroups(groups(GROUP.DEBRIS, GROUP.TERRAIN | GROUP.HILL | GROUP.VEHICLE | GROUP.RAMP));
   world.createCollider(col, body);
+  // Its box, a little inside the cone's widest: lying down, the rim is what touches.
+  keepOnGround(body, radius * 0.85, height * 0.5, radius * 0.85);
   return body;
 }
 

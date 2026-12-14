@@ -13108,3 +13108,24 @@ never tidied away). Now the stuck timer does not count while reversing, and a re
 up and drives forward again (`window.__oldReverseLock`). tests/rampjam.js: a car coming down the Ashfield City ramp to node 410 held
 by you for 12 s, then you leave: before, 10-13 cars on the ramp and 6-11 of them stopped for the next 90 s; now 1-3, with 0-1
 stopped. (One run each.)
+
+## Knocked-over things stay on the ground; a few call and crash-scene fixes
+
+- *"Sometimes like streetlights just kind of vanish into the ground, kind of sink into the ground. I want everything you knocked
+  over and stuff to be still on the ground."* And cones: *"sometimes like half of them are in the grounds."* The colliders under
+  a pavement sit 0.35 m below the kerb the cars drive on (Sim.heightAt), and loose things fell to them. A knocked lamp post or sign
+  lay 0.46-0.54 m under the surface (gone); cones 0.65-0.86 m. Now each step a loose prop or cone whose lowest corner is up to
+  1 m under that surface is lifted onto it (physics/world.js keepUp): 0 for the lamps and signs, about 0.05 for cones (measured
+  on their box, a little wider than the cone). `window.__oldSink`.
+- The take-the-call panel: the distance was there, in the small grey line. Now big, and green under 600 m, amber, red over
+  1.5 km: *"Have a little thing showing how far away it is. Because obviously if it's really far away, you just send it to another
+  unit."* (Fires and ambulance calls both have TAKE IT / PASS IT ON.)
+- No traffic car is made inside a road the police have closed (within the furthest cordon of the fire, and 10 m): *"a civilian car
+  will spawn inside that roadblock area. That's kind of annoying."* `window.__oldClosedSpawn`.
+- Police cars closing the roads at a fire, a plane or a train flash on the map as the ones sent in do; their lights were already on.
+  *"All of them should be flashing on the map with their lights on and everything."* `window.__oldCordonDot`.
+- India 99 over a crash: 40 s to get up, then in from 1.5 km rather than 420 m (up at 40.5 s, 1.4 km off then). *"The helicopter
+  should take a bit of time to get there, because otherwise it's instant."* `window.__oldSurvey`. Its spotlight is not drawn by day
+  (*"I almost think it shouldn't show in daylight"*); it still sees with it. `window.__dayBeam` draws it.
+- Patrol cars hit by your fire engine: measured, not changed. A 1.78 t patrol car hit side-on by the 6.5 t engine at 8 m/s went off
+  at 4.7 m/s and 5 m; at 14 m/s, 11.5 m/s and 21 m, which is what the masses give (6.3 and 11 m/s all-in-one).

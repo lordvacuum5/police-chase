@@ -14,7 +14,7 @@
 
 import * as THREE from 'three';
 import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
-import { GROUP, groups, addStaticBox } from '../physics/world.js';
+import { GROUP, groups, addStaticBox, keepOnGround } from '../physics/world.js';
 import { rand } from '../util/math.js';
 import RAPIER from 'rapier';
 
@@ -345,6 +345,7 @@ export class StreetProps {
       .setRestitution(0.05)
       .setCollisionGroups(groups(GROUP.STREET, GROUP.TERRAIN | GROUP.HILL | GROUP.VEHICLE));
     this.game.world.createCollider(col, body);
+    keepOnGround(body, halfX(def), def.height * 0.5, halfZ(def));
 
     const vv = v.linvel;
     const push = Math.min(1, v.speed / 26);
