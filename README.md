@@ -13062,3 +13062,25 @@ The few square metres left are the grid's edges against a hull's (a car's corner
 dark inside, the wing rests on its engine with its fire on it, and the explosion is a lumpy orange fireball in black smoke.
 
 `tests/planewreck.js`: `m.begin({ n, seed })`, then `await m.run(22000)` until done (keep each call under about 30 s), `m.report()`.
+
+## The hose: water stops at what it hits; the phone's view down the water
+
+*"I was basically managing to shoot water through the house, but that doesn't make sense ... even if I aim like past the house, it
+depends what it hits. So ... it might do damage to the fire even if I am like actually putting the pointer past the actual house."*
+The water is followed along the arc it is drawn on (ServiceMode._landing: from the nozzle, as Emergency._drawFx throws it, in 28
+pieces) and comes down on the first building or wreck (a Rapier ray, GROUP.BUILDING), the burning building's own box or roof, or
+hillside in its way; it puts out what is near there, and the ring shows it there. Wexbury, engine 20 m in front of a burning house,
+aimed through it: 8 m and 15 m behind it the water now lands on its roof (it went on through to the ground behind); 25 m behind, a
+high lob clears the roof, as the drawn arc does; in front of a window, it lands on the window as before. Spraying it from behind the
+house put that fire out from the roof. `window.__waterThrough` for the old way.
+
+*"When you start shooting the fire gun, like if you're stopped and near the fire ... this is only on the phone, then it almost goes to
+a like first person sort of water cannon view, so you can see very easily because I found it really hard to control."* On a touch
+screen, stopped (under 2 m/s) within 61 m of a flame, holding the HOSE stick: the camera eases to 6 m behind and 2.4 m above the
+nozzle, looking down the water to where it lands (ChaseCamera.cannon, ServiceMode._cannonView). Let go and it stays 2.5 s, so
+picking the stick up again does not swing it about; drive off and it goes back at once. The stick still moves the water up the
+screen for further and right for right. `window.__noCannonView` to turn it off, `window.__cannonView` to try it with a mouse.
+
+The fire crew's call, left to run out. *"If I don't pick anything and the timer runs out ... I think you get sent automatically, but
+there was no routing for me ... it should automatically just give it to someone else."* It already did pass it on, but the panel
+then read "Fire on Union Street · 690 m" with the fire's bar, as if it was yours. It now says another engine has it.

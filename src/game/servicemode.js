@@ -25,6 +25,7 @@
 import * as THREE from 'three';
 import { addCannon } from './emergency.js';
 import { dist2 } from '../util/math.js';
+import { GROUP, groups, raycast } from '../physics/world.js';
 
 /** The first call this long after starting, s; the next this long after the last is done. */
 const CALL_FIRST = 15;
@@ -61,6 +62,22 @@ const HOSE_SPLASH = 5;
 /** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
 const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
 const _bb = new THREE.Box3(), _v3 = new THREE.Vector3(), _dn = new THREE.Vector3(0, -1, 0);
+/**
+ * The water stops at what it hits on the way (ServiceMode._landing): followed along the arc it is drawn on (Emergency._drawFx) in
+ * WATER_STEPS pieces, against buildings (and wrecks: GROUP.BUILDING) and the burning building's own box and roof. "I was basically
+ * managing to shoot water through the house, but that doesn't make sense ... even if I aim like past the house, it depends what it
+ * hits." `window.__waterThrough` for the old way.
+ */
+const WATER_STEPS = 28;
+const WATER_HITS = groups(0xFFFF, GROUP.BUILDING);
+const _tipW = new THREE.Vector3(), _segRay = new THREE.Ray();
+/**
+ * The phone's view down the water (ChaseCamera.cannon): stopped (under VIEW_STILL m/s) with a flame within VIEW_NEAR m, spraying on
+ * the HOSE stick; kept VIEW_HOLD s after you let go. Behind and above the nozzle by VIEW_BACK and VIEW_UP m. "When you start shooting
+ * the fire gun, like if you're stopped and near the fire ... this is only on the phone, then it almost goes to a like first person
+ * sort of water cannon view, so you can see very easily because I found it really hard to control." `window.__noCannonView`.
+ */
+const VIEW_STILL = 2, VIEW_NEAR = HOSE_MAX + 15, VIEW_HOLD = 2.5, VIEW_BACK = 6, VIEW_UP = 2.4;
 /** The phone's stick: turn, rad/s, and reach, m/s, at full push (squared, so small pushes are fine). */
 const STICK_TURN = 1.7;
 const STICK_REACH = 32;
@@ -236,14 +253,18 @@ export class ServiceMode {
     const j = this.jet;
     j.spraying = !!(this.aim && this.spraying && !p.disabled && !g.outcome);
     if (this.ring) this.ring.visible = !!this.aim && (j.spraying || !!(f && em.nearestBurning(p.position.x, p.position.z, HOSE_MAX + 25)));
+    this._cannonView(dt, f);
     if (!this.aim) return;
-    const y = this.aim.y ?? (g.groundAt ? g.groundAt(this.aim.x, this.aim.z) : 0);
-    j.target.x = this.aim.x; j.target.y = y; j.target.z = this.aim.z;
+    if (this.aim.y === undefined) this.aim.y = g.groundAt ? g.groundAt(this.aim.x, this.aim.z) : 0;
+    // Where the water actually comes down: on the first thing in its way.
+    const L = this.landing = window.__waterThrough ? this.aim : this._landing(this.aim);
+    const y = L.y;
+    j.target.x = L.x; j.target.y = y; j.target.z = L.z;
     if (this.ring) {
-      const w = this.aim.wall;
+      const w = L.wall;
       // On a wall, stood up against it; on the ground, flat.
-      if (w) { this.ring.position.set(this.aim.x + w.nx * 0.15, y, this.aim.z + w.nz * 0.15); this.ring.rotation.set(0, Math.atan2(w.nx, w.nz), 0); }
-      else { this.ring.position.set(this.aim.x, y + 0.15, this.aim.z); this.ring.rotation.set(-Math.PI / 2, 0, 0); }
+      if (w) { this.ring.position.set(L.x + w.nx * 0.15, y, L.z + w.nz * 0.15); this.ring.rotation.set(0, Math.atan2(w.nx, w.nz), 0); }
+      else { this.ring.position.set(L.x, y + 0.15, L.z); this.ring.rotation.set(-Math.PI / 2, 0, 0); }
       this.ring.material.color.setHex(j.spraying ? 0x8fd0ff : 0xffffff);
     }
     if (!j.spraying || !f) return;
@@ -253,7 +274,7 @@ export class ServiceMode {
     let hitAny = false, near = null, nearD = Infinity;
     for (const c of f.cells.values()) {
       if (!c.burning) continue;
-      const d = dist2(c.x, c.z, this.aim.x, this.aim.z);
+      const d = dist2(c.x, c.z, L.x, L.z);
       const d3 = Math.hypot(d, (c.wall || c.roof) ? c.y - y : 0);
       if (d3 < nearD) { nearD = d3; near = c; }
       // A building's window or roof: only what the water reaches up there.
@@ -271,6 +292,79 @@ export class ServiceMode {
       near.heat -= douse * 0.8 * dt;
       near.doused = true;
     }
+  }
+
+  /** Where the water leaves the engine: the cannon's nozzle. */
+  _nozzle() {
+    const p = this.game.player, c = this.cannon;
+    if (c && c.tip) return c.tip.getWorldPosition(_tipW);
+    return _tipW.set(p.position.x + p.forward.x * 2.5, p.position.y + 3.2, p.position.z + p.forward.z * 2.5);
+  }
+
+  /**
+   * Where water aimed at `a` comes down: along the arc it is drawn on, the first building, wreck, roof or hillside in its way; `a`
+   * itself if nothing is. { x, y, z, wall?: { nx, nz }, blocked }.
+   */
+  _landing(a) {
+    const g = this.game, o = this._nozzle();
+    const ox = o.x, oy = o.y, oz = o.z;
+    const dx = a.x - ox, dz = a.z - oz;
+    // As Emergency._drawFx throws it: across in tf, up and down to half a metre over the target.
+    const tf = 1.4 + Math.min(1.2, Math.hypot(dx, dz) / 40);
+    const vx = dx / tf, vz = dz / tf, vy = (a.y + 0.5 - oy + 4.9 * tf * tf) / tf;
+    let px = ox, py = oy, pz = oz;
+    for (let k = 1; k <= WATER_STEPS; k++) {
+      const t = (tf * k) / WATER_STEPS;
+      const x = ox + vx * t, y = oy + vy * t - 4.9 * t * t, z = oz + vz * t;
+      const sx = x - px, sy = y - py, sz = z - pz, len = Math.hypot(sx, sy, sz) || 1e-6;
+      const dir = { x: sx / len, y: sy / len, z: sz / len };
+      let best = null;
+      const h = g.world ? raycast(g.world, { x: px, y: py, z: pz }, dir, len, WATER_HITS) : null;
+      if (h) best = { t: h.toi, x: h.point.x, y: h.point.y, z: h.point.z, nx: h.normal.x, ny: h.normal.y, nz: h.normal.z };
+      // The burning building's own box and roof (its roof is not always solid).
+      _segRay.origin.set(px, py, pz); _segRay.direction.set(dir.x, dir.y, dir.z);
+      const w = this._wallHit(_segRay);
+      if (w && w.t >= 0 && w.t <= len && (!best || w.t < best.t)) best = { t: w.t, x: w.x, y: w.y, z: w.z, nx: w.nx, ny: w.top ? 1 : 0, nz: w.nz };
+      if (best) {
+        const up = Math.abs(best.ny) > 0.6;
+        return { x: best.x, y: best.y, z: best.z, wall: up ? null : { nx: best.nx, nz: best.nz }, blocked: true };
+      }
+      // Over a rise: it comes down on the slope. (Not the last few steps: that is where it was meant to land.)
+      if (k < WATER_STEPS - 2 && g.groundAt) {
+        const gy = g.groundAt(x, z);
+        if (y < gy - 0.3) return { x, y: gy, z, wall: null, blocked: true };
+      }
+      px = x; py = y; pz = z;
+    }
+    return a;
+  }
+
+  /**
+   * The phone's view down the water: on while you spray from a standstill near the fire (VIEW_*), and a moment after; ChaseCamera blends
+   * to it and back.
+   */
+  _cannonView(dt, f) {
+    const g = this.game, p = g.player, cam3 = g.camera3;
+    if (!cam3) return;
+    const touch = document.body.classList.contains('touch') || window.__cannonView;
+    const near = !!(f && g.emergency.nearestBurning(p.position.x, p.position.z, VIEW_NEAR));
+    const on = touch && !window.__noCannonView && this.stick && this.stick.on && near && Math.abs(p.speed) < VIEW_STILL && !p.disabled && !g.outcome;
+    if (on) this._viewHold = VIEW_HOLD;
+    else this._viewHold = Math.max(0, (this._viewHold || 0) - dt);
+    // Moving off ends it at once.
+    if (Math.abs(p.speed) >= VIEW_STILL || !near) this._viewHold = 0;
+    const L = this.landing || this.aim;
+    if (!(this._viewHold > 0) || !L) { cam3.cannon = null; return; }
+    const o = this._nozzle();
+    let dx = L.x - o.x, dz = L.z - o.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d; dz /= d;
+    const ly = L.y ?? (g.groundAt ? g.groundAt(L.x, L.z) : 0);
+    cam3.cannon = {
+      pos: { x: o.x - dx * VIEW_BACK, y: o.y + VIEW_UP, z: o.z - dz * VIEW_BACK },
+      // A little past and above where it lands: the flames over it in view.
+      look: { x: L.x + dx * 2, y: ly + 1.5, z: L.z + dz * 2 },
+    };
   }
 
   /**
@@ -1058,6 +1152,10 @@ export class ServiceMode {
     if (this.kind === 'fireengine') {
       const em = g.emergency, f = em && em.fire;
       if (!f || !f.called) text = `Waiting for a call · fires put out ${this.done}`;
+      // Passed on (or the offer ran out): another engine's, not yours. It read "Fire on Union Street · 690 m" with its bar, as if
+      // you had been sent with no route: "if I don't pick anything and the timer runs out ... I think you get sent automatically,
+      // but there was no routing for me."
+      else if (this._passed === f && this._mine !== f) text = `Another engine has the fire ${g.roadName({ x: f.x, z: f.z })} · fires put out ${this.done}`;
       else {
         let left = 0, all = 0;
         for (const c of f.cells.values()) { all++; if (c.burning) left += Math.max(0.1, c.heat); }

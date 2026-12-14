@@ -14,6 +14,7 @@ const _tmp = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 // The car as it is being drawn this frame, rather than as the solver left it.
 const _carPos = new THREE.Vector3();
+const _cPos = new THREE.Vector3(), _cLookFrom = new THREE.Vector3();
 const _carQuat = new THREE.Quaternion();
 const _fwd = new THREE.Vector3();
 const _upv = new THREE.Vector3();
@@ -438,6 +439,21 @@ export class ChaseCamera {
       this.camera.rotateZ(roll);
     }
     }
+
+    // The fire engine's hose on a phone (ServiceMode._cannonView): down the water from behind the nozzle, blended in and out.
+    const C = this.cannon;
+    this._cannonK = (this._cannonK || 0) + ((C ? 1 : 0) - (this._cannonK || 0)) * (1 - Math.exp(-4 * dt));
+    if (C) this._cannonLast = C;
+    if (this._cannonK > 0.01 && this._cannonLast) {
+      const c = this._cannonLast, k = this._cannonK;
+      if (!this._cLook) this._cLook = new THREE.Vector3();
+      this._cLook.set(c.look.x, c.look.y, c.look.z);
+      // From where the chase view is looking, over to the water.
+      _cLookFrom.copy(this.look).lerp(this._cLook, k);
+      this.camera.position.lerp(_cPos.set(c.pos.x, c.pos.y, c.pos.z), k);
+      this._aboveGround(this.camera.position, CAM_CLEAR);
+      this.camera.lookAt(_cLookFrom);
+    } else this._cannonLast = null;
 
     // The field of view is vertical, so on a screen taller than it is wide --
     // a phone held upright -- the same number leaves a sliver of road either
