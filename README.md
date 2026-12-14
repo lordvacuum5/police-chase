@@ -13084,3 +13084,15 @@ screen for further and right for right. `window.__noCannonView` to turn it off, 
 The fire crew's call, left to run out. *"If I don't pick anything and the timer runs out ... I think you get sent automatically, but
 there was no routing for me ... it should automatically just give it to someone else."* It already did pass it on, but the panel
 then read "Fire on Union Street · 690 m" with the fire's bar, as if it was yours. It now says another engine has it.
+
+## A police car that hits you does not start a pursuit
+
+*"If I hit it, obviously then it starts pursuing me. But if it hits me, then it shouldn't start pursuing me. It should just ignore me.
+And also same with multiplayer ... my friend hits me ... he came up behind me and ran me, and then it starts pursuit."* The rule was
+there (Game._theyHitYou: whoever was closing faster the moment before did it), but two things beat it:
+- It judged the first police car in the list within 6.5 m, not the one in the hit. With another parked beside you, a unit that
+  rear-ended you at 18 m/s was judged by the parked one: 2 of 4 such hits started a pursuit. Now the one that felt the same knock,
+  nearest first: 0 of 8 (`window.__oldRamPick`).
+- Another player's car is never simulated on your machine, so it never took a knock and had no speed "just before": every hit from
+  a friend counted as you ramming them. Its owner's reported speed (netVel) is used instead: a friend's car rear-ending you, 5 of 5
+  started a pursuit before, 0 of 11 now (`window.__oldRemoteRam`). Driving into a parked one, AI or friend, still counts.

@@ -4756,8 +4756,16 @@ class Game {
         && performance.now() - p.lastImpactAt < 60) {
       this._lastRamImpact = p.lastImpactAt;
       // Whatever it was doing: one chasing a civilian is on the suspect's list.
-      for (const u of this.dispatcher.units.concat(this.suspects.units())) {
-        if (u.distanceTo(p.position) < 6.5) {
+      // The one that was in the hit, not the first in the list within reach: with another parked or following close by, a unit that
+      // drove into you was judged by the one beside it, which had not moved, so it counted as you ramming. Nearest, and one that felt
+      // the same knock first. (`window.__oldRamPick`.)
+      let near = this.dispatcher.units.concat(this.suspects.units()).filter((u) => u.distanceTo(p.position) < 6.5);
+      if (!window.__oldRamPick) {
+        const felt = (u) => !!(u.vehicle && u.vehicle.hitBefore && p.hitBeforeAt && Math.abs(u.vehicle.hitBeforeAt - p.hitBeforeAt) <= 200);
+        near = near.sort((a, b) => (felt(b) - felt(a)) || (a.distanceTo(p.position) - b.distanceTo(p.position)));
+      }
+      for (const u of near) {
+        {
           // It drove into you: "the police car is in a pursuit with another vehicle, and they just like ram me, and then it counts as
           // me ramming them ... They should just detect that they initiated the ram, or they intentionally swerved into my path ...
           // and they just carry on ... And don't say anything." Not chasing you (no stars, or after someone else) and closing on you
@@ -4782,10 +4790,17 @@ class Game {
   /** Was `u`'s car the one doing the hitting: closing on `p` by RAM_THEIRS m/s more than `p` on it, the moment before? */
   _theyHitYou(u, p) {
     const uv = u.vehicle;
-    if (!uv || !uv.hitBefore || !p.hitBefore || Math.abs(uv.hitBeforeAt - p.hitBeforeAt) > 200) return false;
+    if (!uv || !p.hitBefore) return false;
+    // Another player's car (multiplayer) is never simulated here, so it never takes a knock and never had a speed "just before": every
+    // time a friend drove into you, it counted as you ramming them. "My friend hits me, and obviously I blatantly did not start the
+    // pursuit because I was like going the opposite direction ... he came up behind me and ran me, and then it starts pursuit." Its
+    // owner's word for its speed (netVel) instead, which a moment of contact here does not change. (`window.__oldRemoteRam`.)
+    let before = uv.hitBefore && Math.abs(uv.hitBeforeAt - p.hitBeforeAt) <= 200 ? uv.hitBefore : null;
+    if (!before && uv.remote && uv.netVel && !window.__oldRemoteRam) before = uv.netVel;
+    if (!before) return false;
     let dx = p.position.x - uv.position.x, dz = p.position.z - uv.position.z;
     const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-    const theirs = uv.hitBefore.x * dx + uv.hitBefore.z * dz;
+    const theirs = before.x * dx + before.z * dz;
     const yours = -(p.hitBefore.x * dx + p.hitBefore.z * dz);
     return theirs > yours + RAM_THEIRS;
   }
