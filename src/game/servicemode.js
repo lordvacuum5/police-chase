@@ -788,8 +788,8 @@ export class ServiceMode {
       // Now and then alight: "sometimes it's on fire, sometimes it's not. And obviously that means that the ambulance sometimes has to
       // wait for the fire engine to put it out." (Emergency.startCarFire; not the daily's.)
       const em = g.emergency;
-      if (rng === Math.random && em && !em.fire && Math.random() < (window.__carFireShare ?? CAR_FIRE_SHARE)) em.startCarFire(cars.map((c) => c.v));
-      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), police, state: 'going', t: 0, made: true, layout };
+      const alight = rng === Math.random && em && !em.fire && Math.random() < (window.__carFireShare ?? CAR_FIRE_SHARE) && em.startCarFire(cars.map((c) => c.v));
+      return { at: { x: q.x, y: g.groundAt(q.x, q.z), z: q.z }, cars: cars.map((c) => c.v), police, state: 'going', t: 0, made: true, layout, alight: !!alight };
     }
     return null;
   }
@@ -865,7 +865,7 @@ export class ServiceMode {
       pass.disabled = !free;
       pass.style.opacity = free ? '' : '0.35';
     } else {
-      el.querySelector('.what').textContent = `Serious collision ${road}`;
+      el.querySelector('.what').textContent = c.alight ? `Collision, car on fire ${road}` : `Serious collision ${road}`;
       el.querySelector('.far').textContent = `One of the other ambulances can go instead`;
       pass.disabled = false;
       pass.style.opacity = '';
@@ -881,6 +881,15 @@ export class ServiceMode {
    */
   _sayCall(c, road) {
     const g = this.game, u = c.unit && c.unit.callsign ? c.unit : null;
+    // Alight (Emergency.startCarFire): said as a fire as well. "The voice line for there's a car on fire thing. It's like it just says
+    // that there's a serious collision. Ambulance is on its way ... It doesn't say about the fire in any way."
+    if (c.alight && !window.__oldCarFireCall) {
+      g.say('emsCarFire', [
+        (x) => `Control, all units, a collision ${x.road}, and a car is on fire. Fire and ambulance are on their way.`,
+        (x) => `Control, all units, vehicle fire after a collision ${x.road}. Fire crews and an ambulance are on their way.`,
+      ], { road }, true, { every: 1, final: true });
+      return;
+    }
     if (c.who === 'officer' && !window.__oldCallAt) {
       if (u) g.say('emsOfficer', [
         (x) => `${x.cs}, officer injured ${x.road}. We need EMS here now.`,

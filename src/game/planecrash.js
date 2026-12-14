@@ -20,6 +20,13 @@ import { GROUP, groups, RAPIER } from '../physics/world.js';
 import { session } from '../net/session.js';
 
 const FIRST = 600, CHECK = 60, CHANCE = 1 / 25, AGAIN = 2700;
+/**
+ * The first one sooner, on a call-out (fire engine, ambulance, police patrol): after EARLY_AFTER calls seen to, or one more, the first
+ * big crash -- a plane, or on a map with a railway as often a train. "I think a plane crash or a train crash happen after like roughly
+ * 3 calls ... otherwise I was like there for ages. I did like 5 calls or something ... I just want something to happen relatively soon.
+ * Get people excited. ... It doesn't have to happen again very often." After it, as before. (`window.__oldEarly`.)
+ */
+const EARLY_AFTER = 3;
 /** Flight: this long, s, this far, m, from this high, m. */
 const FLY_FOR = 21, FLY_LEN = 1500, FLY_HIGH = 230;
 /** Crash sites: this far from the camera, m, within this of straight ahead (cos), this far from a building, m. */
@@ -54,6 +61,8 @@ export class PlaneCrash {
   constructor(game) {
     this.game = game;
     this.wait = FIRST + Math.random() * 300;
+    this._earlyAt = EARLY_AFTER + (Math.random() < 0.4 ? 1 : 0);
+    this._early = false;
     this.flight = null;
     this.bits = [];
     this.smoke = null;
@@ -71,13 +80,24 @@ export class PlaneCrash {
     this._smokeUpdate(dt);
     if (this.flight) return;
     this.wait -= dt;
-    const now = !!window.__planeNow;
+    if (!this._early && !window.__oldEarly) {
+      const calls = g.service ? g.service.done : g.policeJobs ? g.policeJobs.done || 0 : -1;
+      if (calls >= this._earlyAt && this._allowed()) {
+        this._early = true;
+        // A train, on a map with a crossing, half the time (Derail: the next one in view, or out of sight after a while).
+        if (!(g.derail && Math.random() < 0.5 && g.derail.arm())) { this._force = true; this.wait = 0; }
+        else this.wait = Math.max(this.wait, AGAIN * 0.5);
+      }
+    }
+    const now = !!window.__planeNow || !!this._force;
     if ((this.wait > 0 && !now) || !this._allowed()) return;
     this.wait = CHECK;
     if (!now && Math.random() > CHANCE) return;
     const site = this._site();
     if (!site) { this.wait = 20; return; }
     window.__planeNow = false;
+    this._force = false;
+    this._early = true;
     this.wait = AGAIN;
     this._start(site);
     if (g.hud && window.__planeDebug) g.hud.toast('plane', 'info');

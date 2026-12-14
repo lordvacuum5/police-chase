@@ -13132,3 +13132,20 @@ stopped. (One run each.)
   Then, asked, made heavier against them: a police car keeps SERVICE_SHOVE (0.5) of the push and spin a fire engine or an ambulance
   gives it in a step (Vehicle.shoveScale; `window.__lightPatrol` as before). Same rig: at 8 m/s thrown 0.9 m (was 5.3), at 14 m/s
   8 m (was 21). Only against those two: nothing else about a police car, or a chase, changes.
+
+## The first big crash after a few calls; car-fire call; hazards; the customization camera
+
+- On a call-out (fire engine, ambulance, police patrol), the first plane or train crash comes after 3 or 4 calls seen to, not 10+
+  minutes in: *"I think a plane crash or a train crash happen after like roughly 3 calls ... I did like 5 calls or something. I was
+  just about like, I want something to happen ... It doesn't have to happen again very often."* A train half the time on a map with
+  a crossing (Derail.arm), else a plane at once; after it, as before. (PlaneCrash EARLY_AFTER; `window.__oldEarly`.)
+- An ambulance call for a crash where a car is alight says so, on the panel ("Collision, car on fire") and on the radio: *"It just
+  says that there's a serious collision. Ambulance is on its way ... It doesn't say about the fire in any way."* Voice pack rebuilt.
+  `window.__oldCarFireCall`.
+- Hazard lights: *"hazards ... on civilian cars kind of look awful."* They were 20 cm blocks at the outside of the car's box, mirrors
+  and all, hanging in the air at the tapered front corners, under a 1.6 m glow. Now small flat lamps a quarter of the way in from
+  each side, put on the bodywork by a ray at the car, and a 0.75 m glow. `window.__oldHazards`.
+- Customization: the car picked on the menu, not the one last driven, and the camera goes to the part: *"I want it to bring up your
+  current car that you selected in the menu ... If you choose wheels ... the camera will zoom in, so you can have a nice close look
+  at the wheels."* One picture for the whole visit; each place (spoiler, underglow, roof, bonnet, front, sides, wheels) has its own
+  view, eased to, the car turned to face it; back to the turning view on the first screen. `window.__oldShopCar`, `__oldShopCam`.

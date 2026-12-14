@@ -263,8 +263,13 @@ export class HazardLights {
     this.capacity = capacity;
     this.time = 0;
     this.count = 0;
+    // "Hazards I realised kind of on civilian cars kind of look awful." They were 20 cm blocks at the outside of the car's box (its
+    // mirrors included), so at the tapered front corners they hung in the air beside the bodywork, under a 1.6 m blob of glow. Now
+    // small flat lamps a fifth of the way in from each side, on the face, and a tighter glow. (`window.__oldHazards`.)
+    const old = !!window.__oldHazards;
+    this.old = old;
     this.mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.2, 0.1, 0.1),
+      old ? new THREE.BoxGeometry(0.2, 0.1, 0.1) : new THREE.BoxGeometry(0.2, 0.07, 0.03),
       new THREE.MeshBasicMaterial({ color: 0xffa21a, toneMapped: false }),
       capacity * 4,
     );
@@ -276,8 +281,8 @@ export class HazardLights {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 4 * 3), 3));
     geo.setDrawRange(0, 0);
     this.glow = new THREE.Points(geo, new THREE.PointsMaterial({
-      color: 0xffa21a, map: haloTexture(), size: 1.6, sizeAttenuation: true, transparent: true,
-      opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      color: 0xffa21a, map: haloTexture(), size: old ? 1.6 : 0.75, sizeAttenuation: true, transparent: true,
+      opacity: old ? 0.7 : 0.6, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     }));
     this.glow.frustumCulled = false;
     scene.add(this.glow);
@@ -298,14 +303,28 @@ export class HazardLights {
     view.quaternion.identity();
     view.updateMatrixWorld(true);
     const b = this._box.setFromObject(view);
+    const y = b.min.y + (b.max.y - b.min.y) * 0.42;
+    let x = b.max.x - 0.14, x0 = b.min.x + 0.14;
+    let zf = [b.max.z - 0.04, b.max.z - 0.04], zr = [b.min.z + 0.04, b.min.z + 0.04];
+    if (!this.old) {
+      // The body's own width (spec), not the box with its mirrors; in to the lamps; and on the bodywork where it is at that height,
+      // found by a ray at it from in front and from behind, a couple of centimetres proud.
+      const half = v.spec && v.spec.dims ? v.spec.dims.w * 0.5 : (b.max.x - b.min.x) * 0.5, mid = (b.max.x + b.min.x) * 0.5;
+      x = mid + half * 0.74; x0 = mid - half * 0.74;
+      const ray = this._ray || (this._ray = new THREE.Raycaster());
+      const face = (px, dir) => {
+        ray.set(new THREE.Vector3(px, y, dir < 0 ? b.max.z + 1 : b.min.z - 1), new THREE.Vector3(0, 0, dir));
+        const hit = ray.intersectObject(view, true)[0];
+        return hit ? hit.point.z - dir * 0.02 : (dir < 0 ? b.max.z - 0.04 : b.min.z + 0.04);
+      };
+      zf = [face(x, -1), face(x0, -1)]; zr = [face(x, 1), face(x0, 1)];
+    }
     view.position.copy(pos);
     view.quaternion.copy(quat);
     view.updateMatrixWorld(true);
-    const y = b.min.y + (b.max.y - b.min.y) * 0.42;
-    const x = b.max.x - 0.14, x0 = b.min.x + 0.14;
     v._hazardCorners = [
-      new THREE.Vector3(x, y, b.max.z - 0.04), new THREE.Vector3(x0, y, b.max.z - 0.04),
-      new THREE.Vector3(x, y, b.min.z + 0.04), new THREE.Vector3(x0, y, b.min.z + 0.04),
+      new THREE.Vector3(x, y, zf[0]), new THREE.Vector3(x0, y, zf[1]),
+      new THREE.Vector3(x, y, zr[0]), new THREE.Vector3(x0, y, zr[1]),
     ];
     return v._hazardCorners;
   }

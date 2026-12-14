@@ -143,6 +143,8 @@ export class PoliceJobs {
       if (j.there && !quiet) g.hud.toast('Scene clear · back on patrol', 'good');
     }
     if (j.cones) (this.oldCones || (this.oldCones = [])).push(j.cones);
+    // Seen to, for the first big crash (PlaneCrash: after EARLY_AFTER of them).
+    if (j.there) this.done = (this.done || 0) + 1;
     this.job = null;
     this.next = JOB_EVERY[0] + Math.random() * (JOB_EVERY[1] - JOB_EVERY[0]);
   }

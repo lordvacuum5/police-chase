@@ -370,10 +370,17 @@ function groundOf(spec) {
 export function makePreview(canvas) {
   const g = window.__game;
   if (!g || !canvas) return null;
-  const mine = g.player && OWN_CARS.has(g.player.specKey) && !(g.player.spec && g.player.spec.stolen);
-  let src = mine ? g.player.view : null, kind = mine ? g.player.specKey : 'runner';
+  // The car picked on the menu (menu.js chosenCar, 'pc.car'), not the one last driven: "when you're in your menu ... and you press
+  // customize, I want it to bring up your current car that you selected in the menu." (`window.__oldShopCar`: the last one driven.)
+  let picked = null;
+  try { picked = localStorage.getItem('pc.car'); } catch (e) { /* storage blocked */ }
+  if (!OWN_CARS.has(picked)) picked = 'runner';
+  const mine = g.player && OWN_CARS.has(g.player.specKey) && !(g.player.spec && g.player.spec.stolen)
+    && (window.__oldShopCar || g.player.specKey === picked);
+  let src = mine ? g.player.view : null, kind = mine ? g.player.specKey : window.__oldShopCar ? 'runner' : picked;
   if (!src) {
-    const m = g.carModels && g.carModels.runner;
+    const m = g.carModels && (g.carModels[kind] || g.carModels.runner);
+    if (m && !g.carModels[kind]) kind = 'runner';
     src = m ? m.scene : null;
   }
   if (!src) return null;
@@ -429,6 +436,25 @@ export function makePreview(canvas) {
   const cam = new THREE.PerspectiveCamera(32, 2, 0.1, 100);
   const r = sh.l * 1.55;
   let parts = null, raf = 0, a = 0.9, last = performance.now();
+  // Where to look for each place on the car: "when you make changes, it kind of zooms in on where that will make the effect. If you
+  // choose wheels and change different wheel, kind of the camera will zoom in, so you can have a nice close look at the wheels."
+  // In the car's turned-to-face frame (front +z); eased there and the car eased round to face it, from the turning view and back.
+  // (`window.__oldShopCam`: the turning view throughout.)
+  turn.updateMatrixWorld(true);
+  const bx = new THREE.Box3().setFromObject(car);
+  const L = bx.max.z - bx.min.z, H = bx.max.y, Wd = bx.max.x, zF = bx.max.z, zR = bx.min.z;
+  const wheelZ = wheelsOn.length ? Math.max(...wheelsOn.map((w) => w.position.z + car.position.z)) : zF - L * 0.2;
+  const VIEWS = {
+    spoiler: { pos: [Wd + 1.3, H * 1.45, zR - L * 0.55], look: [0, H * 0.85, zR + L * 0.1] },
+    glow: { pos: [Wd + L * 0.55, 0.32, L * 0.35], look: [0, 0.12, 0] },
+    roof: { pos: [Wd + 1.0, H * 2.1, zR - L * 0.15], look: [0, H, 0] },
+    bonnet: { pos: [Wd + 0.9, H * 1.55, zF + L * 0.5], look: [0, H * 0.72, zF - L * 0.28] },
+    front: { pos: [Wd * 0.8 + 0.6, H * 0.6, zF + L * 0.62], look: [0, H * 0.32, zF - 0.1] },
+    sides: { pos: [Wd + L * 0.95, H * 0.65, 0], look: [0, H * 0.3, 0] },
+    wheels: { pos: [Wd + 1.55, 0.6, wheelZ + 0.9], look: [Wd - 0.1, 0.36, wheelZ] },
+  };
+  let focus = null, camPos = null, camLook = null;
+  const _goal = new THREE.Vector3(), _look = new THREE.Vector3();
   const size = () => {
     const w = canvas.clientWidth || 600, h = canvas.clientHeight || 260;
     renderer.setSize(w, h, false);
@@ -438,10 +464,26 @@ export function makePreview(canvas) {
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    a += dt * 0.5;
-    turn.rotation.y = a;
-    cam.position.set(r * 0.9, sh.l * 0.45, r * 0.9);
-    cam.lookAt(0, (sh.y1 - sh.y0) * 0.35, 0);
+    const v = !window.__oldShopCam && focus && VIEWS[focus];
+    if (v) {
+      // Round to face it the short way, then a slow sway so it does not sit dead still.
+      let d = (-a) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      a += d * (1 - Math.exp(-dt * 3));
+      const sway = Math.sin(now / 1000 * 0.45) * 0.12;
+      turn.rotation.y = a + sway;
+      _goal.set(...v.pos); _look.set(...v.look);
+    } else {
+      a += dt * 0.5;
+      turn.rotation.y = a;
+      _goal.set(r * 0.9, sh.l * 0.45, r * 0.9); _look.set(0, (sh.y1 - sh.y0) * 0.35, 0);
+    }
+    if (!camPos) { camPos = _goal.clone(); camLook = _look.clone(); }
+    const k = 1 - Math.exp(-dt * 3.2);
+    camPos.lerp(_goal, k); camLook.lerp(_look, k);
+    cam.position.copy(camPos);
+    cam.lookAt(camLook);
     renderer.render(scene, cam);
     raf = requestAnimationFrame(frame);
   };
@@ -458,6 +500,8 @@ export function makePreview(canvas) {
       const wh = ids.map((id) => id && byId.get(id)).find((t) => t && t.wheel);
       for (const wm of wheelsOn) { wm.geometry = wh ? wheelGeometry(wh.wheel) : g.wheelMesh.geometry; wm.material = wh ? wheelMaterials() : g.wheelMesh.material; }
     },
+    /** Look at that place on the car (a SLOTS id), or null for the turning view. */
+    focus(id) { focus = id || null; },
     size,
     dispose() { cancelAnimationFrame(raf); if (parts) parts.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); renderer.dispose(); },
   };
@@ -482,24 +526,28 @@ export function openShop(onClose) {
   window.addEventListener('pc-coins', sum);
   const close = () => { window.removeEventListener('pc-coins', sum); if (pv) pv.dispose(); pv = null; el.hidden = true; el.innerHTML = ''; if (onClose) onClose(); };
   const head = (title) => `<div class="shophead"><h2>${title}</h2><div class="shopcoins">${app ? `${coins().toLocaleString()} COINS` : 'LOOK ONLY'}</div></div>`;
+  // One picture for the whole visit, so the camera can move from place to place rather than start again at every press.
+  el.innerHTML = '<div class="shoptop"></div><canvas class="shopview"></canvas><div class="shopbody"></div>';
+  const top = el.querySelector('.shoptop'), body = el.querySelector('.shopbody');
   const note = app ? 'Coins come from getaway jobs and from getting away. For show only: nothing here makes a car faster.'
     : 'Coins and looks are for the app. Install First Responders to earn coins and buy these; here you can see how each one looks.';
   const view = () => {
-    if (pv) { pv.dispose(); pv = null; }
+    if (pv) return;
     const c = el.querySelector('canvas.shopview');
     pv = makePreview(c);
     if (!pv && c) c.hidden = true;
   };
   const worn = () => SLOTS.map((sl) => fitted(sl.id));
   const home = () => {
-    el.innerHTML = `${head('CUSTOMIZATION')}<canvas class="shopview"></canvas><div class="shopnote">${note}</div>
+    top.innerHTML = head('CUSTOMIZATION');
+    body.innerHTML = `<div class="shopnote">${note}</div>
       <div class="shopgrid">${SLOTS.map((sl) => {
         const f = fitted(sl.id);
         return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}` : 'NOTHING FITTED'}</small></button>`;
       }).join('')}</div>
       <button class="shopback" data-back>BACK</button>`;
     view();
-    if (pv) pv.show(worn());
+    if (pv) { pv.show(worn()); pv.focus(null); }
     el.querySelectorAll('[data-slot]').forEach((b) => { b.onclick = () => slot(b.dataset.slot); });
     el.querySelector('[data-back]').onclick = close;
   };
@@ -510,8 +558,8 @@ export function openShop(onClose) {
     const act = on ? 'TAKE OFF' : mine ? 'FIT' : !app ? 'GET THE APP TO BUY'
       : have >= t.price ? `BUY · ${t.price.toLocaleString()} COINS` : `NEED ${(t.price - have).toLocaleString()} MORE COINS`;
     const can = on || mine || (app && have >= t.price);
-    el.innerHTML = `${head(sl.name)}<canvas class="shopview"></canvas>
-      <button class="shopact${on ? ' on' : ''}" data-act ${can ? '' : 'disabled'}>${t.name}<small>${act}</small></button>
+    top.innerHTML = head(sl.name);
+    body.innerHTML = `<button class="shopact${on ? ' on' : ''}" data-act ${can ? '' : 'disabled'}>${t.name}<small>${act}</small></button>
       <div class="shopgrid">${ITEMS.filter((x) => x.slot === id).map((x) => {
         const xm = owns(x.id), xon = f === x.id;
         const tag = xon ? 'FITTED' : xm ? 'YOURS' : `${x.price.toLocaleString()} COINS`;
@@ -520,7 +568,7 @@ export function openShop(onClose) {
       }).join('')}</div>
       <button class="shopback" data-back>BACK</button>`;
     view();
-    if (pv) pv.show(SLOTS.map((s2) => (s2.id === id ? sel : fitted(s2.id))));
+    if (pv) { pv.show(SLOTS.map((s2) => (s2.id === id ? sel : fitted(s2.id)))); pv.focus(id); }
     el.querySelectorAll('[data-item]').forEach((b) => { b.onclick = () => slot(id, b.dataset.item); });
     el.querySelector('[data-act]').onclick = () => {
       if (on) fit(id, null);
