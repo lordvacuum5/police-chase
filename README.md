@@ -13010,3 +13010,55 @@ still meets them through RAMP (one in the 60 Haldon climbs: 134 km/h into a kick
 
 `tests/hillfling.js`: `m.begin({ kph, lead, kinds })`, then `m.run(28000)` until done (a call the browser tool cuts off at about 38 s
 stops the page mid physics step and Rapier is unusable until a reload), then `m.report()`.
+
+## The plane crash on the ground: fire in the air, an invisible wall, a ring in the sky
+
+*"With the plane crash, so it crashed, and then I saw like some fire floating in the air, and I tried to go under it, and I hit an
+invisible wall. So you need to also you can like see through. It's all a bit messed up. It looks really, really good when it comes
+down and everything, but it's not so good when it actually crashes. Like, there seems to be just a circle in the air when it actually
+does crash, but then it's mainly the broken pieces that really work very well."*
+
+`tests/planewreck.js` brings planes down ahead of you (the flight skipped to its last moment), lets the pieces settle and the call be
+made, then measures the wreck as you meet it: fires that start more than 0.75 m above whatever is under them, the fire's scorch marks
+more than 0.75 m off the ground, square metres of a 1 m grid round the wreck where a car at 0.5 m or 1.2 m up meets a collider with
+nothing drawn there (or the other way round), and pieces sunk into the ground or resting above it. Eight crashes a map, reloaded
+between before (`window.__oldWreck` and `window.__oldBoom`) and after; the sites are the game's own picks ahead of you, so they differ
+from run to run.
+
+What it was:
+
+- **The fire in the air.** Each half of the fuselage burnt at three points 5 m apart from its broken end, one of which was 5 m off
+  that end, over nothing, at the height of the roof: fire 3.5 m up in an empty field. The wings burnt 1.5 m above where the wing was.
+  And each burning square's scorch mark was drawn at the fire's own height: a dark disc in the air at the top of the wreck.
+- **The invisible wall.** Each piece's collider was one box about its pivot. A wing's pivot is its root, so the box ran 7.5 m out past
+  the root, where the fuselage had been, and stopped half way along the wing: a slab from 0.4 to 1.4 m up across empty ground, and
+  nothing solid under the outer half of the wing you could see.
+- **Sunk.** The pieces came to rest at a set height above the ground at the pivot, not on themselves: the engines under the ground,
+  the wings flat in it, a wing tip 5.5 m into a Haldon hillside.
+- **See through.** Each half of the fuselage is a tube, open at the break and drawn from outside only: look in at the broken end and
+  you saw straight through its far side to the field behind.
+- **The circle.** The fireball was a ball of one flat colour, so a disc 52 m across whichever way you looked, and its smoke a dark
+  see-through ball growing to 140 m, its edge a ring across the sky for nine seconds. The scorch was a flat ellipse 58 m long held
+  level at the impact's height: on Haldon one end 3.7 m up in the air, the other 4.3 m into the hill.
+
+Now: a convex hull round each solid part of each piece (cabin, nose, tail, fin, tailplanes, wing, engine, pylon) for its colliders;
+the pieces fall on their own points (thinned to one a half-metre cube), against the slope under them, and settle with the lowest
+0.1 m into the ground; the fires are put on top of each piece where it lies, found by looking straight down at it, three a piece; the
+scorch marks under a wreck's fire on the ground (the train's carriages too); the cabin lined inside, dark; the burning engine's flame
+taken off at the impact (a 9 m cone left lit on the wing as it lay); the fireball is 36 big and 110 small puffs of fire thrown out
+and burning out over one to three seconds, the cloud 150 of the trail's smoke puffs rising and spreading, and the scorch a patch laid
+over the ground, soft at the edges.
+
+| 8 crashes | Haldon before | Haldon after | Wexbury before | Wexbury after |
+|---|---|---|---|---|
+| fires in the air | 47 of 59 (worst 3.8 m) | 0 of 72 | 53 of 67 (4.5 m) | 0 of 81 |
+| scorch marks in the air | 52 of 53 | 0 of 64 | 59 of 60 | 0 of 71 |
+| invisible wall, m² at 0.5 m / 1.2 m | 1151 / 1211 | 2 / 3 | 1129 / 1202 | 0 / 1 |
+| drawn but not solid, m² | 344 / 388 | 0 / 3 | 342 / 522 | 2 / 1 |
+| pieces sunk over 0.4 m | 24 of 32 (5.6 m) | 0 of 32 (0.12 m) | 23 of 32 (3.9 m) | 0 of 32 (0.1 m) |
+| impact scorch off the ground | +3.7 / -4.3 m | +0.08 m | +1.8 / -5.5 m | +0.08 m |
+
+The few square metres left are the grid's edges against a hull's (a car's corner, not a wall). Looked at in game: the broken end is
+dark inside, the wing rests on its engine with its fire on it, and the explosion is a lumpy orange fireball in black smoke.
+
+`tests/planewreck.js`: `m.begin({ n, seed })`, then `await m.run(22000)` until done (keep each call under about 30 s), `m.report()`.

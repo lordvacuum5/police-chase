@@ -28,7 +28,25 @@ const SITE_FROM = [160, 650], SITE_AHEAD = 0.82, SITE_CLEAR = 18, SITE_FOG = 0.5
 const RECENT = 6, RECENT_APART = 200;
 const PLANE_POLICE = 4;
 const BOOM_FILE = 'resources/sounds/plane-crash-explosion.wav';
-const SMOKE_PUFFS = 260;
+/** The smoke behind it, and the cloud off the impact (_smokeBurst): puffs at most; puffs in the cloud. */
+const SMOKE_PUFFS = 420, CLOUD_PUFFS = 150;
+/**
+ * The pieces down (_bitsUpdate, _landed): what each rests on is its own points, thinned to one a SUPPORT_CELL m cube; settled with the
+ * lowest this far into the ground, m. "I saw like some fire floating in the air, and I tried to go under it, and I hit an invisible wall."
+ * Each piece's collider was one box about its pivot, which for a wing is the root: 7.5 m of it off past the wing's own end where the
+ * fuselage had been, and none under the outer half. They rested on a height above the ground at the pivot, not on themselves: the
+ * engines in the ground, a wing a metre and a half under its fire. And of each half of the fuselage's three fires one was 5 m off its
+ * broken end, over nothing. (`window.__oldWreck`; tests/planewreck.js.)
+ */
+const SUPPORT_CELL = 0.5, REST_DIG = 0.1;
+/** Where each piece burns, in its own frame (x across, z along): on top of it there, found by looking straight down at it. */
+const BURN_AT = {
+  front: [[0, 2.5], [0, 7.5], [0, 12.5]], rear: [[0, -2.5], [0, -7.5], [0, -13]],
+  left: [[-5, -2], [-10, -4.5], [-14.5, -6.8]], right: [[5, -2], [10, -4.5], [14.5, -6.8]],
+};
+/** The explosion (_burst): big slow fire puffs, and small fast ones; their sizes, m. */
+const BURST_BIG = 36, BURST_SMALL = 110, BURST_BIG_SIZE = 30, BURST_SMALL_SIZE = 12;
+const _w = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0);
 
 const WHITE = 0xf2f4f7, GREY = 0xc6ccd4, BLUE = 0x1d4f9e, DARK = 0x1b2230;
 
@@ -209,6 +227,9 @@ export class PlaneCrash {
     const speed = F.speed || FLY_LEN / FLY_FOR;
     const throwOf = { front: [0.42, 0, 9], rear: [0.16, 0, 7], left: [0.22, -9, 10], right: [0.22, 9, 10] };
     const rx = F.uz, rz = -F.ux;
+    const old = !!window.__oldWreck;
+    // The engine's flame off with the rest of it: a cone 9 m long left on the wing as it lay, lit, not moving. The fire takes over.
+    if (!old && m.flame.parent) { m.flame.parent.remove(m.flame); m.flame.geometry.dispose(); m.flame.material.dispose(); }
     for (const [name, grp] of Object.entries(m.pieces)) {
       const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
       grp.matrixWorld.decompose(pos, q, sc);
@@ -217,7 +238,9 @@ export class PlaneCrash {
       grp.quaternion.copy(q);
       g.scene.add(grp);
       const [fw, sd, up] = throwOf[name];
+      const parts = old ? null : solidParts(grp);
       this.bits.push({
+        support: parts && parts.support, hulls: parts && parts.hulls,
         mesh: grp, name, big: true, rest: name === 'front' || name === 'rear' ? 1.7 : 0.9,
         v: new THREE.Vector3(F.ux * speed * fw + rx * sd * (0.6 + Math.random() * 0.8), up * (0.7 + Math.random() * 0.6), F.uz * speed * fw + rz * sd * (0.6 + Math.random() * 0.8)),
         w: new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.2), t: 0,
@@ -238,15 +261,141 @@ export class PlaneCrash {
         w: new THREE.Vector3(Math.random() * 8 - 4, Math.random() * 8 - 4, Math.random() * 8 - 4), t: 0 });
     }
     // Scorched ground, the fireball and its smoke.
-    const scorch = new THREE.Mesh(new THREE.CircleGeometry(16, 28), new THREE.MeshBasicMaterial({ color: 0x0b0907, transparent: true, opacity: 0.72, depthWrite: false }));
-    scorch.rotation.x = -Math.PI / 2;
-    scorch.position.set(x + F.ux * 10, gy + 0.06, z + F.uz * 10);
-    scorch.scale.set(1, 1.8, 1);
-    scorch.rotation.z = -Math.atan2(F.ux, F.uz);
-    g.scene.add(scorch);
-    this.extra = [scorch];
-    this._fireball(x, gy, z);
+    // "There seems to be just a circle in the air when it actually does crash": the fireball was a ball of one flat colour (a disc,
+    // whichever way you looked), 52 m across, and its smoke a dark see-through ball growing to 140 m, its edge a ring across the sky;
+    // the scorch a flat ellipse 58 m long, held level at the impact's height, hanging off the hillside on Haldon (3.7 m up at one end,
+    // 4.3 m in at the other, tests/planewreck.js). Now puffs of fire and of smoke, and a patch laid over the ground. (`window.__oldBoom`.)
+    if (window.__oldBoom) {
+      const scorch = new THREE.Mesh(new THREE.CircleGeometry(16, 28), new THREE.MeshBasicMaterial({ color: 0x0b0907, transparent: true, opacity: 0.72, depthWrite: false }));
+      scorch.rotation.x = -Math.PI / 2;
+      scorch.position.set(x + F.ux * 10, gy + 0.06, z + F.uz * 10);
+      scorch.scale.set(1, 1.8, 1);
+      scorch.rotation.z = -Math.atan2(F.ux, F.uz);
+      g.scene.add(scorch);
+      this.extra = [scorch];
+      this._fireball(x, gy, z);
+    } else {
+      const scorch = this._scorchPatch(x + F.ux * 10, z + F.uz * 10, F.ux, F.uz);
+      g.scene.add(scorch);
+      this.extra = [scorch];
+      this._burst(x, gy, z, F.ux, F.uz);
+      this._smokeBurst(x, gy, z, F.ux, F.uz);
+    }
     this.impactAt = { x, z, gy, ux: F.ux, uz: F.uz, settle: 4.5 };
+  }
+
+  /** The ground burnt where it came down: a dark patch 34 m by 58 m along the way it came, laid over the ground, soft at the edges. */
+  _scorchPatch(x, z, ux, uz) {
+    const g = this.game, n = 22, geo = new THREE.PlaneGeometry(34, 58, n, n), a = geo.attributes.position;
+    const rx = uz, rz = -ux;
+    for (let i = 0; i < a.count; i++) {
+      const u = a.getX(i), v = a.getY(i), wx = x + rx * u + ux * v, wz = z + rz * u + uz * v;
+      a.setXYZ(i, wx, g.groundAt(wx, wz) + 0.08, wz);
+    }
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0b0907, map: scorchTexture(), transparent: true, opacity: 0.85, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }));
+    mesh.renderOrder = 1;
+    mesh.userData.impactScorch = true;
+    return mesh;
+  }
+
+  /** The explosion: puffs of fire thrown out and up from the impact, on along the way it was going, burning out over a second or two. */
+  _burst(x, y, z, ux, uz) {
+    const g = this.game, tex = puff();
+    const make = (n, size, big) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size, sizeAttenuation: true, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, vertexColors: true }));
+      pts.frustumCulled = false;
+      pts.renderOrder = 6;
+      g.scene.add(pts);
+      const parts = Array.from({ length: n }, () => {
+        const a = Math.random() * Math.PI * 2, up = Math.random(), h = Math.sqrt(1 - up * up);
+        const sp = big ? 5 + Math.random() * 12 : 9 + Math.random() * 24;
+        return {
+          x: x + (Math.random() - 0.5) * 4, y: y + 1 + Math.random() * 2, z: z + (Math.random() - 0.5) * 4,
+          vx: Math.cos(a) * h * sp + ux * sp * 0.4, vy: up * sp * 0.9 + 2, vz: Math.sin(a) * h * sp + uz * sp * 0.4,
+          t: 0, life: big ? 1.4 + Math.random() * 1.4 : 1.2 + Math.random() * 2,
+        };
+      });
+      return { pts, parts, big };
+    };
+    this.burst = [make(BURST_BIG, BURST_BIG_SIZE, true), make(BURST_SMALL, BURST_SMALL_SIZE, false)];
+  }
+
+  _burstUpdate(dt) {
+    if (!this.burst) return;
+    let alive = false;
+    for (const B of this.burst) {
+      const pos = B.pts.geometry.attributes.position, col = B.pts.geometry.attributes.color;
+      const drag = Math.exp(-(B.big ? 2.4 : 1.6) * dt), lift = B.big ? 5 : -4;
+      B.parts.forEach((o, i) => {
+        o.t += dt;
+        const k = Math.min(1, o.t / o.life), heat = 1 - k;
+        if (k < 1) alive = true;
+        o.vx *= drag; o.vy = o.vy * drag + lift * dt; o.vz *= drag;
+        o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+        pos.setXYZ(i, o.x, o.y, o.z);
+        // White-yellow to orange to a dull red, and out (added light: black is nothing).
+        col.setXYZ(i, 0.95 * Math.pow(heat, 0.7), 0.62 * Math.pow(heat, 1.4), 0.32 * Math.pow(heat, 3.5));
+      });
+      pos.needsUpdate = true;
+      col.needsUpdate = true;
+    }
+    if (!alive) {
+      for (const B of this.burst) { this.game.scene.remove(B.pts); B.pts.geometry.dispose(); B.pts.material.dispose(); }
+      this.burst = null;
+    }
+  }
+
+  /** The black cloud off the impact: puffs of the trail's smoke, out and up from it, slowing as they rise. */
+  _smokeBurst(x, y, z, ux, uz) {
+    this._smokeInit();
+    let k = 0;
+    for (const o of this.smoke.puffs) {
+      if (k >= CLOUD_PUFFS) break;
+      if (o.life > 0) continue;
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 9, out = 0.5 + Math.random() * 2;
+      o.x = x + Math.cos(a) * r + ux * Math.random() * 10; o.y = y + 1 + Math.random() * 5; o.z = z + Math.sin(a) * r + uz * Math.random() * 10;
+      o.vx = 0.8 + Math.cos(a) * out; o.vz = Math.sin(a) * out; o.vy = 2 + Math.random() * 6; o.slow = true;
+      o.max = o.life = 8 + Math.random() * 7;
+      o.dark = 1;
+      k++;
+    }
+  }
+
+  /**
+   * How far the piece is into the ground, m (less than nothing: clear of it by that much): the furthest in of its own points, against a
+   * plane laid on the ground under it as it falls, or (`exact`) the ground under each point.
+   */
+  _under(b, exact = false) {
+    const g = this.game, p = b.mesh.position, q = b.mesh.quaternion;
+    const g0 = g.groundAt(p.x, p.z);
+    const gx = exact ? 0 : (g.groundAt(p.x + 4, p.z) - g.groundAt(p.x - 4, p.z)) / 8, gz = exact ? 0 : (g.groundAt(p.x, p.z + 4) - g.groundAt(p.x, p.z - 4)) / 8;
+    let worst = -Infinity;
+    for (const s of b.support) {
+      _w.copy(s).applyQuaternion(q);
+      const ground = exact ? g.groundAt(p.x + _w.x, p.z + _w.z) : g0 + gx * _w.x + gz * _w.z;
+      worst = Math.max(worst, ground - (p.y + _w.y));
+    }
+    return worst;
+  }
+
+  /** Where a settled piece burns (BURN_AT): on its top, straight down onto it. */
+  _burnSpots(b) {
+    const p = b.mesh.position, q = b.mesh.quaternion, ray = new THREE.Raycaster(), out = [];
+    b.mesh.updateMatrixWorld(true);
+    for (const [lx, lz] of BURN_AT[b.name] || []) {
+      _w.set(lx, 0, lz).applyQuaternion(q).add(p);
+      ray.set(new THREE.Vector3(_w.x, _w.y + 30, _w.z), DOWN);
+      ray.far = 60;
+      const hit = ray.intersectObject(b.mesh, true).find((h) => h.object.isMesh && !h.object.userData.noSolid);
+      if (hit) out.push({ x: hit.point.x, z: hit.point.z, y: hit.point.y });
+    }
+    return out;
   }
 
   _fireball(x, y, z) {
@@ -276,6 +425,7 @@ export class PlaneCrash {
       B.cloud.material.opacity = Math.min(0.75, t * 1.5) * Math.max(0, 1 - t / 9);
       if (t > 9) { for (const o of [B.ball, B.core, B.cloud]) { g.scene.remove(o); o.geometry.dispose(); o.material.dispose(); } this.balls = null; }
     }
+    this._burstUpdate(dt);
     let moving = false;
     for (const b of this.bits) {
       if (b.still) continue;
@@ -285,7 +435,10 @@ export class PlaneCrash {
       b.mesh.position.addScaledVector(b.v, dt);
       const ax = b.w.length();
       if (ax > 1e-4) b.mesh.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(b.w.clone().normalize(), ax * dt));
-      const gy = g.groundAt(b.mesh.position.x, b.mesh.position.z) + b.rest;
+      // Down on its own lowest point (a piece of the plane); a little bit, on a height above the ground at its middle.
+      const under = b.support ? this._under(b) : 0;
+      const gy = b.support ? b.mesh.position.y + under : g.groundAt(b.mesh.position.x, b.mesh.position.z) + b.rest;
+      b.down = b.support ? under > -0.08 : b.mesh.position.y <= gy + 0.05;
       if (b.mesh.position.y < gy) {
         b.mesh.position.y = gy;
         b.v.y = Math.abs(b.v.y) * 0.22;
@@ -298,7 +451,7 @@ export class PlaneCrash {
           b.mesh.quaternion.setFromEuler(e);
         }
       }
-      if (b.t > 5 || (b.t > 1 && b.v.lengthSq() < 0.5 && b.mesh.position.y <= gy + 0.05)) b.still = true;
+      if (b.t > 5 || (b.t > 1 && b.v.lengthSq() < 0.5 && b.down)) b.still = true;
     }
     // All down: solid, alight, and the call.
     const I = this.impactAt;
@@ -316,11 +469,20 @@ export class PlaneCrash {
       b.still = true;
       const p = b.mesh.position, q = b.mesh.quaternion;
       const fus = b.name === 'front' || b.name === 'rear';
+      // On the ground under every point of it, its lowest just into it: what it fell on was a plane laid under its middle.
+      if (b.support) p.y += this._under(b, true) - REST_DIG;
       const body = g.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
-      g.world.createCollider(RAPIER.ColliderDesc.cuboid(fus ? 2.1 : 7.5, fus ? 2.1 : 0.5, fus ? 6.5 : 2.6).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)), body);
+      // Solid where it is drawn: a hull round each of its parts (the cabin, the nose, the fin, a wing, an engine ...).
+      if (b.hulls) {
+        for (const pts of b.hulls) {
+          const d = RAPIER.ColliderDesc.convexHull(pts);
+          if (d) g.world.createCollider(d.setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)), body);
+        }
+      } else g.world.createCollider(RAPIER.ColliderDesc.cuboid(fus ? 2.1 : 7.5, fus ? 2.1 : 0.5, fus ? 6.5 : 2.6).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)), body);
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q), side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
       pieces.push({ mesh: b.mesh, body, x: p.x, y: p.y + (fus ? 1.8 : 0.6), z: p.z, yaw: Math.atan2(fwd.x, fwd.z), name: b.name,
-        along: fus ? [-5, 0, 5].map((d) => ({ x: p.x + fwd.x * d, z: p.z + fwd.z * d })) : [3, 9].map((d) => ({ x: p.x + side.x * d * (b.name === 'left' ? -1 : 1), z: p.z + side.z * d * (b.name === 'left' ? -1 : 1) })) });
+        along: b.support ? this._burnSpots(b)
+          : fus ? [-5, 0, 5].map((d) => ({ x: p.x + fwd.x * d, z: p.z + fwd.z * d })) : [3, 9].map((d) => ({ x: p.x + side.x * d * (b.name === 'left' ? -1 : 1), z: p.z + side.z * d * (b.name === 'left' ? -1 : 1) })) });
     }
     const little = this.bits.filter((b) => !b.big).map((b) => b.mesh);
     this.bits = [];
@@ -352,7 +514,7 @@ export class PlaneCrash {
     pts.frustumCulled = false;
     pts.renderOrder = 5;
     this.game.scene.add(pts);
-    this.smoke = { pts, puffs: Array.from({ length: SMOKE_PUFFS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vy: 0 })), owed: 0 };
+    this.smoke = { pts, puffs: Array.from({ length: SMOKE_PUFFS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vy: 0, vx: 0.8, vz: 0, slow: false })), owed: 0 };
   }
 
   _emit(at, n, s) {
@@ -365,6 +527,7 @@ export class PlaneCrash {
       S.owed -= 1;
       o.x = at.x + (Math.random() - 0.5) * 1.5; o.y = at.y + (Math.random() - 0.5) * 1.5; o.z = at.z + (Math.random() - 0.5) * 1.5;
       o.vy = 0.6 + Math.random();
+      o.vx = 0.8; o.vz = 0; o.slow = false;
       o.max = o.life = 7 + Math.random() * 4;
       o.dark = 0.3 + 0.5 * s;
     }
@@ -379,8 +542,11 @@ export class PlaneCrash {
     for (const o of S.puffs) {
       if (o.life <= 0) continue;
       o.life -= dt;
+      // The cloud's (_smokeBurst) slow as they spread and rise.
+      if (o.slow) { const k = Math.exp(-0.35 * dt); o.vy *= k; o.vx = 0.8 + (o.vx - 0.8) * k; o.vz *= k; }
       o.y += o.vy * dt;
-      o.x += 0.8 * dt;
+      o.x += (o.vx ?? 0.8) * dt;
+      o.z += (o.vz || 0) * dt;
       const a = o.life / o.max, c = (0.05 + 0.12 * (1 - o.dark)) * (0.6 + 0.4 * a) + 0.2 * (1 - a);
       pos.setXYZ(n, o.x, o.y, o.z);
       col.setXYZ(n, c, c, c * 1.02);
@@ -475,6 +641,51 @@ function puff() {
   return new THREE.CanvasTexture(c);
 }
 
+/** The scorch's shape: dark in the middle, ragged and soft to nothing at the edge. */
+function scorchTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const blot = (cx, cy, r, a) => {
+    const gr = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 128);
+  };
+  blot(64, 64, 62, 0.95);
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 26;
+    blot(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 10 + Math.random() * 16, 0.35 + Math.random() * 0.3);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+/**
+ * A piece's solid parts in its own frame: the points of a hull round each (Rapier's convexHull), and all of them thinned to one a
+ * SUPPORT_CELL m cube, for what it rests on. Not the flame, the cabin's lining, nor the paper-thin trim (the stripe, a door, an intake).
+ */
+function solidParts(grp) {
+  const hulls = [], seen = new Map(), v = new THREE.Vector3(), size = new THREE.Vector3();
+  for (const o of grp.children) {
+    if (!o.isMesh || o.isInstancedMesh || o.userData.noSolid) continue;
+    const geo = o.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    geo.boundingBox.getSize(size);
+    if (Math.min(size.x, size.y, size.z) < 0.1) continue;
+    o.updateMatrix();
+    const a = geo.attributes.position, pts = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) {
+      v.fromBufferAttribute(a, i).applyMatrix4(o.matrix);
+      pts[i * 3] = v.x; pts[i * 3 + 1] = v.y; pts[i * 3 + 2] = v.z;
+      const key = `${Math.round(v.x / SUPPORT_CELL)},${Math.round(v.y / SUPPORT_CELL)},${Math.round(v.z / SUPPORT_CELL)}`;
+      if (!seen.has(key)) seen.set(key, v.clone());
+    }
+    hulls.push(pts);
+  }
+  return { hulls, support: [...seen.values()] };
+}
+
 /** Half an ellipsoid of revolution (the nose) or a taper (the tail cone), along +z from 0 to `len`. */
 function lathe(len, r0, r1, nose, seg = 22) {
   const pts = [];
@@ -512,7 +723,18 @@ function buildPlane() {
   const dark = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.8 });
   const R = 2.0;
   const add = (grp, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; grp.add(m); return m; };
-  const cyl = (len) => { const g = new THREE.CylinderGeometry(R, R, len, 24, 1, true); g.rotateX(Math.PI / 2); return g; };
+  const cyl = (len, r = R) => { const g = new THREE.CylinderGeometry(r, r, len, 24, 1, true); g.rotateX(Math.PI / 2); return g; };
+  // The cabin's inside, drawn only from within: the fuselage is a tube open at the break, and a tube is drawn from outside only, so
+  // looking in at the broken end you saw through the far side of it to the field behind. "You can like see through. It's all a bit
+  // messed up." (Not with `window.__oldWreck`.)
+  const inside = new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.9, side: THREE.BackSide });
+  const lining = (grp, geo, z, turn = false, y = 0) => {
+    if (window.__oldWreck) return;
+    const m = add(grp, geo, inside, 0, y, z);
+    m.castShadow = false;
+    m.userData.noSolid = true;
+    if (turn) m.rotation.y = Math.PI;
+  };
   const windows = (grp, z0, z1) => {
     const n = Math.floor((z1 - z0) / 0.95);
     const geo = new THREE.BoxGeometry(0.12, 0.42, 0.34);
@@ -530,6 +752,8 @@ function buildPlane() {
   const front = new THREE.Group();
   add(front, cyl(12), white, 0, 0, 6);
   add(front, lathe(5.2, R, 0, true), white, 0, 0, 12);
+  lining(front, cyl(12, R - 0.06), 6);
+  lining(front, lathe(5.1, R - 0.06, 0, true), 12);
   windows(front, 0.4, 10.5);
   stripe(front, 0, 12.5);
   // Cockpit windows: a dark band round the top of the nose.
@@ -542,6 +766,8 @@ function buildPlane() {
   const tail = add(rear, lathe(8, R, 0.45, false), white, 0, 0, -12);
   tail.rotation.y = Math.PI;
   tail.position.y = 0.25;
+  lining(rear, cyl(12, R - 0.06), -6);
+  lining(rear, lathe(8, R - 0.06, 0.4, false), -12, true, 0.25);
   windows(rear, -11.5, -0.5);
   stripe(rear, -15, 0);
   const fin = new THREE.Shape();
@@ -571,6 +797,7 @@ function buildPlane() {
   flame.geometry.rotateX(-Math.PI / 2);
   flame.geometry.translate(0, 0, -4.5);
   flame.position.set(-6.4, -2.0, -0.4);
+  flame.userData.noSolid = true;
   left.add(flame);
   root.scale.setScalar(1);
   return { root, pieces: { front, rear, left, right }, flame };

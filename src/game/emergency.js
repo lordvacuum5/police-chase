@@ -408,7 +408,9 @@ export class Emergency {
       const ci = Math.round(o.x / CELL), cj = Math.round(o.z / CELL), key = `${ci},${cj}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      f.spots.push({ key, i: ci, j: cj, x: o.x, z: o.z, y: p.y, tall: 1, row: 1 });
+      // On the piece where it burns (PlaneCrash._burnSpots gives each its height); its scorch on the ground under it (`gy`), not a
+      // dark disc in the air at the top of the wreck: "there seems to be just a circle in the air".
+      f.spots.push({ key, i: ci, j: cj, x: o.x, z: o.z, y: o.y ?? p.y, gy: window.__oldWreck ? undefined : g.groundAt(o.x, o.z), tall: 1, row: 1 });
     }
     // Nothing near enough a road (not expected: the site is within 30 m of one): the middle of it, all the same.
     if (!f.spots.length) f.spots.push({ key: 'plane', i: 0, j: 0, x: at.x, z: at.z, y: at.gy + 2, tall: 1, row: 1 });
@@ -461,7 +463,7 @@ export class Emergency {
         const ci = Math.round(px / CELL), cj = Math.round(pz / CELL), key = `${ci},${cj}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        f.spots.push({ key, i: ci, j: cj, x: px, z: pz, y: topY, tall: 1, row: 1 });
+        f.spots.push({ key, i: ci, j: cj, x: px, z: pz, y: topY, gy: window.__oldWreck ? undefined : g.groundAt(px, pz), tall: 1, row: 1 });
       }
     });
   }
@@ -1890,8 +1892,8 @@ export class Emergency {
           this.soot.setMatrixAt(nsoot++, m);
         }
       } else if (c.heat > 0.15 || !c.burning) {
-        // Scorched where it has caught.
-        p.set(c.x, c.y + 0.06, c.z);
+        // Scorched where it has caught: on the ground under a wreck's fire (`gy`), not up on it.
+        p.set(c.x, (c.gy ?? c.y) + 0.06, c.z);
         const k = 0.8 + 0.4 * ((c.phase * 7.3) % 1);
         s.set(k, 1, k);
         m.compose(p, q.setFromAxisAngle(_up, c.phase), s);
