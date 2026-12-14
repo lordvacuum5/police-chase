@@ -13129,3 +13129,6 @@ stopped. (One run each.)
   (*"I almost think it shouldn't show in daylight"*); it still sees with it. `window.__dayBeam` draws it.
 - Patrol cars hit by your fire engine: measured, not changed. A 1.78 t patrol car hit side-on by the 6.5 t engine at 8 m/s went off
   at 4.7 m/s and 5 m; at 14 m/s, 11.5 m/s and 21 m, which is what the masses give (6.3 and 11 m/s all-in-one).
+  Then, asked, made heavier against them: a police car keeps SERVICE_SHOVE (0.5) of the push and spin a fire engine or an ambulance
+  gives it in a step (Vehicle.shoveScale; `window.__lightPatrol` as before). Same rig: at 8 m/s thrown 0.9 m (was 5.3), at 14 m/s
+  8 m (was 21). Only against those two: nothing else about a police car, or a chase, changes.

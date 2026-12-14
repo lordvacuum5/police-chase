@@ -245,6 +245,8 @@ const RED_CALL = 0.3;
  */
 const DANGER_CALL = 0.06;
 /** A police car closing this many m/s faster on you than you on it drove into you (Game._theyHitYou). */
+/** How much of a fire engine's or an ambulance's push a police car takes (Vehicle.shoveScale). */
+const SERVICE_SHOVE = 0.5;
 const RAM_THEIRS = 1.5;
 const SHOVED_FOR = 3;
 const PAVE_FOR = 0.8;
@@ -596,6 +598,19 @@ class Game {
     this.heat = new Heat(this);
     this.dispatcher = new Dispatcher(this);
     this.roadblocks = new RoadblockManager(this);
+    // A police car stands up to a fire engine or an ambulance better than the masses alone say: "The patrol cars seem very light when
+    // I'm in the fire engine ... a bit too light." SERVICE_SHOVE of the push kept, the rest as if it weighed more. Another player's car
+    // is theirs to move. (`window.__lightPatrol`: as before; `window.__serviceShove` to try another share.)
+    Vehicle.shoveScale = (v) => {
+      if (window.__lightPatrol || !v.isPolice || v.remote || v === this.player) return 1;
+      for (const o of this.vehicles) {
+        if (!o.isService || o === v || o.removed) continue;
+        const reach = (v.spec.dims.l + o.spec.dims.l) * 0.5 + 1;
+        const dx = o.position.x - v.position.x, dz = o.position.z - v.position.z;
+        if (dx * dx + dz * dz < reach * reach) return window.__serviceShove ?? SERVICE_SHOVE;
+      }
+      return 1;
+    };
     this.traffic = new Traffic(this);
     this.runningLights = new RunningLights(this.scene);
     // Traffic that gets itself chased: game/suspects.js.

@@ -1035,8 +1035,23 @@ export class Vehicle {
     // 10 rad/s stopped by a wall used to cost 0%; the end of the car was doing
     // over 80 km/h. Yaw only: a kerb or a landing rocks the car in pitch and
     // roll without anything having been hit.
-    const av = this.body.angvel();
-    const yaw = av.x * this.up.x + av.y * this.up.y + av.z * this.up.z;
+    let av = this.body.angvel();
+    let yaw = av.x * this.up.x + av.y * this.up.y + av.z * this.up.z;
+    // Knocked by something its game says it should stand up to better (Vehicle.shoveScale): only that share of the push and of the
+    // spin it was given this step is kept. A police car hit by a fire engine or an ambulance: "The patrol cars seem very light when
+    // I'm in the fire engine ... a bit too light."
+    if (Vehicle.shoveScale && Math.hypot(_v1.x - this._prevVel.x, _v1.z - this._prevVel.z) > 1.2) {
+      const k = Vehicle.shoveScale(this);
+      if (k < 1) {
+        _v1.x = this._prevVel.x + (_v1.x - this._prevVel.x) * k;
+        _v1.z = this._prevVel.z + (_v1.z - this._prevVel.z) * k;
+        this.body.setLinvel({ x: _v1.x, y: _v1.y, z: _v1.z }, true);
+        const dyaw = (yaw - this._prevYaw) * (k - 1);
+        this.body.setAngvel({ x: av.x + this.up.x * dyaw, y: av.y + this.up.y * dyaw, z: av.z + this.up.z * dyaw }, true);
+        av = this.body.angvel();
+        yaw = av.x * this.up.x + av.y * this.up.y + av.z * this.up.z;
+      }
+    }
     const spinStop = Math.abs(yaw - this._prevYaw) * this._lever;
     this._prevYaw = yaw;
     // A landing is charged at LANDING_SHARE of its vertical stop. "Make sure
