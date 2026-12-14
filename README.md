@@ -13096,3 +13096,15 @@ there (Game._theyHitYou: whoever was closing faster the moment before did it), b
 - Another player's car is never simulated on your machine, so it never took a knock and had no speed "just before": every hit from
   a friend counted as you ramming them. Its owner's reported speed (netVel) is used instead: a friend's car rear-ending you, 5 of 5
   started a pursuit before, 0 of 11 now (`window.__oldRemoteRam`). Driving into a parked one, AI or friend, still counts.
+
+## Off-ramp jams: a car stuck in reverse for good
+
+*"In the American map, round these sort of parts, you know where there's like the motorway and the off ramp. There's always way too
+many cars ... if you look on the off ramp, the amount of normal cars is just unbelievable."* A traffic car near the foot of an
+off-ramp that had to back out of something (Driver unstick: 2.6 s of reverse) with another car queued close behind it could not
+move. The stuck timer kept counting while it reversed, so a fresh reverse started before the old one ended, for good: one sat
+on the brake in reverse for 5+ minutes with 13 cars queued up the ramp behind it, and it never went (in sight from far off, so
+never tidied away). Now the stuck timer does not count while reversing, and a reverse that has gone nowhere after 1.5 s gives
+up and drives forward again (`window.__oldReverseLock`). tests/rampjam.js: a car coming down the Ashfield City ramp to node 410 held
+by you for 12 s, then you leave: before, 10-13 cars on the ramp and 6-11 of them stopped for the next 90 s; now 1-3, with 0-1
+stopped. (One run each.)

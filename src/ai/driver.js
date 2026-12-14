@@ -2314,7 +2314,12 @@ export class Driver {
     // ---- unstick ----
     // Only counts as stuck if we are actually asking the car to move; a unit
     // deliberately holding a junction is not stuck.
-    if (v.speed < 1.2 && requested > 3 && !opts.holdStill) this.stuckTimer += dt;
+    // Not while backing out: a reverse that could not move (a car queued close behind) counted as stuck again, so another reverse was
+    // started before this one ran out, for good. A traffic car at the foot of an off-ramp sat in reverse against the one behind it for
+    // five minutes with the whole ramp queued up behind: "near the off ramps ... the amount of normal cars is just unbelievable."
+    // (`window.__oldReverseLock`.)
+    const backing = this.reverseTimer > 0 && !window.__oldReverseLock;
+    if (v.speed < 1.2 && requested > 3 && !opts.holdStill && !backing) this.stuckTimer += dt;
     else this.stuckTimer = Math.max(0, this.stuckTimer - dt * 2);
 
     // Driving a local plan, a stall is the plan's problem: it says so and the
@@ -2443,6 +2448,11 @@ export class Driver {
       // otherwise the unit drives straight back into whatever it just left.
       if (this.reverseFrom && v.position.distanceTo(this.reverseFrom) > 7) {
         this.reverseTimer = 0;
+      }
+      // Gone nowhere in a second and a half of trying: blocked behind as well. Forward again, and the next stall is a new one.
+      if (backing && this.reverseTimer < 1.1 && this.reverseFrom && v.position.distanceTo(this.reverseFrom) < 0.5) {
+        this.reverseTimer = 0;
+        this.shoveTimer = 0;
       }
       if (this.reverseTimer <= 0) this.needsRepath = true;
       return out;
