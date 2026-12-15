@@ -86,6 +86,7 @@ export class PoliceJobs {
   _give(j) {
     const g = this.game, road = g.roadName(j.at);
     this.job = { ...j, t: 0, there: false, cones: null };
+    if (!(j.f && j.f.major)) this.calls = (this.calls || 0) + 1;
     // The same lines as everybody hears for it (so the voice pack has them), let through as yours.
     if (j.kind === 'fire' && j.f && j.f.major) {
       // Control's call for it is everyone's (Emergency._trainCall), and heard as the police.

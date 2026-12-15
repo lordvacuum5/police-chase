@@ -213,6 +213,8 @@ export class ServiceMode {
     const f = em.fire;
     if (f && !this._fireSeen) {
       this._fireSeen = f;
+      // A call had, for the first big crash (PlaneCrash: by the EARLY_AFTER-th).
+      if (!f.major) this.calls = (this.calls || 0) + 1;
       // Called in quickly: it is you they are calling.
       f.reportAt = Math.min(f.reportAt, 3 + Math.random() * 3);
     }
@@ -828,6 +830,7 @@ export class ServiceMode {
   _offer(c) {
     const g = this.game;
     this.offered = { c, t: 0 };
+    if (c.kind !== 'fireOffer') this.calls = (this.calls || 0) + 1;
     const road = g.roadName(c.at);
     const p = g.player.position, m = Math.round(dist2(p.x, p.z, c.at.x, c.at.z) / 10) * 10;
     let el = document.getElementById('calloffer');

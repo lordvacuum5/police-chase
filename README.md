@@ -13149,3 +13149,6 @@ stopped. (One run each.)
   current car that you selected in the menu ... If you choose wheels ... the camera will zoom in, so you can have a nice close look
   at the wheels."* One picture for the whole visit; each place (spoiler, underglow, roof, bonnet, front, sides, wheels) has its own
   view, eased to, the car turned to face it; back to the turning view on the first screen. `window.__oldShopCar`, `__oldShopCam`.
+- Then sooner still: *"The plane crash or train crash needs to happen within 3 calls, because it was really boring."* Counted as calls
+  come in (a passed-on one too), not as they are seen to: after 2 (sometimes 1), as soon as the one going on is over, so the 3rd at
+  the latest. An early train is given 45 s to find a crossing in view before it comes off out of sight (armed, it waited up to 6 min).
