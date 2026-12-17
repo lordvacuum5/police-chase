@@ -13152,3 +13152,7 @@ stopped. (One run each.)
 - Then sooner still: *"The plane crash or train crash needs to happen within 3 calls, because it was really boring."* Counted as calls
   come in (a passed-on one too), not as they are seen to: after 2 (sometimes 1), as soon as the one going on is over, so the 3rd at
   the latest. An early train is given 45 s to find a crossing in view before it comes off out of sight (armed, it waited up to 6 min).
+- House fires harder to put out again, between the two earlier settings: *"It's also way too easy to put out house fires."*
+  `tests/firehose.js` building(45 s burning, aim 4 m off), one setting per page load: 0.8 out in 3 s (6 windows); 0.3 in 5 s (3) and
+  15 s (7); 0.2 in 18, 13 and 13 s (5, 3, 2 windows). (0.12, earlier: 21-39 s, "a bit too hard".) `HOSE_DOUSE_BUILDING` 0.2;
+  trapped() at 0.2, one engine: saved with 34 s and 7 s left. `window.__easyHose` for 0.8.

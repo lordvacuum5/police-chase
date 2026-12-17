@@ -57,7 +57,10 @@ const HOSE_DOUSE = 0.8;
 // so forests keep 0.8.
 // Then: "Maybe it is a bit too hard to put out the fire. Make it how it was. It was quite easy then. I kind of like that maybe."
 // Back to 0.8, as a forest (`window.__hardHose` for 0.12).
-const HOSE_DOUSE_BUILDING = window.__hardHose ? 0.12 : 0.8;
+// Then: "It's also way too easy to put out house fires." Between the two: tests/firehose.js building(45 s burning, aim 4 m off),
+// one setting a page load: 0.8 out in 3 s (6 windows); 0.3 in 5 s (3) and 15 s (7); 0.2 in 18, 13 and 13 s (5, 3, 2). 0.2
+// (`window.__easyHose` for 0.8).
+const HOSE_DOUSE_BUILDING = window.__hardHose ? 0.12 : window.__easyHose ? 0.8 : 0.2;
 const HOSE_SPLASH = 5;
 /** A floor up or down from where the water hits still gets it; and missing everything, the nearest flame this close (m) does. */
 const HOSE_FLOOR = 4.5, HOSE_NEAR = 11;
