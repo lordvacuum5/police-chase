@@ -82,6 +82,10 @@ export const EAST_PAD = { x: 408, z: -232, r: 30 };
 /** The Black Carn: where its crest runs, how high, how broad. A wall the length of the map, highest over the tunnel. */
 const ridgeX = (z) => 100 + 28 * Math.sin((z + 300) / 380);
 export const RIDGE_W = 430;
+/** How high each step of the Black Carn's crags is, m. */
+const CRAG = 13;
+/** The old smooth faces, for comparing (sessionStorage `pc.smoothCarn`). */
+const SMOOTH_CARN = (() => { try { return !!sessionStorage.getItem('pc.smoothCarn'); } catch (e) { return false; } })();
 const crest = (z) => 285 + 140 * g(z, -260, 400) - 75 * g(z, -1000, 170) - 40 * g(z, 1500, 380);
 /**
  * The west face's half width: narrower, so steeper, where the Gap Road's ledge climbs it -- "a very long way down"; and south of the
@@ -93,6 +97,26 @@ const westW = (z) => RIDGE_W - 105 * smoothstep(-280, -430, z) * smoothstep(-116
 export function ridgeU(x, z) {
   const rx = ridgeX(z);
   return Math.sqrt(((x - rx) / (x < rx ? westW(z) : RIDGE_W)) ** 2 + 0.0049) - 0.07;
+}
+
+/**
+ * Woods: "there's a lot of just empty green space. Like, chuck a forest in there, why not? Like a dense forest with a road going
+ * through." Hawk Wood over the fells north of Saltmouth, the Forest Road through it; Edge Wood up the far side of Kilnworth's valley
+ * and round the reservoir's head. Each a box, its edges ragged (forestAt).
+ */
+export const FORESTS = [
+  { name: 'Hawk Wood', x0: -1460, x1: -620, z0: -1460, z1: -150 },
+  { name: 'Edge Wood', x0: 1345, x1: 1480, z0: -1460, z1: 330 },
+  { name: 'Edge Wood', x0: 960, x1: 1480, z0: -1460, z1: -1060 },
+];
+/** How much (x, z) is in a wood, 0..1: its box with a wandering edge. */
+export function forestAt(x, z) {
+  let best = 0;
+  for (const f of FORESTS) {
+    const d = Math.min(x - f.x0, f.x1 - x, z - f.z0, f.z1 - z) + (vnoise(x, z, 90, 97) - 0.5) * 60;
+    best = Math.max(best, smoothstep(0, 40, d));
+  }
+  return best * smoothstep(0.3, 0.45, vnoise(x, z, 140, 99) + 0.2);
 }
 
 /** Fells close behind Saltmouth, filling the country north of it: "less surrounding area near the town". */
@@ -240,6 +264,20 @@ function groundNoLedge(x, z) {
   const u = ridgeU(x, z);
   const rock = 0.86 + 0.28 * ridged(x, z, 220, 21);
   if (u < 1) h += crest(z) * (1 - u) ** 1.35 * rock * smoothstep(-20, 140, di);
+  // And rough, with sheer bits: "make the slopes ... more uneven ground, and like a few like bits of sheer cliff face there and there,
+  // kind of more realistic" -- "I kind of managed to get up there. It wasn't that hard." Above its foot: knolls and hollows, and in
+  // patches the face stepped into crags, CRAG m high, each a near-vertical step between benches. Not over the tunnel's mouths.
+  if (u < 0.97 && !SMOOTH_CARN) {
+    const w = smoothstep(0.97, 0.8, u) * smoothstep(-20, 140, di);
+    const mouths = Math.min(Math.hypot(x - TUNNEL.a.x, z - TUNNEL.a.z), Math.hypot(x - TUNNEL.b.x, z - TUNNEL.b.z));
+    const keepOff = smoothstep(70, 130, mouths);
+    h += (ridged(x, z, 52, 61) - 0.55) * 16 * w;
+    const band = smoothstep(0.42, 0.58, vnoise(x, z, 240, 67)) * w * keepOff;
+    if (band > 0) {
+      const q = h / CRAG, f = q - Math.floor(q);
+      h = lerp(h, (Math.floor(q) + smoothstep(0.8, 0.93, f)) * CRAG, band);
+    }
+  }
   // The shelf: a bench out of the west flank at the tunnel's level, falling away all round but the mountain behind.
   const bx = clamp((x + 262) / 60, 0, 1) * (1 - clamp((x - (TUNNEL.a.x + 50)) / 40, 0, 1)), bz = 1 - clamp((Math.abs(z - SHELF.z) - 72) / 60, 0, 1);
   const bw = smoothstep(0, 1, bx) * smoothstep(0, 1, bz);
@@ -250,6 +288,13 @@ function groundNoLedge(x, z) {
   for (const f of FELLS) {
     const d2 = ((x - f.x) ** 2 + (z - f.z) ** 2) / (f.r * f.r);
     h += f.h * Math.exp(-d2 * 2.0) * (0.85 + 0.3 * ridged(x, z, 160, 31));
+  }
+  // Out towards the map's edges, where nobody much goes, broken ground, knolls and gullies, not the smooth green swell it was --
+  // "make the ground a bit more uneven, say, in just especially bits where you're like basically never gonna go". Not along the
+  // railway, whose cuttings and tunnels are worked out from the ground.
+  {
+    const e = smoothstep(1000, 1380, Math.max(Math.abs(x), Math.abs(z))) * smoothstep(60, 170, Math.abs(x - 1300));
+    if (e > 0) h += ((vnoise(x, z, 75, 91) - 0.5) * 26 + (ridged(x, z, 38, 93) - 0.55) * 9) * e;
   }
   // The flights' designed slopes.
   const fg = flightGround(x, z);
@@ -508,6 +553,13 @@ export function planRoads(rng) {
   // ---- Kilnworth's valley: the road down it from the power station's gate, the works off it, the town of terraces at its foot.
   add('Kilnworth Road', 'country', 8, spline([P(1160, -532), P(1000, -520), P(890, -500), P(858, -380), P(834, -200), P(KILN_ROAD_X0, -10),
     P(830, 180), P(850, 380), P(876, 560), P(895, 720), P(900, 860), P(902, 1060), P(904, KILN.z0 + KILN.gap * (KILN.rows - 1) + 60)], 6), 'valley');
+  // The Forest Road: off Moor Road between the police and fire stations, up through Hawk Wood over the shoulder of Hawk Fell, round
+  // under Raven Pike and back down to Moor Road east of the hospital.
+  add('Forest Road', 'country', 7, spline([P(-945, -48), P(-948, -170), P(-1010, -400), P(-1160, -680), P(-1150, -990), P(-990, -1230),
+    P(-760, -1220), P(-660, -980), P(-650, -640), P(-690, -330), P(-700, -48)], 6), 'forest');
+  // The industrial estates (world/seasideworks.js ESTATES): "more industrial buildings, like more".
+  add('Gasworks Road', 'street', 8, spline([P(822, -91), P(950, -93), P(1080, -95), P(1245, -92)], 6), 'works');
+  add('Brickworks Lane', 'lane', 7, spline([P(893, 620), P(780, 621), P(690, 617), P(625, 612)], 6), 'works');
   add('Works Road', 'street', 9, spline([P(818, 250), P(960, 262), P(1080, 256), P(1170, 250)], 6), 'works');
   add('Slag Lane', 'track', 6, spline([P(1170, 250), P(1250, 262), P(1340, 285), P(1395, 330), P(1405, 372)], 5), 'slag');
   // The terraces: straight rows across the valley floor, back streets down them, the main road the high street.

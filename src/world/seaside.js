@@ -777,7 +777,9 @@ class Bore {
     const b = new MeshBuilder();
     const stone = 0x7f786c, dark = 0x55504a;
     const H0 = y - 3, hh = top - H0, half = this.half;
-    const pierW = W - half;
+    // The piers' inner faces a little out from the tube's walls, not in the same plane: "a bit of flickering textures at the start
+    // of the tunnel" -- the tube runs OUT m through the portal, and its walls at `half` fought the piers' faces for the same pixels.
+    const GAP = 0.18, pierW = W - half - GAP;
     const c2 = Math.cos(rot), s2 = Math.sin(rot);
     // In the portal's own frame (x across, z out), then turned.
     const put = (w, h, d, lx, ly, lz, hex) => {
@@ -786,11 +788,11 @@ class Bore {
       return [px, pz];
     };
     for (const side of [-1, 1]) {
-      const [px, pz] = put(pierW, hh, D, side * (half + pierW / 2), H0 + hh / 2, 0, stone);
+      const [px, pz] = put(pierW, hh, D, side * (half + GAP + pierW / 2), H0 + hh / 2, 0, stone);
       addStaticBox(world, px, H0 + hh / 2, pz, pierW / 2, hh / 2, D / 2, GROUP.BUILDING, rot);
     }
     const lintel = top - (y + this.roof);
-    const [lx, lz] = put(half * 2, lintel, D, 0, y + this.roof + lintel / 2, 0, stone);
+    const [lx, lz] = put(half * 2 + GAP * 2, lintel - GAP, D, 0, y + this.roof + GAP + (lintel - GAP) / 2, 0, stone);
     addStaticBox(world, lx, y + this.roof + lintel / 2, lz, half, lintel / 2, D / 2, GROUP.BUILDING, rot);
     // The arch ring round the opening, on the face, and a coping along the top.
     put(half * 2 + 1.6, 0.9, 0.5, 0, y + this.roof + 0.45, D / 2 + 0.2, dark);

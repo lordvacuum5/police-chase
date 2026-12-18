@@ -245,3 +245,53 @@ export function buildingDetail(mesh, style = 'brick') {
   mesh.material = [wm, rm];
   return mesh;
 }
+
+/** Rock: blotched grey, speckled, a few cracks. Mean about 0.85, so the vertex colour still says which rock. */
+function rockTexture() {
+  if (cache.rock) return cache.rock;
+  const r = rng(71);
+  const { c, x } = canvas(214);
+  for (let k = 0; k < 90; k++) {
+    x.globalAlpha = 0.08 + r() * 0.12;
+    x.fillStyle = r() < 0.55 ? '#000000' : '#ffffff';
+    x.beginPath();
+    x.ellipse(r() * SIZE, r() * SIZE, 6 + r() * 30, 4 + r() * 18, r() * Math.PI, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.globalAlpha = 0.35;
+  x.strokeStyle = '#2a2a2a';
+  for (let k = 0; k < 14; k++) {
+    let px = r() * SIZE, pz = r() * SIZE;
+    x.lineWidth = 0.6 + r() * 1.2;
+    x.beginPath(); x.moveTo(px, pz);
+    for (let s = 0; s < 6; s++) { px += (r() - 0.5) * 30; pz += (r() - 0.5) * 30; x.lineTo(px, pz); }
+    x.stroke();
+  }
+  x.globalAlpha = 1;
+  speckle(x, r, 40000, 0.3);
+  cache.rock = toTexture(c);
+  return cache.rock;
+}
+
+/**
+ * Give a mesh of rocks (Saltmouth's boulders and sea stacks) a stone grain: "they're not textures". Each triangle mapped from the
+ * world plane it most faces, ROCK_TILE m to the repeat; the texture on the material's map, its vertex colours kept.
+ */
+const ROCK_TILE = 2.6;
+export function rockDetail(mesh) {
+  if (window.__flatRocks || !mesh || !mesh.geometry || mesh.geometry.index) return mesh;
+  const geo = mesh.geometry, pos = geo.attributes.position, nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  for (let t = 0; t < pos.count / 3; t++) {
+    const ax = Math.abs(nor.getX(t * 3)), ay = Math.abs(nor.getY(t * 3)), az = Math.abs(nor.getZ(t * 3));
+    for (let k = 0; k < 3; k++) {
+      const i = t * 3 + k, X = pos.getX(i), Y = pos.getY(i), Z = pos.getZ(i);
+      const [u, v] = ay >= ax && ay >= az ? [X, Z] : ax >= az ? [Z, Y] : [X, Y];
+      uv[i * 2] = u / ROCK_TILE; uv[i * 2 + 1] = v / ROCK_TILE;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  mesh.material.map = rockTexture();
+  mesh.material.needsUpdate = true;
+  return mesh;
+}

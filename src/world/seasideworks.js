@@ -19,12 +19,25 @@ import { DAM, LAKE } from './seasideplan.js';
 /** Where the works stand, before the ground is made: their yards levelled (flatten) and paved. */
 export function planWorks() {
   const power = { x: 1075, z: -418 }, steel = { x: 1075, z: 262 };
+  const estatePads = ESTATES.flatMap((e) => e.pads.map(([x, z, r]) => ({ x, z, r, fade: 40 })));
   return {
-    power, steel,
-    pads: [{ x: power.x, z: power.z, r: 150, fade: 50 }, { x: steel.x, z: steel.z, r: 165, fade: 50 }],
-    yards: [{ x: power.x, z: power.z - 10, r: 118 }, { x: steel.x, z: steel.z, r: 138 }],
+    power, steel, estates: ESTATES,
+    pads: [{ x: power.x, z: power.z, r: 150, fade: 50 }, { x: steel.x, z: steel.z, r: 165, fade: 50 }, ...estatePads],
+    yards: [{ x: power.x, z: power.z - 10, r: 118 }, { x: steel.x, z: steel.z, r: 138 }, ...estatePads.map((p) => ({ x: p.x, z: p.z, r: p.r - 4 }))],
   };
 }
+
+/**
+ * The industrial estates: "I want more industrial buildings, like more ... less just green open space." Each a run of lots along a
+ * road (`along`: the road's line, x from x0 to x1 at z, or z from z0 to z1 at x), on one side or both, its ground levelled (`pads`).
+ * Gasworks Road and Brickworks Lane are their own roads (world/seasideplan.js); the others front the Kilnworth Road and the Carn Road.
+ */
+export const ESTATES = [
+  { name: 'Gasworks Road', along: { z: -92, x0: 880, x1: 1235 }, sides: [-1, 1], pads: [[930, -94, 72], [1040, -94, 72], [1150, -94, 72], [1210, -94, 60]], rows: 2, gas: true },
+  { name: 'Brickworks Lane', along: { z: 618, x0: 640, x1: 850 }, sides: [-1, 1], pads: [[800, 618, 62], [690, 616, 62]], rows: 2, bricks: true },
+  { name: 'the Kilnworth Road', along: { x: 845, z0: 330, z1: 480 }, sides: [-1], pads: [[780, 405, 56]] },
+  { name: 'the Carn Road', along: { z: -258, x0: 640, x1: 790 }, sides: [-1], pads: [[715, -300, 50]] },
+];
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 
@@ -347,6 +360,10 @@ export function buildWorks(ctx) {
     meshes.push(glow);
   }
 
+  // ---------------------------------------------------------------- the estates
+  buildEstates(ctx, b, lit, piece, litPieces, geo, solidCyl, redLamps);
+  names.push('industrial estates');
+
   liftBuilder(lit, litPieces, at);
   const litMesh = litWindows(lit);
   if (litMesh) meshes.push(litMesh);
@@ -367,3 +384,114 @@ export function buildWorks(ctx) {
   };
 }
 
+
+/** Lots along each estate's road, each something different: sheds, a saw-tooth factory, a warehouse, tanks, an office, kilns. */
+function buildEstates(ctx, b, lit, piece, litPieces, geo, solidCyl, redLamps) {
+  const W = ctx.sim.world, at = ctx.at, graph = ctx.graph, rng = ctx.lrng || Math.random;
+  const r = (a, c) => a + (c - a) * rng();
+  const SHED = [0x56626c, 0x6b6f66, 0x7a5a44, 0x4f5a52, 0x8a8478, 0x5c4b40];
+  for (const E of ctx.works.estates) {
+    const A = E.along, alongX = A.z !== undefined;
+    const a0 = alongX ? A.x0 : A.z0, a1 = alongX ? A.x1 : A.z1;
+    for (const side of E.sides) for (let row = 0; row < (E.rows || 1); row++) {
+      let t = a0 + r(0, 8) + row * 14;
+      let k = 0;
+      while (t < a1 - 20) {
+        const len = r(28, 52), dep = r(24, row ? 34 : 40), gap = r(8, 16);
+        const c = t + len / 2, off = side * (11 + row * 50 + dep / 2);
+        const x = alongX ? c : A.x + off, z = alongX ? A.z + off : c;
+        const w = alongX ? len : dep, d = alongX ? dep : len;
+        t += len + gap;
+        k++;
+        if (graph.overlapsRoad(x, z, w / 2 + 2, d / 2 + 2, 0, 1)) continue;
+        const lo = Math.min(at(x - w / 2, z - d / 2), at(x + w / 2, z - d / 2), at(x - w / 2, z + d / 2), at(x + w / 2, z + d / 2), at(x, z));
+        const col = SHED[(k * 7 + (side > 0 ? 3 : 0)) % SHED.length];
+        const kind = E.bricks && k % 3 === 1 ? 'kilns' : E.gas && k === 3 && side < 0 ? 'gas' : ['shed', 'saw', 'store', 'tanks', 'shed', 'office'][Math.floor(rng() * 6)];
+        // Front to the road: the side facing it, for doors.
+        const fx = alongX ? 0 : -side, fz = alongX ? -side : 0;
+        if (kind === 'shed' || kind === 'store') {
+          const h = r(8, 15);
+          piece(() => {
+            b.addBox(w, h, d, x, h / 2, z, col);
+            if (kind === 'shed') b.addTaperedBox(w + 1, 4, d + 1, x, h + 2, z, 0x3a4046, alongX ? 1 : 0.12, alongX ? 0.12 : 1);
+            else b.addBox(w + 0.6, 0.8, d + 0.6, x, h + 0.4, z, 0x2e3236);
+            // Roller doors on the front, a loading bay's worth.
+            for (let i = -1; i <= 1; i += 2) {
+              const dx = alongX ? i * w / 5 : fx * (w / 2 + 0.1), dz = alongX ? fz * (d / 2 + 0.1) : i * d / 5;
+              b.addBox(alongX ? 6 : 0.3, 5.5, alongX ? 0.3 : 6, x + dx, 2.75, z + dz, 0x9ba1a3);
+            }
+          }, x, z, lo);
+          addStaticBox(W, x, lo + h / 2, z, w / 2, h / 2, d / 2, GROUP.BUILDING);
+        } else if (kind === 'saw') {
+          // A factory with a saw-tooth roof, north lights, and its own chimney at the back.
+          const h = r(7, 10), n = Math.max(3, Math.round((alongX ? d : w) / 8));
+          piece(() => {
+            b.addBox(w, h, d, x, h / 2, z, 0x7b4a36);
+            for (let i = 0; i < n; i++) {
+              const u = -0.5 + (i + 0.5) / n;
+              if (alongX) b.addTaperedBox(w, 4, d / n, x, h + 2, z + u * d, 0x3c4247, 1, 0.05, 0, 0.45 * (d / n) / 2);
+              else b.addTaperedBox(w / n, 4, d, x + u * w, h + 2, z, 0x3c4247, 0.05, 1);
+            }
+            geo(new THREE.CylinderGeometry(1.4, 2, 34, 10, 1, true), x - fx * (w / 2 - 4), 17, z - fz * (d / 2 - 4), 0x6e4a3a);
+          }, x, z, lo);
+          addStaticBox(W, x, lo + h / 2 + 1, z, w / 2, h / 2 + 1, d / 2, GROUP.BUILDING);
+          solidCyl(x - fx * (w / 2 - 4), lo + 17, z - fz * (d / 2 - 4), 2, 34);
+        } else if (kind === 'tanks') {
+          // Storage tanks in a bund.
+          const n = 2 + Math.floor(rng() * 3), tr = Math.min(w, d) / 4.6;
+          for (let i = 0; i < n; i++) {
+            const u = n === 1 ? 0 : -0.5 + i / (n - 1);
+            const tx = x + (alongX ? u * (w - 2 * tr - 2) : 0), tz = z + (alongX ? 0 : u * (d - 2 * tr - 2)), th = r(8, 14);
+            piece(() => {
+              geo(new THREE.CylinderGeometry(tr, tr, th, 20), tx, th / 2, tz, i % 2 ? 0xd9d6cf : 0xb8bcb4);
+              geo(new THREE.CylinderGeometry(tr * 0.96, tr, 1.2, 20), tx, th + 0.6, tz, 0x8f938c);
+            }, tx, tz, lo);
+            solidCyl(tx, lo + th / 2, tz, tr, th);
+          }
+          piece(() => b.addBox(w, 1, d, x, 0.5, z, 0x8d8a83), x, z, lo);
+        } else if (kind === 'office') {
+          // The works' offices: two storeys of brick with windows, a shed behind.
+          const ow = alongX ? Math.min(w, 26) : Math.min(w, 14), od = alongX ? Math.min(d, 14) : Math.min(d, 26), h = 7.5;
+          const ox = x, oz = z;
+          piece(() => { b.addBox(ow, h, od, ox, h / 2, oz, 0x8a5a44); b.addBox(ow + 0.4, 0.6, od + 0.4, ox, h + 0.3, oz, 0x3a3a3a); }, ox, oz, lo);
+          const l0 = lit.vertexCount;
+          // Windows round it (world/windows.js: its front `fx, fz` at half `d` out, its ends at half `w`).
+          piece(() => {
+            if (alongX) addWindows(b, lit, ox, oz, ow, h, od, 0, 0, fz, 'shop');
+            else addWindows(b, lit, ox, oz, od, h, ow, Math.PI / 2, fx, 0, 'shop');
+          }, ox, oz, lo);
+          litPieces.push([l0, lit.vertexCount, ox, oz, lo]);
+          addStaticBox(W, ox, lo + h / 2, oz, ow / 2, h / 2, od / 2, GROUP.BUILDING);
+        } else if (kind === 'gas') {
+          // The gasworks' holder, the estate's name.
+          const gr = Math.min(w, d) / 2 - 2, gh = 26;
+          piece(() => {
+            geo(new THREE.CylinderGeometry(gr, gr, gh, 28), x, gh / 2, z, 0x4b5e52);
+            for (let i = 0; i < 12; i++) {
+              const aa = (i / 12) * TAU;
+              b.addBox(1, gh + 6, 1, x + Math.cos(aa) * (gr + 1.5), (gh + 6) / 2, z + Math.sin(aa) * (gr + 1.5), 0x5b6a72);
+            }
+          }, x, z, lo);
+          solidCyl(x, lo + gh / 2, z, gr + 1, gh);
+        } else if (kind === 'kilns') {
+          // The brickworks: beehive kilns in a row and the square chimney they draw through.
+          const n = 3, kr = Math.min(w, d) / 7;
+          for (let i = 0; i < n; i++) {
+            const u = -0.5 + (i + 0.5) / n;
+            const kx = x + (alongX ? u * w : 0), kz = z + (alongX ? 0 : u * d);
+            piece(() => {
+              geo(new THREE.CylinderGeometry(kr, kr, 3, 16), kx, 1.5, kz, 0x9a5136);
+              geo(new THREE.SphereGeometry(kr, 16, 8, 0, TAU, 0, Math.PI / 2), kx, 3, kz, 0x9a5136);
+            }, kx, kz, lo);
+            solidCyl(kx, lo + kr / 2 + 1.5, kz, kr, kr + 3);
+          }
+          const cx = x - fx * (w / 2 - 5), cz = z - fz * (d / 2 - 5);
+          piece(() => { b.addTaperedBox(5, 46, 5, cx, 23, cz, 0x8a4630, 0.6, 0.6); }, cx, cz, lo);
+          addStaticBox(W, cx, lo + 23, cz, 2.5, 23, 2.5, GROUP.BUILDING);
+          redLamps.push([cx, lo + 46.6, cz]);
+        }
+        ctx.placed && ctx.placed.add(x, z, Math.max(w, d) / 2);
+      }
+    }
+  }
+}

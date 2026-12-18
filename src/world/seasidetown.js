@@ -12,14 +12,14 @@ import * as THREE from 'three';
 import { addWindows, litWindows } from './windows.js';
 import { chunkMesh } from './chunks.js';
 import { drawTree, treeDetail, chunkTrees, lowTrees, trunkRadius } from './trees.js';
-import { buildingDetail } from './buildtex.js';
+import { buildingDetail, rockDetail } from './buildtex.js';
 import { GROUP, addStaticBox, addTrunk, nearBuilding, RAPIER, groups } from '../physics/world.js';
 import { rand, clamp, lerp, TAU } from '../util/math.js';
 import { WORLD_HALF, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { runsOf, footing, liftBuilder } from './wexbury.js';
 import { stationTrees } from './station.js';
-import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU } from './seasideplan.js';
+import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU, forestAt, FORESTS } from './seasideplan.js';
 
 function hash(x, z, k) {
   const s = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -713,7 +713,9 @@ export function buildRocks(ctx) {
         const off = e.width / 2 + 1.3;
         const drop = g0 - at(x + nx * side * (off + 7), z + nz * side * (off + 7));
         const outside = Math.abs(turn) > 0.35 && Math.sign(turn) === -side;
-        if (!(drop > 2.6 || outside)) continue;
+        // The occasional one at the edge, not a wall of them: "there's way too many ... just the occasional boulder, but at the
+        // edge". Where it falls away, or round the outside of a bend, one in three spots.
+        if (!(drop > 4 || outside) || rng() > 0.34) continue;
         const r = rand(rng, 0.75, 1.35);
         const bx = x + nx * side * (off + r * 0.6), bz = z + nz * side * (off + r * 0.6);
         if (onShelf(bx, bz) || graph.overlapsRoad(bx, bz, r * 1.4, r * 1.4, 0, -0.2)) continue;
@@ -722,7 +724,7 @@ export function buildRocks(ctx) {
         boulders++;
         placedHere = true;
       }
-      next = s + (placedHere ? rand(rng, 1.7, 2.3) : 1);
+      next = s + (placedHere ? rand(rng, 14, 30) : 2);
     }
   }
   // The shelf's edge: a post-and-rail fence you can put a car through.
@@ -767,6 +769,7 @@ export function buildRocks(ctx) {
   ctx.boulders = boulders;
   const out = [];
   const rocks = new THREE.Mesh(b.build(), vertexColorMaterial());
+  rockDetail(rocks);
   rocks.name = 'rocks';
   rocks.castShadow = true;
   rocks.receiveShadow = true;
@@ -840,6 +843,24 @@ export function buildTrees(ctx) {
       if (ok(x, z)) addTreeT(ctx, b, pieces, x, z, rand(rng, 0.8, 1.2));
     }
   }
+  // The woods (seasideplan.js FORESTS): dense, a tree every 10 m or so, up the fells too -- "a dense forest with a road going through".
+  let forest = 0;
+  for (const F of FORESTS) {
+    for (let z = F.z0; z < F.z1; z += 10) {
+      for (let x = F.x0; x < F.x1; x += 10) {
+        const px = x + rand(rng, -4, 4), pz = z + rand(rng, -4, 4);
+        if (rng() > forestAt(px, pz) * 0.92) continue;
+        const g = at(px, pz);
+        if (g < SEA + 2 || seaward(px, pz) > -40 || ridgeU(px, pz) < 0.97) continue;
+        if (ctx.works.pads.some((p) => Math.hypot(px - p.x, pz - p.z) < p.r + 10)) continue;
+        if (ctx.bores.some((bo) => bo.contains(px, pz, bo.slot + 30))) continue;
+        const d = 4, sl = Math.hypot(at(px + d, pz) - at(px - d, pz), at(px, pz + d) - at(px, pz - d)) / (2 * d);
+        if (sl > 0.8) continue;
+        if (addTreeT(ctx, b, pieces, px, pz, rand(rng, 0.85, 1.3))) forest++;
+      }
+    }
+  }
+  ctx.forestTrees = forest;
   // Along the country roads.
   for (const e of graph.edges) {
     if (e.dead || e.kind !== 'country' || e.tag === 'moor') continue;
