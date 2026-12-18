@@ -290,6 +290,10 @@ export class Heat {
       this._strandLook = BOX_LOOK;
       this._stranded = this._strandedNow(player);
     }
+    // Wanted up on a quarry bench, the air support and the foot team deal with it (game/cornered.js), not a countdown: "I don't really
+    // just want it that a thing pops up saying, oh, you can't be on here ... Put that on the quarry bit as well." `window.__oldBench`.
+    if (this._stranded && this.value > 0 && !window.__oldBench && g.cornered
+      && g.cornered._benched(player.position.x, player.position.y, player.position.z)) this._stranded = false;
     this.strandTime = this._stranded ? (this.strandTime || 0) + dt : 0;
     const t = this.strandTime;
     if (t < STRAND_GRACE) { this._strandSaid = null; return; }
@@ -458,7 +462,10 @@ export class Heat {
     const g = this.game;
     const map = g.world && g.world.__map;
     const q = map && map.quarry;
-    if (!q || q.inner === undefined || this.value <= 0 || player !== g.player || g.outcome) {
+    // Replaced by the air support and the foot team (game/cornered.js, Cornered._benched): "that clever thing ... the helicopter, like
+    // coming ... to like stop someone just camping up on the mountainside. Put that on the quarry bit as well." This countdown stays
+    // behind `window.__oldBench`.
+    if (!q || q.inner === undefined || this.value <= 0 || player !== g.player || g.outcome || !window.__oldBench) {
       this.ledgeTime = 0; this.offLedges = 0;
       return;
     }

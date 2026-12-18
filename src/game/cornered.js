@@ -3,6 +3,7 @@
 // pops up saying, oh, you can't be on here ... Unless after like 30 seconds a police helicopter comes or something. And they like
 // just then start busting you if you're kind of just on that bit."
 //
+// Or up on one of Haldon Vale's quarry benches (_benched): "put that on the quarry bit as well".
 // Wanted at two stars or more, well off the roads (OFF_ROAD m from the nearest, and HIGH m above it or on ground as steep as STEEP),
 // with no police car within NEAR m: out of reach. CALL_AT s of that and the radio asks for air support and a foot team; the
 // helicopter comes up whatever the stars (Helicopter.wanted reads `wantsAir`), and the foot team starts the climb. FOOT_FOR s more
@@ -17,8 +18,11 @@ import { session } from '../net/session.js';
 const OFF_ROAD = 45;
 const HIGH = 15;
 const STEEP = 0.5;
-/** No police car within this, m. */
+/** No police car within this, m, and this near your height, m. */
 const NEAR = 60;
+const LEVEL = 5;
+/** Over the quarry floor by this, m: up on a bench (Cornered._benched). */
+const BENCH_UP = 4;
 /** This long out of reach before the call, s; then this long for the foot team to get to you, s. */
 const CALL_AT = 20;
 const FOOT_FOR = 30;
@@ -38,26 +42,42 @@ export class Cornered {
 
   /** Out of reach of every police car where you are now. */
   unreachable() {
-    const g = this.game, p = g.player, x = p.position.x, z = p.position.z;
-    const near = g.graph.nearestEdge(x, z, OFF_ROAD + 5);
-    if (near && near.dist < OFF_ROAD) return false;
-    // How high above the nearest road, and how steep it is here.
-    const far = near || g.graph.nearestEdge(x, z, 400);
-    const above = far ? p.position.y - g.sim.heightAt(far.x, far.z) : 0;
-    const H = g.sim.heightAt;
-    const steep = Math.max(Math.abs(H(x + 4, z) - H(x - 4, z)), Math.abs(H(x, z + 4) - H(x, z - 4))) / 8;
-    if (above < HIGH && steep < STEEP) return false;
+    const g = this.game, p = g.player, x = p.position.x, y = p.position.y, z = p.position.z;
+    if (!this._benched(x, y, z)) {
+      const near = g.graph.nearestEdge(x, z, OFF_ROAD + 5);
+      if (near && near.dist < OFF_ROAD) return false;
+      // How high above the nearest road, and how steep it is here.
+      const far = near || g.graph.nearestEdge(x, z, 400);
+      const above = far ? y - g.sim.heightAt(far.x, far.z) : 0;
+      const H = g.sim.heightAt;
+      const steep = Math.max(Math.abs(H(x + 4, z) - H(x - 4, z)), Math.abs(H(x, z + 4) - H(x, z - 4))) / 8;
+      if (above < HIGH && steep < STEEP) return false;
+    }
+    // A police car beside you, at your level: one down at the foot of the face, or on the quarry floor under your bench, is not.
     for (const v of g.vehicles) {
       if (!v.isPolice || v === p || v.removed || v.disabled || v.isAircraft || v.isBoat) continue;
-      if (Math.hypot(v.position.x - x, v.position.z - z) < NEAR) return false;
+      if (Math.hypot(v.position.x - x, v.position.z - z) < NEAR && Math.abs(v.position.y - y) < LEVEL) return false;
     }
     return true;
+  }
+
+  /**
+   * Up on one of Haldon Vale's quarry benches, the steps cut up its walls (world/countryextras.js): "put that on the quarry bit as
+   * well". A car jumped up there sits over the floor where no police car can climb, near enough the track in for the road test to
+   * call it reachable. On a bench: inside the quarry, BENCH_UP m over its floor, and not on the track (its ramp climbs as high).
+   */
+  _benched(x, y, z) {
+    const g = this.game, q = g.world && g.world.__map && g.world.__map.quarry;
+    if (!q || Math.hypot(x - q.x, z - q.z) > q.r + 4 || y < q.floor + BENCH_UP) return false;
+    const e = g.graph.nearestEdge(x, z, 20);
+    return !(e && e.dist < 12 && Math.abs(y - g.sim.heightAt(e.x, e.z)) < 3);
   }
 
   update(dt) {
     const g = this.game, p = g.player;
     const on = !window.__noCornered && p && !g.outcome && !g.daily && !session.active && !p.isPolice
-      && !p.isAircraft && !(p.spec && p.spec.boat) && g.heat && g.heat.tier >= 2;
+      && !p.isAircraft && !(p.spec && p.spec.boat) && g.heat
+      && (g.heat.tier >= 2 || (g.heat.value > 0 && this._benched(p.position.x, p.position.y, p.position.z)));
     if (!on) {
       if (this.out || this.called) this.reset();
       return;

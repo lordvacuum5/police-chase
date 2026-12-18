@@ -13369,3 +13369,39 @@ you get closer, it fixes itself."* Ground tiles side by side at different detail
 across crags the fine one follows. The gap, measured along the tiles' edges between the 4 m and 12 m levels: up to 25.7 m, over 10 m at
 9 of 7600 points. Every tile now hangs a 40 m skirt from its edges, coloured and lit as the edge, that stands in the gap
 (terrain.js `addSkirt`, `window.__oldSkirt`).
+
+## The helicopter and the map's edge; the end of every map shown; less hold in the water; Saltmouth's stations spread; the quarry (2026-12-18)
+
+**The helicopter at the edge.** *"I hit into it with a helicopter and I just went down. It shouldn't affect the helicopter. Even if I
+ram straight into it, it should just be an invisible wall that doesn't do any damage."* Flown at the edge at 40 m/s: wrecked (damage
+1) before; now held a rotor's width short of it, damage 0 (`FlyingHelicopter._moveAndHit`, `window.__oldHeliEdge`). On the maps
+whose wall is 8 m tall it can no longer fly out over it either.
+
+**The helicopter's route.** *"I'm a helicopter, it even showed on the routing system ... it should just go as the crow flies."* A
+route set in the air (or afloat) is one straight line, redrawn every frame from where you are: 2 points, against 197 along the roads
+(`Hud._navUpdate`, `window.__oldAirNav`).
+
+**The end of the map, shown.** *"It's hard to know, so you could be in the middle of a pursuit, and then you ram straight into it."*
+Nearer than 110 m to the wall a patch of red and white chevrons fades in on it where you are heading, strongest by 12 m, at your
+height (so in the air too); nearer than 70 m going at it, EDGE OF THE MAP on screen (`game/edgewarn.js`, `window.__noEdgeWarn`).
+And *"I thought the edges of the map have like nothing ... white expanse of sky ... make it so all the other maps have the same
+thing"*: Ashfield, Wexbury and Haldon now draw 1.4 km of fields and low hills past the wall, as Saltmouth draws its hills and sea
+(`terrain.js buildBeyond`, `window.__oldBeyond`). Wexbury's and Ashfield's ground tiles get the 40 m skirts Saltmouth's got, against
+the same slits of sky between a near tile and a far one (`window.__oldSkirt`).
+
+**The water.** *"The water shouldn't slow you down so much. Like when you're a fire engine or a car ... That's too much friction."*
+`tests/wade.js`, the Runner from Saltmouth's harbour beach into the sea at about 54 km/h: before (WADE_DRAG 2.0) 40 km/h at 0.5 s,
+30 at 1 s, 19 at 3.5 s; now (0.7) 54, 53, 47. It still floods in about 3.5 s in water that deep (`window.__wadeDrag`).
+
+**Saltmouth's stations.** *"The police station, ambulance station, and fire thing are all very close to each other. Spread them out
+... loads."* They stood in a row on Moor Road. The police stay there; the hospital is on Kilnworth Road in Kilnworth; the fire station
+on the Carn Road at the tunnel's east end, between the two towns. Found with `searchLot` near each place, each within 2 m of level
+before levelling (`seasideplan.js LOTS`, `window.__oldLots`).
+
+**The quarry.** *"That clever thing ... the helicopter, like coming, even if you're at like 2 stars or more because of the on the
+mountain thing ... Put that on the quarry bit as well."* Up on Haldon's quarry benches you were on two countdowns ("Off the ledges or
+you're arrested", and "You can't be up there"). Both are gone there (`window.__oldBench`); the benches count as out of reach for
+`game/cornered.js`: 20 s, the radio asks for air support and a foot team, 30 s more, busted. Benches at 4.9, 9.2, 14.8 and 20.7 m over
+the floor all count; the floor and the track in do not. A police car under you, more than 5 m below, no longer counts as reaching you
+(on the mountain too). And *"textured the quarry and all the stuff in the quarry"*: its faces, boulders and jumps in stone
+(`rockDetail`), the track in grit.

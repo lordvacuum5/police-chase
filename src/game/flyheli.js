@@ -24,7 +24,7 @@
 import * as THREE from 'three';
 import { clamp, clamp01, lerp, damp, angleDelta } from '../util/math.js';
 import {
-  hasLineOfSight, raycast, sweepBox, addStaticBox, groups, GROUP,
+  hasLineOfSight, raycast, sweepBox, addStaticBox, groups, GROUP, EDGE_FACE,
 } from '../physics/world.js';
 
 /** Gravity, which the rotor has to beat to go up. */
@@ -349,6 +349,7 @@ const RECOVER_TIME = 30;
 /** How far short of a surface to stop, so the next sweep is not already touching. */
 const CONTACT_GAP = 0.15;
 const AXES = ['x', 'y', 'z'];
+const EDGE_AXES = ['x', 'z'];
 
 /**
  * How close the aircraft has to be to have the car, how far off the nose it
@@ -1015,6 +1016,20 @@ export class FlyingHelicopter {
     // the face and can always fly back out the way it came.
     // A deck as well, but not the one it is down on or a metre over: the swept box is a metre tall, and touches it.
     const solid = this.game.sim.decks && this.radarAlt > 1.6 ? AIR_SOLID_DECKS : AIR_SOLID;
+    // The end of the map stops the aircraft and costs it nothing: "I hit into it with a helicopter and I just went down. It
+    // shouldn't affect the helicopter. Even if I ram straight into it, it should just be an invisible wall that doesn't do any
+    // damage." Held a disc and a bit short of the wall, so neither the hull nor the rotor ever reaches it -- and on the maps whose
+    // wall is 8 m tall, not flown out over the edge of the world above it either. `window.__oldHeliEdge`: the wall wrecks it.
+    if (!window.__oldHeliEdge) {
+      const lim = EDGE_FACE - ROTOR_R - 2;
+      for (const axis of EDGE_AXES) {
+        const next = this.position[axis] + this.linvel[axis] * dt;
+        if (Math.abs(next) <= lim) continue;
+        const sign = next < 0 ? -1 : 1;
+        if (Math.sign(this.linvel[axis]) === sign) this.linvel[axis] = 0;
+        if (Math.abs(this.position[axis]) > lim) this.position[axis] = sign * lim;
+      }
+    }
     for (const axis of AXES) {
       const move = this.linvel[axis] * dt;
       const dist = Math.abs(move);

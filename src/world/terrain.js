@@ -697,6 +697,38 @@ function vertexNormals(g) {
 }
 
 /** Lift every vertex of a mesh built flat by the height under it. */
+/**
+ * The country on past the edge of the map, drawn only: from the plate's edge (`from`, m) out to `from + reach`, ground that rises
+ * into low rolling hills a few hundred metres out, so there is something to see past the wall rather than the sky. "I thought the
+ * edges of the map have like nothing ... a white expanse of sky ... Can you make it so all the other maps have the same thing?" --
+ * as Saltmouth's hills and sea go on. Fields in a patchwork, the way the maps' own countryside is coloured. Not solid: the wall
+ * round the plate (world/common.js buildWorldEdge) is the end, and game/edgewarn.js shows it as you near it.
+ */
+export function buildBeyond(from, reach = 1400) {
+  const H = from + reach;
+  const hash = (i, j, k) => { const t = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return t - Math.floor(t); };
+  const noise = (x, z, size, k) => {
+    const fx = x / size, fz = z / size, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    return lerp(lerp(hash(i, j, k), hash(i + 1, j, k), su), lerp(hash(i, j + 1, k), hash(i + 1, j + 1, k), su), sv);
+  };
+  const at = (x, z) => {
+    const d = Math.max(Math.abs(x), Math.abs(z)) - from;
+    if (d <= 0) return 0;
+    return smoothstep(0, 520, d) * (18 + 70 * noise(x, z, 420, 1) + 14 * noise(x, z, 130, 2));
+  };
+  const colour = (x, z, y, c) => {
+    const f = noise(x, z, 170, 3);
+    if (f > 0.74) c.setHSL(0.09, 0.26, 0.26 + noise(x, z, 40, 4) * 0.04);
+    else c.setHSL(0.22 + f * 0.06, 0.3 + noise(x, z, 80, 5) * 0.08, 0.24 + noise(x, z, 50, 6) * 0.06);
+    c.offsetHSL(0, -0.04, Math.min(0.05, y / 700));
+  };
+  const ring = buildTerrainMesh({ half: H, at }, colour, 24, null, from - 2);
+  ring.name = 'terrain-beyond';
+  ring.receiveShadow = false;
+  return ring;
+}
+
 export function liftMesh(mesh, at, extra = 0) {
   const g = mesh.geometry;
   const p = g.attributes.position;

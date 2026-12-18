@@ -777,6 +777,12 @@ export class Hud {
       this.nav = null;
       return;
     }
+    // Flying or afloat, straight there, from wherever it is this frame: "I'm a helicopter, it even showed on the routing system ...
+    // it should just go as the crow flies." Roads are no use to either. `window.__oldAirNav`: by the roads.
+    if (!window.__oldAirNav && (p.isAircraft || (p.spec && p.spec.boat))) {
+      nav.pts = [{ x: p.position.x, z: p.position.z }, { x: nav.x, z: nav.z }];
+      return;
+    }
     const t = performance.now() / 1000;
     if (!now && t - nav.at < NAV_EVERY) return;
     nav.at = t;

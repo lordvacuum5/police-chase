@@ -68,6 +68,7 @@ import { Landmarks } from './game/landmarks.js';
 import { StationCars } from './game/stationcars.js';
 import { Boats } from './game/boats.js';
 import { Cornered } from './game/cornered.js';
+import { EdgeWarn } from './game/edgewarn.js';
 import { Emergency, addCannon } from './game/emergency.js';
 import { WheelPool, wheelStyleOf } from './game/wheels.js';
 import { Honks } from './game/honks.js';
@@ -157,7 +158,9 @@ const SUNK_SHOWN = 4;
  * Wading (Wexbury's ford, the shallows of any water): the water holds a car back, by this share of its speed a second, scaled by how
  * much of it is under. Through the ford at 60 km/h a car comes out at about 40.
  */
-const WADE_DRAG = 2.0;
+// "The water shouldn't slow you down so much. Like when you're a fire engine or a car ... That's too much friction when you go
+// into the water." 2.0 took 86% of a car's speed a second in deep enough water; `window.__wadeDrag` to try others.
+const WADE_DRAG = 0.7;
 /** The most a car that has come down hard is drawn up, m (Game._landedLift). */
 const LANDED_MAX = 1.2;
 const _wheelQ = new THREE.Quaternion(), _wheelUp = new THREE.Vector3();
@@ -666,6 +669,8 @@ class Game {
     this.boats = new Boats(this);
     // Out of reach up a hillside: air support and a foot team (game/cornered.js).
     this.cornered = new Cornered(this);
+    // The end of the map, shown as you near it (game/edgewarn.js).
+    this.edgeWarn = new EdgeWarn(this);
     this.jobs = new Jobs(this);
     this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
@@ -3953,7 +3958,8 @@ class Game {
       }
       // Held back as it wades: "a ford ... It slows you down and splashes".
       if (v.wet && !v.disabled) {
-        const depth = Math.min(1, (level - (v.position.y - v.spec.dims.h * 0.5)) / 0.6), k = 1 - Math.exp(-WADE_DRAG * depth * dt);
+        const drag = window.__wadeDrag === undefined ? WADE_DRAG : window.__wadeDrag;
+        const depth = Math.min(1, (level - (v.position.y - v.spec.dims.h * 0.5)) / 0.6), k = 1 - Math.exp(-drag * depth * dt);
         // As a push back on the body, not by setting its speed: that set the wheels turning at it too, and a car wading in slowly
         // could never get the grip to climb out (tests: 37 km/h in, stopped at the bottom).
         const m = v.body.mass();
@@ -4527,6 +4533,7 @@ class Game {
         if (this.stationCars) this.stationCars.update(dt);
         if (this.boats) this.boats.update(dt);
         if (this.cornered) this.cornered.update(dt);
+        if (this.edgeWarn) this.edgeWarn.update();
         if (this.emergency) this.emergency.update(dt);
         // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
         if (this.service) this.service.update(dt);

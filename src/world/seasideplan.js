@@ -434,10 +434,20 @@ export const TOWN_C = { x: -650, z: 800 };
  * hospitalAt, policeAt, fireAt; game/landmarks.js); the road along the south of each. Found for themselves, they went over the
  * mountain to Kilnworth: Saltmouth has no straight road a first garage did not take.
  */
-export const LOTS = {
+// Spread over the map: "the police station, ambulance station, and fire thing are all very close to each other. Spread them out ...
+// spread them out loads, because otherwise it just kind of looked horrible." They were three in a row along Moor Road. The police
+// stay there, over Saltmouth; the hospital is in Kilnworth, on Kilnworth Road; the fire station on the Carn Road at the tunnel's
+// east end, between the two towns, so the engines reach either. Lots found by game/garage.js searchLot near each place (level to
+// within 2 m before levelling). `window.__oldLots` (set before the map loads) for the three in a row.
+const OLD_LOTS = {
   hospitalAt: { x: -760, z: -87.5, ax: -1, az: 0, L: 54, D: 40 },
   policeAt: { x: -880, z: -81.5, ax: -1, az: 0, L: 36, D: 28 },
   fireAt: { x: -1010, z: -83, ax: -1, az: 0, L: 40, D: 30 },
+};
+export const LOTS = (typeof window !== 'undefined' && window.__oldLots) ? OLD_LOTS : {
+  hospitalAt: { x: 903.8, z: 564.4, ax: -0.132, az: -0.991, L: 54, D: 40 },
+  policeAt: { x: -880, z: -81.5, ax: -1, az: 0, L: 36, D: 28 },
+  fireAt: { x: 622.4, z: -235.7, ax: 0.997, az: -0.081, L: 40, D: 30 },
 };
 export const ROWS = [500, 548, 596, 646, 694, 744, 790];
 

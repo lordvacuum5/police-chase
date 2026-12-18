@@ -30,7 +30,7 @@ import {
   paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, DRAW_ORDER,
   buildGround, buildRoadMeshes, MeshBuilder, vertexColorMaterial, LIFT, ROAD_OVER, PAVE_OVER, trueDepth,
 } from './common.js';
-import { baseRelief, buildHeightGrid, addHeightfield, buildTerrainMesh, liftMesh, H_STEP } from './terrain.js';
+import { baseRelief, buildHeightGrid, addHeightfield, buildTerrainMesh, buildBeyond, liftMesh, H_STEP } from './terrain.js';
 import { spline, segX } from './countrygen.js';
 import { makeClearMask, markLine, railGround, buildRailTrack, Railway } from './countryextras.js';
 import { rippleNormals } from './citygen.js';
@@ -1847,7 +1847,9 @@ function buildTerrain(ctx, hgrid) {
       const lod = new THREE.LOD();
       lod.position.set(cx, 0, cz);
       for (const [step, dist] of [[4, 0], [12, TILE_FAR]]) {
-        const m = buildTerrainMesh(hgrid, colour, step, step > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch);
+        // Skirted, so a fine tile beside a coarse one leaves no slit of sky between (terrain.js addSkirt; `window.__oldSkirt`).
+        const m = buildTerrainMesh(hgrid, colour, step, step > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, null,
+          window.__oldSkirt ? 0 : 40);
         m.renderOrder = DRAW_ORDER.ground;
         m.position.set(-cx, 0, -cz);
         lod.addLevel(m, dist);
@@ -1859,7 +1861,8 @@ function buildTerrain(ctx, hgrid) {
   const ring = buildTerrainMesh(plate, (x, z, y, c) => c.setHSL(0.24, 0.32, 0.27), 20, null, H);
   ring.name = 'terrain-edge';
   ring.renderOrder = DRAW_ORDER.ground;
-  return [terrain, ring];
+  // And the country on past the wall (terrain.js buildBeyond; `window.__oldBeyond`: the sky).
+  return window.__oldBeyond ? [terrain, ring] : [terrain, ring, buildBeyond(EDGE_FACE + 4)];
 }
 
 function liftRoads(ctx, meshes) {

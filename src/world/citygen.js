@@ -34,7 +34,7 @@ import {
   WORLD_HALF, GRID_N, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE,
   paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, buildGround, buildRoadMeshes, DRAW_ORDER, LIFT, ROAD_OVER, PAVE_OVER, trueDepth,
 } from './common.js';
-import { buildHeightGrid, addHeightfield, buildTerrainMesh, liftMesh, liftPieces } from './terrain.js';
+import { buildHeightGrid, addHeightfield, buildTerrainMesh, buildBeyond, liftMesh, liftPieces } from './terrain.js';
 import { planDrive, layDrives } from './drives.js';
 import { litWindows } from './windows.js';
 
@@ -2311,7 +2311,9 @@ function buildTerrain(ctx, hgrid) {
       lod.position.set(cx, 0, cz);
       for (const [step, dist] of [[5, 0], [15, TILE_FAR]]) {
         // Let down further in the coarse one, which cuts its corners by more (18 places over a road, tests/farground.js).
-        const m = buildTerrainMesh(hgrid, colour, step, step > 5 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch);
+        // Skirted, so a fine tile beside a coarse one leaves no slit of sky between (terrain.js addSkirt; `window.__oldSkirt`).
+        const m = buildTerrainMesh(hgrid, colour, step, step > 5 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, null,
+          window.__oldSkirt ? 0 : 40);
         m.renderOrder = DRAW_ORDER.ground;
         m.position.set(-cx, 0, -cz);
         lod.addLevel(m, dist);
@@ -2323,7 +2325,8 @@ function buildTerrain(ctx, hgrid) {
   const ring = buildTerrainMesh(plate, (x, z, y, c) => c.setHSL(0.24, 0.32, 0.27), 20, null, WORLD_HALF);
   ring.name = 'terrain-edge';
   ring.renderOrder = DRAW_ORDER.ground;
-  return [terrain, ring];
+  // And the country on past the wall (terrain.js buildBeyond; `window.__oldBeyond`: the sky).
+  return window.__oldBeyond ? [terrain, ring] : [terrain, ring, buildBeyond(EDGE_FACE + 4)];
 }
 
 /** The roads lifted onto the ground (and the decks), depth-tested and pulled forward to stay on top. */

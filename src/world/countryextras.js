@@ -21,6 +21,7 @@ import { rand, randInt, clamp, lerp, TAU } from '../util/math.js';
 import { WORLD_HALF, GRID_N, CELL, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { groundDetail } from './groundtex.js';
+import { rockDetail } from './buildtex.js';
 import { spline, segX, pointOn, roadDistance, inVillage } from './countrygen.js';
 
 /** Bits in the clear mask. */
@@ -667,7 +668,9 @@ export function buildQuarry(ctx, q) {
     { x: q.x - ox * 22, z: q.z - oz * 22, ax: tx, az: tz, along: 12.5, across: 3 },
   ];
 
-  const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
+  // In stone, faces, boulders and jumps alike: "textured the quarry and all the stuff in the quarry as well" (buildtex.js rockDetail,
+  // as Saltmouth's crags). `window.__flatRocks` for flat colour.
+  const mesh = rockDetail(new THREE.Mesh(b.build(), vertexColorMaterial()));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.name = 'quarry';
@@ -691,6 +694,8 @@ export function buildQuarry(ctx, q) {
   ruts.geometry.computeBoundingSphere();
   ruts.receiveShadow = true;
   ruts.name = 'quarry-track';
+  // The track's grit (groundtex.js, the tarmac's grain on the dirt's colours).
+  groundDetail(ruts, 'tarmac');
   return [mesh, ruts];
 }
 

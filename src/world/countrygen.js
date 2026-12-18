@@ -36,7 +36,7 @@ import {
   paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, DRAW_ORDER, LIFT, ROAD_OVER, PAVE_OVER, trueDepth,
   buildGround, buildRoadMeshes, MeshBuilder, vertexColorMaterial,
 } from './common.js';
-import { baseRelief, buildHeightGrid, addHeightfield, buildTerrainMesh, liftMesh, liftPieces, HILL_SINK, H_STEP } from './terrain.js';
+import { baseRelief, buildHeightGrid, addHeightfield, buildTerrainMesh, buildBeyond, liftMesh, liftPieces, HILL_SINK, H_STEP } from './terrain.js';
 import {
   makeClearMask, planQuarry, quarryGround, quarryHole, planQuarryEdge, buildQuarry, quarryColour, addQuarryRoads, quarryTopAt,
   planShortcuts, buildShortcuts, buildGates, planRailway, railGround, buildRailTrack, Railway,
@@ -205,6 +205,8 @@ export function buildCountry(sim, scene, seed = 4417) {
   ring.name = 'terrain-edge';
   ring.renderOrder = DRAW_ORDER.ground;
   meshes.push(ring);
+  // And the country on past the wall (terrain.js buildBeyond; `window.__oldBeyond`: the sky).
+  if (!window.__oldBeyond) meshes.push(buildBeyond(EDGE_FACE + 4));
   // Without the kerbs: a country lane has a verge, not a kerb, and the grip
   // grid has none here outside the villages to match one.
   const [tarmac, markings, kerbs, wear] = buildRoadMeshes(ctx);
