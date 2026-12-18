@@ -1,132 +1,107 @@
-# Prompts for the boat models
+I'm making a browser driving game in three.js (version r185, plain ES modules, no build step) and I need four boat models
+written in JavaScript code. I'll paste your finished file straight into the game, so please follow the rules below exactly.
 
-Two briefs, for two separate Claude Code sessions. Open each in `C:\Code\police-chase` and paste the whole prompt. They can run at
-the same time as each other and as other work: each one owns one file and touches nothing else. No pictures needed; everything
-is written down here.
+## What I need back
 
----
-
-## Prompt 1: the police boat and the fire boat
-
-You are making two boat models for police-chase, a browser driving game (three.js r185, plain ES modules, no build step). Read
-`CLAUDE.md` first and follow it (short replies; commit and push when done; never incur Azure costs). Another Claude session is
-working in this folder at the same time on the boats' gameplay, so **edit only `src/game/boatmodels/service.js`**. Do not change any
-other file, and commit only that file.
-
-**The file.** `src/game/boatmodels/service.js` is a placeholder made of a few boxes. Replace its contents with good models, keeping
-the same exports: `SIZE`, `policeBoatModel()` and `fireBoatModel()`. Both functions take no arguments and return a new `THREE.Group`
-each time they are called.
-
-**Rules the game depends on.** These are strict: the physics and the gameplay rely on them.
-- The bow points towards +Z. The origin is the middle of the hull seen from above, and **y = 0 is the waterline**.
-- The footprint is `SIZE`: police 7.2 m long and 2.5 m wide, fire 7.2 m long and 2.5 m wide. The hull fills that box and doesn't
-  overhang it by more than about 5 cm. You may change `SIZE` by up to 0.6 m each way if the boat really needs it.
-- The hull goes down to about 0.6–0.8 m below the waterline. **Nothing may be more than 3.2 m above the waterline**, masts and lamps
-  included, because boats go under bridges.
-- Flashing lamps are meshes named `'beacon-blue'`, each with **its own material** (not shared), so the game can switch them on and off.
-  Make them a bright `MeshBasicMaterial`, blue 0x1f5bff.
-- The fire boat also needs an empty `THREE.Object3D` named `'monitorMount'`, placed on a flat bit of the foredeck where the water
-  monitor's base sits. Its position is the bottom of the monitor. The game adds the monitor itself and aims it, so don't model one.
-- Call `castShadow = true` on every mesh. Keep each boat under 8000 triangles.
-- No model files and no image files. Build everything in code. Any text or texture comes from a canvas drawn in code.
-
-**What they look like.**
-- *Police boat:* a modern UK police patrol RIB or launch.
-  - A dark navy GRP deep-V hull. The bow rises and narrows; use cross-sections, e.g. `addLoft` in `src/util/meshbuild.js`, or
-    `THREE.BufferGeometry` built by hand. Don't use a box with a wedge on the front.
-  - A grey inflatable collar (tube) round the sides and the bow.
-  - A white wheelhouse with dark tinted windows all round, and a grab rail on its roof.
-  - A blue and yellow battenburg checker band along both sides of the hull. "POLICE" in big white or dark letters on both sides of the
-    wheelhouse, from a canvas texture.
-  - A short radar or light mast on the roof, with two `beacon-blue` lamps, a white masthead light, and a small radar dome.
-  - Two outboard engines on the transom, and a towing post.
-- *Fire boat:* a harbour fire and rescue launch.
-  - A red hull with a white band along the sheer line. "FIRE RESCUE" on both sides in white, from a canvas texture.
-  - A white wheelhouse set a little aft, with windows all round, and a yellow or white roof.
-  - Chequered red and yellow on the stern quarters.
-  - One `beacon-blue` lamp each side on the wheelhouse roof (two in all), plus floodlights on the roof facing forward.
-  - An open foredeck with railings, and the `monitorMount` on it, about 1.5–2.5 m ahead of the middle.
-  - Hose reels on the deck, a grab rail, and fenders hung on the sides.
-- Both: smooth painted hulls, not wooden boards. Use `THREE.MeshStandardMaterial` (roughness about 0.45, a little metalness on
-  fittings) or vertex colours with `shinyVertexMaterial` from `src/util/meshbuild.js`. They will be seen from 5 m to 200 m away, in day,
-  night, rain and snow. Make the silhouettes read clearly: you should know at a glance which one is the police and which the fire boat.
-
-**How to look at them.** Start the dev server (`.claude/launch.json`, name `police-chase`, port 8477). Load the Saltmouth map:
-in the page, run `sessionStorage.setItem('pc.map','seaside'); location.reload()` and wait about 30 s. Then run:
+**One complete JavaScript file**, `boatmodels.js`, in a single code block, with nothing left out or shortened ("..." or "rest the
+same" breaks the game). It starts with `import * as THREE from 'three';` and imports nothing else: no loaders, no model files, no
+image files, no other libraries. It exports exactly these:
 
 ```js
-const b = await import('/tests/boatmodels.js?v=' + Date.now());
-await b.showBoats();                 // all four boats side by side on the water; take a screenshot
-await b.showBoats({ angle: 90 });    // side on; 0 is from the bow, 180 from the stern; { dist: 9 } is closer
-b.checkBoats();                      // sizes against SIZE, depth, height, triangles, whether the named parts exist
+export const SIZE = {
+  police:    { l: 7.2, w: 2.5 },
+  fire:      { l: 7.2, w: 2.5 },
+  launch:    { l: 7.2, w: 2.5 },
+  speedboat: { l: 6.2, w: 2.3 },
+};
+export function policeBoatModel() { /* returns a new THREE.Group */ }
+export function fireBoatModel() { /* returns a new THREE.Group */ }
+export function launchModel(paint) { /* paint is a hull colour like 0x1f4e79; returns a new THREE.Group */ }
+export function speedboatModel(paint) { /* the same */ }
 ```
 
-It reimports the models on every call, so edit and call again without reloading. The faint white sheet is the waterline. Check
-that each hull sits in the water, neither sunk nor floating above it. `checkBoats()` has to show the length and beam within 5 cm
-of `SIZE`, `highest` at 3.2 or less, `beacons: yes`, and for the fire boat `monitorMount: yes`. Look at every side, including from
-above at about 40 m, and at night (pick night on the menu).
+Each function builds and returns a **new** group every time it's called (several of each boat are in the game at once).
 
-When they look right, run the game for a minute on the seaside map with no errors in the console. Then commit only
-`src/game/boatmodels/service.js` and push. The commit message says what you made, with the sizes and triangle counts from
-`checkBoats()`, and ends with your usual co-author line. Reply with one or two lines.
+Before the final file, please build an **HTML artifact preview**, so you can see the boats and fix them: all four side by side on a
+flat blue water plane at y = 0, a bit of sky colour, a sun light and an ambient light, orbit controls, buttons for day and night, and a
+way to switch the launch's and speedboat's paint colour. Use three.js r185 from a CDN with an import map. Look at it from every
+side, close up and from far away, and fix anything that looks wrong before you give me the final file. The final file must have
+exactly the same model code as the preview.
 
----
+## Rules the game depends on (strict)
 
-## Prompt 2: the two civilian boats
+- **Facing and origin:** the bow (front) points towards **+Z**. The group's origin is the middle of the hull seen from above (half
+  way along, half way across), and **y = 0 is the waterline**. The hull goes down to about 0.6–0.8 m below it (y ≈ -0.7). Everything
+  else is above.
+- **Size:** each boat's hull fills its `SIZE` box (`l` along Z, `w` across X) and doesn't stick out past it by more than about 5 cm.
+  The game's physics uses that box. You may change a `SIZE` number by up to 0.6 m if a boat really needs it, but keep it in `SIZE`.
+- **Height:** **nothing may be higher than 3.2 m above the waterline**, masts and lamps included. The boats go under bridges.
+- **Flashing lamps:** on the police boat and the fire boat, the blue lamps are meshes with `name = 'beacon-blue'`. Each has **its own
+  material** (not shared with anything), a bright `THREE.MeshBasicMaterial` in blue 0x1f5bff. The game switches them on and off.
+- **Fire boat monitor mount:** the fire boat has an empty `THREE.Object3D` with `name = 'monitorMount'` on a flat bit of the foredeck,
+  about 1.5–2.5 m ahead of the middle. Its position is where the base of the water cannon sits. **Don't model the water cannon**: the
+  game adds its own there and aims it.
+- **Shadows:** set `castShadow = true` on every mesh.
+- **Size budget:** under 8000 triangles per boat. Reuse geometries and materials inside one boat where you can, except the lamps.
+- **Text and textures:** only from a `<canvas>` drawn in code (`new THREE.CanvasTexture(canvas)`, with `colorSpace =
+  THREE.SRGBColorSpace`). No image URLs.
+- **Materials:** `THREE.MeshStandardMaterial`, roughness about 0.45, a little metalness on fittings (rails, engines). Smooth painted
+  hulls (fibreglass), not planks. Use `side: THREE.DoubleSide` on anything thin and open, so it doesn't vanish from one side.
+- **Shapes:** build real hull shapes, not a box with a wedge on the front. A hull from cross-sections joined into a
+  `THREE.BufferGeometry` works well: the bow rises, narrows and comes to a stem, the bottom is a V, and the stern is a flat transom.
+  Set the normals (`computeVertexNormals()`) so it shades smoothly.
+- They'll be seen from 5 m to 200 m away, in day, night, rain and snow, so give them clear outlines. You should be able to tell all
+  four apart at a glance.
 
-You are making two boat models for police-chase, a browser driving game (three.js r185, plain ES modules, no build step). Read
-`CLAUDE.md` first and follow it (short replies; commit and push when done; never incur Azure costs). Other Claude sessions are working
-in this folder at the same time, so **edit only `src/game/boatmodels/civil.js`**. Do not change any other file, and commit only that
-file.
+## The four boats
 
-**The file.** `src/game/boatmodels/civil.js` is a placeholder made of a few boxes. Replace its contents with good models, keeping
-the same exports: `SIZE`, `launchModel(paint)` and `speedboatModel(paint)`. Each takes a hull colour (a number, `0xRRGGBB`) and returns
-a new `THREE.Group` each time it is called. Several of each are moored at once in different colours, so the hull paint must come
-from `paint`. Keep the trim, decks and cabins in fixed colours.
+They're from a small British seaside harbour town called Saltmouth.
 
-**Rules the game depends on.** These are strict: the physics and the gameplay rely on them.
-- The bow points towards +Z. The origin is the middle of the hull seen from above, and **y = 0 is the waterline**.
-- The footprint is `SIZE`: the launch is 7.2 m long and 2.5 m wide, the speedboat 6.2 m long and 2.3 m wide. The hull fills that box
-  and doesn't overhang it by more than about 5 cm. You may change `SIZE` by up to 0.6 m each way if the boat really needs it.
-- The hull goes down to about 0.5–0.7 m below the waterline. **Nothing may be more than 3.2 m above the waterline**, because boats go
-  under bridges.
-- Call `castShadow = true` on every mesh. Keep each boat under 8000 triangles.
-- No model files and no image files. Build everything in code. Any text or texture comes from a canvas drawn in code.
+### 1. Police boat (`policeBoatModel`)
 
-**What they look like.** These are the boats anybody can take, including the getaway driver. They should look like ordinary
-boats from a small British harbour town, and nothing like the police or fire boats: no blue lamps and no checker bands.
-- *Harbour launch* (`launchModel`): a small cabin motor boat, the kind used for fishing trips and harbour tours.
-  - A displacement hull with a gentle sheer, a rounded bow and a flat transom.
-  - The hull is in `paint`, with a white or cream band along the top and a dark red antifouling stripe at the waterline.
-  - A wooden-looking deck (a light brown) and a small wheelhouse forward of the middle, with windows and a wooden door.
-  - An open cockpit aft with a bench seat and a lifebuoy on the wheelhouse back.
-  - A short mast with a white light, a rope coil, and fenders on the sides.
-  - A made-up name and number on each bow, from a canvas texture, e.g. "SM 214" (SM for Saltmouth). Vary the name per call from a small
-    list, picked at random.
-- *Speedboat* (`speedboatModel`): a sporty open motor boat, low and fast-looking.
-  - A sharp deep-V hull with a pointed raked bow and spray rails.
-  - The hull is in `paint`, with a white deck and a contrasting go-faster stripe.
-  - A curved, tinted wraparound windscreen, two bucket seats behind it, and a padded bench at the back.
-  - A big black outboard engine on the stern, and chrome grab rails.
-- Smooth painted hulls, not wooden boards; the launch's deck may look like wood. Use `THREE.MeshStandardMaterial` (roughness about 0.45)
-  or vertex colours with `shinyVertexMaterial` from `src/util/meshbuild.js`. They will be seen from 5 m to 200 m away, in day, night,
-  rain and snow, so give them clear silhouettes: the two have to be easy to tell apart.
+A modern UK police patrol boat:
+- A dark navy deep-V hull, with a grey inflatable collar (a fat round tube) running along both sides and round the bow.
+- A white wheelhouse a little forward of the middle, with dark tinted windows all round, and a grab rail on its roof.
+- A blue and yellow checker band (battenburg) along both sides of the hull.
+- "POLICE" in big letters on both sides of the wheelhouse, from a canvas texture.
+- A short mast on the wheelhouse roof, with two `beacon-blue` lamps, a white masthead light and a small radar dome.
+- Two black outboard engines on the transom, and a towing post on the aft deck.
 
-**How to look at them.** Start the dev server (`.claude/launch.json`, name `police-chase`, port 8477). Load the Saltmouth map:
-in the page, run `sessionStorage.setItem('pc.map','seaside'); location.reload()` and wait about 30 s. Then run:
+### 2. Fire boat (`fireBoatModel`)
 
-```js
-const b = await import('/tests/boatmodels.js?v=' + Date.now());
-await b.showBoats();                 // all four boats side by side on the water; take a screenshot
-await b.showBoats({ angle: 90 });    // side on; 0 is from the bow, 180 from the stern; { dist: 9 } is closer
-b.checkBoats();                      // sizes against SIZE, depth, height, triangles
-```
+A harbour fire and rescue launch:
+- A red hull with a white band along the top edge, and "FIRE RESCUE" in white on both sides, from a canvas texture.
+- A white wheelhouse set a little aft of the middle, with windows all round and a yellow roof.
+- Red and yellow chequers on the stern corners.
+- One `beacon-blue` lamp on each side of the wheelhouse roof (two in all), and floodlights on the roof facing forward.
+- An open foredeck with railings round it, and the `monitorMount` on that deck.
+- Hose reels on the deck, a grab rail, and fenders hung on the sides.
 
-It reimports the models on every call, so edit and call again without reloading. The faint white sheet is the waterline. Check
-that each hull sits in the water, neither sunk nor floating above it. `checkBoats()` has to show the length and beam within 5 cm of
-`SIZE` and `highest` at 3.2 or less. Try a few colours (`launchModel(0x1f4e79)`, `0xb22222`, `0x2e6b3a`, `0xf0f0f0`, `0xd9a21b`). Look
-from every side, and from above at about 40 m.
+### 3. Harbour launch (`launchModel(paint)`)
 
-When they look right, run the game for a minute on the seaside map with no errors in the console. Then commit only
-`src/game/boatmodels/civil.js` and push. The commit message says what you made, with the sizes and triangle counts from
-`checkBoats()`, and ends with your usual co-author line. Reply with one or two lines.
+A small cabin motor boat, the kind used for fishing trips and harbour tours. Anybody can take it in the game, including the getaway
+driver, so it must look nothing like the police or fire boats: no blue lamps and no checkers.
+- A round-bilged hull with a gentle sweep up to the bow, a rounded bow and a flat transom.
+- The hull is in `paint`, with a cream band along the top and a dark red stripe at the waterline.
+- A deck that looks like light wood, and a small wheelhouse forward of the middle with windows and a wooden door.
+- An open cockpit at the back with a bench seat, and a lifebuoy on the back of the wheelhouse.
+- A short mast with a white light, a coil of rope, and fenders on the sides.
+- A name and number on each bow, from a canvas texture, like "SM 214" (SM is for Saltmouth). Pick it at random from a small list
+  each time the function is called.
+
+### 4. Speedboat (`speedboatModel(paint)`)
+
+A sporty open motor boat, low and fast-looking, also one that anybody can take. Again, no blue lamps and no checkers.
+- A sharp deep-V hull with a pointed, raked bow and spray rails along the sides.
+- The hull is in `paint`, with a white deck and a contrasting go-faster stripe.
+- A curved, tinted wraparound windscreen, two bucket seats behind it, and a padded bench at the back.
+- A big black outboard engine on the stern, and chrome grab rails.
+
+## Checklist before you give me the file
+
+- All four are in the preview and look right from every side, day and night.
+- Each hull sits in the water at y = 0 (not floating above it, not sunk), and the bow points to +Z.
+- Length and beam match `SIZE` to within about 5 cm, and nothing is above y = 3.2.
+- The police and fire boats have `beacon-blue` lamps, each with its own material. The fire boat has `monitorMount`.
+- The launch and the speedboat change hull colour with `paint`.
+- The file imports only `three`, exports exactly `SIZE` and the four functions, and is complete in one code block.

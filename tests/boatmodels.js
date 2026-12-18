@@ -1,4 +1,4 @@
-// The boat models (src/game/boatmodels/), side by side on Saltmouth's water, for looking at.
+// The boat models (src/game/boatmodels.js), side by side on Saltmouth's water, for looking at.
 //
 //   const b = await import('/tests/boatmodels.js?v=' + Date.now());  await b.showBoats()            // all four, three-quarter view
 //   await b.showBoats({ angle: 90 })    // from the side; 0 from the bow, 180 from the stern; { dist: 9 } closer, { high: 6 } higher
@@ -13,14 +13,12 @@ import * as THREE from 'three';
 const SEA_SPOT = { x: -820, z: 520 };
 
 async function models() {
-  const v = Date.now();
-  const S = await import('/src/game/boatmodels/service.js?v=' + v);
-  const C = await import('/src/game/boatmodels/civil.js?v=' + v);
+  const M = await import('/src/game/boatmodels.js?v=' + Date.now());
   return [
-    ['police', S.policeBoatModel(), S.SIZE.police],
-    ['fire', S.fireBoatModel(), S.SIZE.fire],
-    ['launch', C.launchModel(0x2f6fa8), C.SIZE.launch],
-    ['speedboat', C.speedboatModel(0xd8342a), C.SIZE.speedboat],
+    ['police', M.policeBoatModel(), M.SIZE.police],
+    ['fire', M.fireBoatModel(), M.SIZE.fire],
+    ['launch', M.launchModel(0x2f6fa8), M.SIZE.launch],
+    ['speedboat', M.speedboatModel(0xd8342a), M.SIZE.speedboat],
   ];
 }
 
