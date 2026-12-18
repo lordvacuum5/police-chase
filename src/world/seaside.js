@@ -514,7 +514,7 @@ function buildTerrain(ctx, visual, mark) {
     return (a === 1 || b === 1 || c === 1 || d === 1) && (a === 2 || b === 2 || c === 2 || d === 2);
   };
   const colour = (x, z, y, c) => groundColour(visual.at, x, z, y, c);
-  const TILE = 300, TILE_FAR = 450, H = WORLD_HALF;
+  const TILE = 300, TILE_FAR = 450, TILE_MID = 560, TILE_FAR2 = 1150, H = WORLD_HALF;
   const terrain = new THREE.Group();
   terrain.name = 'terrain';
   for (let x0 = -H; x0 < H; x0 += TILE) {
@@ -522,7 +522,11 @@ function buildTerrain(ctx, visual, mark) {
       const patch = { x0, z0, size: TILE }, cx = x0 + TILE / 2, cz = z0 + TILE / 2;
       const lod = new THREE.LOD();
       lod.position.set(cx, 0, cz);
-      for (const [st, dist] of [[4, 0], [12, TILE_FAR]]) {
+      // A level between the near and the far, and the near further out: from 4 m straight to 12 m the Carn's ridges and crags changed
+      // shape as you watched -- "the ridges also render in ... you can very clearly see it. Need to make it a bit much better visually
+      // when they ... get more detailed. You go closer." `window.__oldTerrainLod` for the two levels.
+      const levels = window.__oldTerrainLod ? [[4, 0], [12, TILE_FAR]] : [[4, 0], [8, TILE_MID], [12, TILE_FAR2]];
+      for (const [st, dist] of levels) {
         const m = buildTerrainMesh(visual, colour, st, st > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, st === 4 ? skip : null);
         m.renderOrder = DRAW_ORDER.ground;
         m.position.set(-cx, 0, -cz);

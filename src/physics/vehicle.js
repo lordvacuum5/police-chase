@@ -60,7 +60,7 @@ const WRECK_TOP_BENT = 0.33;
  */
 const BULL_SAVE = 0.7;
 /** Vehicle._boatPass: how deep the hull sits, m; its bob's damping; push, m/s^2 at full throttle; drag along and sideways; rudder. */
-const BOAT_SINK = 0.35, BOAT_DAMP = 3.2, BOAT_THRUST = 6.5, BOAT_DRAG = 0.012, BOAT_KEEL = 1.6, BOAT_TURN = 1.1, BOAT_YAW_DAMP = 1.4;
+const BOAT_SINK = window.__oldBoatSit ? 0.35 : 0.6, BOAT_DAMP = 3.2, BOAT_THRUST = 6.5, BOAT_DRAG = 0.012, BOAT_KEEL = 1.6, BOAT_TURN = 1.1, BOAT_YAW_DAMP = 1.4;
 const BEND_ORANGE = 0.35, WRECK_TOP_LAST = 0.24, WRECK_TORQUE = 0.6;
 const WRECK_SPLUTTER_BENT = 1.4;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
@@ -104,6 +104,12 @@ const HIT_KEEP = 4;
 /** Vehicle._keelKick: the most upward speed the ground alone may add in one physics step, m/s; not below this speed, m/s. */
 const KICK_STEP = 1.2;
 const KICK_SPEED = 12;
+/** Vehicle._tyrePass: ground steeper than this (its normal's y; 0.83 is about 34 degrees) starts to push along its normal, all of it by FACE_ALL (about 55). */
+const FACE_FROM = window.__faceFrom || 0.83, FACE_ALL = 0.57;
+/** Below this, m/s, every car's keel kick is held to KICK_STEP a step (Vehicle._keelKick), not only the police's. */
+const HOP_SPEED = window.__hopSpeed || 22;
+/** Vehicle._airLevel: this much more of g, down, on a car in the air below HOP_SPEED. */
+const AIR_PULL = window.__airPull === undefined ? 0.8 : window.__airPull;
 /** The same after a landing somebody can see (spec.landGrip), s. */
 const LAND_LOOSE_BACK = 1.2;
 const EASE_FROM = 16;
@@ -701,11 +707,18 @@ export class Vehicle {
     const f = this.forward, l = this.left, u = this.up;
     const hw = this.spec.dims.w * 0.4, hl = this.spec.dims.l * 0.4, low = this.spec.dims.h * 0.5;
     const k = m * 9.81 / (4 * BOAT_SINK);
+    // A slow swell under it, so it rides and rolls rather than sitting dead level on the water: "the positioning of the police boat
+    // isn't right" -- it sat on top of the sea like a raft, every one at exactly the same height and never tipping. And deeper in
+    // the water (BOAT_SINK 0.35 -> 0.6). `window.__oldBoatSit` for before.
+    this._swellT = (this._swellT || 0) + dt;
+    const st = this._swellT, swell = window.__oldBoatSit ? () => 0
+      : (x, z) => 0.10 * Math.sin(st * 1.1 + x * 0.09 + z * 0.05) + 0.06 * Math.sin(st * 1.7 - z * 0.13 + x * 0.04);
     let wet = 0;
     for (const [a, s] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]]) {
       const px = t.x + f.x * a + l.x * s - u.x * low, py = t.y + f.y * a + l.y * s - u.y * low, pz = t.z + f.z * a + l.z * s - u.z * low;
-      const level = at ? at(px, pz) : null;
-      if (level === null) continue;
+      const sea = at ? at(px, pz) : null;
+      if (sea === null) continue;
+      const level = sea + swell(px, pz);
       const depth = level - py;
       if (depth <= 0) continue;
       wet++;
@@ -843,6 +856,14 @@ export class Vehicle {
   _airLevel(dt) {
     if (this.grounded > 0) { this._airFor = 0; return; }
     this._airFor = (this._airFor || 0) + dt;
+    // Heavier off a crest at low speed: "the bounciness of the car, like how light it is ... going like 20 miles an hour, and I kind of
+    // bounced and just flew, almost." Below HOP_SPEED, upright, AIR_PULL more of g down while every wheel is off and it is still going up (tests/hop.js). Not
+    // the jumps, which are taken faster. `window.__oldHop` for before.
+    if (!window.__oldHop && !this.spec.boat && this.up.y > 0.5) {
+      const lv = this.body.linvel();
+      // Rising only: it hops less high, and comes down no harder than it would have (a drop off a cliff lands as before).
+      if (lv.y > 0 && Math.hypot(lv.x, lv.z) < HOP_SPEED) this.body.applyImpulse({ x: 0, y: -AIR_PULL * 9.81 * this.body.mass() * dt, z: 0 }, true);
+    }
     if (this._airFor < AIR_AFTER || window.__airLevel === false) return;
     const H = this.sim.heightAt;
     if (H && this.position.y - H(this.position.x, this.position.z) < AIR_CLEAR) return;
@@ -1061,11 +1082,15 @@ export class Vehicle {
    * stopped the car dead twice and rolled it twice, against none.
    */
   _keelKick() {
-    if (!this.keel || !this._hillFree || !this.spec.keelKick || window.__noKeelKick) return;
+    if (!this.keel || !this._hillFree || window.__noKeelKick) return;
     const lv = this.body.linvel(), pv = this._prevVel;
     const most = pv.y + KICK_STEP;
     if (lv.y <= most) return;
-    if (Math.hypot(lv.x, lv.z) < KICK_SPEED) return;
+    const flat = Math.hypot(lv.x, lv.z);
+    // Every car below HOP_SPEED too, yours included: "I was going like 20 miles an hour, and I kind of bounced and just flew, almost."
+    // (tests/hop.js.) The police at any speed over KICK_SPEED, as before; `window.__oldHop` for the police only.
+    const slow = !window.__oldHop && flat < HOP_SPEED;
+    if (!slow && (!this.spec.keelKick || flat < KICK_SPEED)) return;
     let ground = false, other = false;
     for (const c of [this.keel, this.collider]) {
       this.world.contactPairsWith(c, (o) => {
@@ -1996,7 +2021,15 @@ export class Vehicle {
       // On a slope only the component along the suspension axis counts.
       Fs *= clamp(w.normal.dot(this.up), 0.25, 1);
 
-      _v1.copy(this.up).multiplyScalar(Fs);
+      // A face too steep to climb -- a bank, a crag's step -- pushes back the way the face looks, as a wall does, not straight up the
+      // car: driven into one at 32 km/h the front springs went through on to the bump stops and threw the car up and over ("I was going
+      // like 20 miles an hour, and I kind of bounced and just flew, almost"; tests/hop.js). Steeper than FACE_FROM, the push turns
+      // from the car's up to the ground's normal, wholly by FACE_ALL. `window.__oldFace` for before.
+      const ny = w.normal.y;
+      if (ny < FACE_FROM && !window.__oldFace) {
+        const k = clamp01((FACE_FROM - ny) / (FACE_FROM - FACE_ALL));
+        _v1.copy(this.up).multiplyScalar(1 - k).addScaledVector(w.normal, k).normalize().multiplyScalar(Fs);
+      } else _v1.copy(this.up).multiplyScalar(Fs);
       this.body.addForceAtPoint(_v1, w.contact, true);
 
       // ---- wheel frame, projected onto the contact plane ----

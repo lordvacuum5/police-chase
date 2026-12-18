@@ -67,6 +67,7 @@ import { Garages } from './game/garage.js';
 import { Landmarks } from './game/landmarks.js';
 import { StationCars } from './game/stationcars.js';
 import { Boats } from './game/boats.js';
+import { Cornered } from './game/cornered.js';
 import { Emergency, addCannon } from './game/emergency.js';
 import { WheelPool, wheelStyleOf } from './game/wheels.js';
 import { Honks } from './game/honks.js';
@@ -663,6 +664,8 @@ class Game {
     this.steal = new Steal(this);
     // Boats on a map with a sea, after the steal (F takes one as a car you left): game/boats.js.
     this.boats = new Boats(this);
+    // Out of reach up a hillside: air support and a foot team (game/cornered.js).
+    this.cornered = new Cornered(this);
     this.jobs = new Jobs(this);
     this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
@@ -3190,6 +3193,7 @@ class Game {
     }
     // The boats back on their moorings (game/boats.js).
     if (this.boats) this.boats.reset();
+    if (this.cornered) this.cornered.reset();
     this.lockdown.reset();
     // The fire and whoever was trapped gone, everybody home: a run lost to the TRAPPED or PATIENT gauge (game/servicemode.js) starts clean.
     if (this.emergency && this.emergency.reset && !this.emergency.mirror) this.emergency.reset();
@@ -4522,6 +4526,7 @@ class Game {
         this.crashes.update(dt);
         if (this.stationCars) this.stationCars.update(dt);
         if (this.boats) this.boats.update(dt);
+        if (this.cornered) this.cornered.update(dt);
         if (this.emergency) this.emergency.update(dt);
         // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
         if (this.service) this.service.update(dt);

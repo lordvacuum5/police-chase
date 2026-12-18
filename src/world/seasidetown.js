@@ -430,7 +430,26 @@ export function buildHarbour(ctx) {
     hb.addBox(9, 8, 15, x, g + 4, z, 0xf2f0ea, rot);
     hb.addTaperedBox(9.4, 2.4, 15.4, x, g + 9.2, z, 0x1f3a6b, 0.3, 1, rot);
     hb.addBox(5.5, 5.5, 0.2, x, g + 2.8, z + 7.55, 0x1f3a6b, rot);
-    qb.addBox(4, 0.5, 26, x, g - 0.2, z + 20, 0x6b665e, rot);
+    // A plinth, so the beach falling away in front does not show a gap under the doors.
+    qb.addBox(9.6, 2.4, 15.6, x, g - 1.1, z, 0x8a8274, rot);
+    // The slipway: from the doors down the beach into the water, on the slope -- it was one level slab at the doors' height, out in
+    // the air over the beach and the sea ("the boathouse isn't right"). Out to where the sea is 1.2 m deep, as a lifeboat needs.
+    const z0 = z + 7.6, y0 = g + 0.05;
+    let z1 = z0 + 6;
+    while (z1 < z0 + 90 && at(x, z1) > SEA - 1.2) z1 += 1;
+    const y1 = Math.min(at(x, z1), SEA - 1.2) + 0.2, len = Math.hypot(z1 - z0, y0 - y1);
+    const slip = new THREE.BoxGeometry(4, 0.5, len);
+    const m4 = new THREE.Matrix4().makeRotationX(Math.atan2(y0 - y1, z1 - z0));
+    m4.setPosition(x, (y0 + y1) / 2 - 0.25, (z0 + z1) / 2);
+    qb.addGeometry(slip.toNonIndexed(), m4, 0x6b665e);
+    slip.dispose();
+    // Its rails, either side.
+    for (const sd of [-1.6, 1.6]) {
+      const r = new THREE.BoxGeometry(0.15, 0.15, len);
+      const mr = m4.clone().multiply(new THREE.Matrix4().makeTranslation(sd, 0.32, 0));
+      qb.addGeometry(r.toNonIndexed(), mr, 0x3b3b3b);
+      r.dispose();
+    }
     addStaticBox(W, x, g + 4, z, 4.5, 4, 7.5, GROUP.BUILDING);
     ctx.placed.add(x, z, 9);
   }

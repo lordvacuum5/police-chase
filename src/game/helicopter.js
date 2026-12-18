@@ -171,6 +171,8 @@ export class Helicopter {
     if (this.survey !== this._svSeen) { this._svSeen = this.survey; this._svAt = this.game.clock || 0; }
     if (this.survey && this.refuelTimer <= 0 && (window.__oldSurvey || (this.game.clock || 0) - this._svAt > SURVEY_LIFT)) return true;
     if (this.game.heliGrounded) return false;
+    // Called up for you out of reach on a hillside, whatever the stars (game/cornered.js).
+    if (this.game.cornered && this.game.cornered.wantsAir && this.game.heat.tier >= 1 && this.refuelTimer <= 0) return true;
     return this.game.heat.tier >= (this.active ? 4 : 5) && this.refuelTimer <= 0;
   }
 

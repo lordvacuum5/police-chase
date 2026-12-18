@@ -13322,3 +13322,37 @@ slipway and the sea wall along the Esplanade the rock grain (`rockDetail`), and 
 (`rockDetail(mesh, 'wood')`, buildtex.js `woodTexture`). Haldon Vale's farm tracks were the lanes' dark tarmac: now gravel-brown with a
 strip of grass down the middle (common.js `FARM_TRACK`, `window.__oldFarmTrack`). Then *"make the boats textured too"*: the moored
 boats in the harbour and the ones you can drive (game/boats.js boatMesh) in the boards too, under their paint.
+
+## The car thrown off Saltmouth's bumps; officers on foot up the mountain; the boathouse; the boats in the water; the ridges (2026-12-18)
+
+**The bounce.** *"Going like 20 miles an hour, and I kind of bounced and just flew, almost ... going up like a really steep sort of
+like bumpy hill has always been a bit weird with the physics."* `tests/hop.js`: your car from rest on flat ground, driven at 32 km/h up
+into a rough slope ahead. Haldon Vale, 30 gentle runs: no hops at all. Saltmouth: 6% of its fairly gentle 20 m stretches have a 1 m
+step steeper than 0.6 in them (Haldon 0.1%): the crags and broken ground asked for earlier. A trace: the slope ahead goes 0.15 to 1.3
+in a few metres, three springs hit their bump stops at once, and the suspension pushed the car straight up its own axis: up and over.
+Three changes, all cars: a face steeper than about 34 degrees pushes along its own normal, wholly by 55 (`FACE_FROM`, `window.__oldFace`),
+as a wall would, not up the car; below 22 m/s the keel's one-step kick is held as the police's always was (`_keelKick`, `HOP_SPEED`); and
+below 22 m/s, rising with every wheel off, 0.8 g more down (`AIR_PULL`; falls are not made harder). `window.__oldHop` for the last two.
+Saltmouth, 34 steep runs, a reload between: rolled over 16 to 6, runs with a hop 19 to 15, over 1 m up 19 to 13, median height off
+the ground 1.21 to 0.75 m, worst one-step kick 9 to 5.7 m/s. Tried and not kept: suspension travel 0.20 to 0.28 (bottoming 424 to 113
+steps, hops and rolls unchanged); a stronger face push (0.9) and 1.2 g (no better than the milder). `tests/hillwall.js` Haldon, runner
+200 km/h: wall 0, object 3, as before.
+
+**Officers on foot.** *"I should just be out the side of this mountain, couldn't I? ... I don't really just want it that a thing pops
+up saying, oh, you can't be on here ... Unless after like 30 seconds a police helicopter comes."* `game/cornered.js`: at two stars or
+more, 45 m from any road and 15 m above it (or on ground steeper than 0.5), no police car within 60 m, for 20 s: the radio asks for air
+support and a foot team, the helicopter comes up whatever the stars, and 30 s later, still out of reach, officers on foot have you.
+Back down where the cars can get to you, the climb goes back twice as fast and the foot team turns back. Tested on the Carn: called at
+20 s, the helicopter over you at about 33 s, busted at 50 s. `window.__noCornered`.
+
+**The boathouse.** *"The boathouse isn't right."* Its slipway was one level slab at the doors' height, in the air over the beach and
+the sea; now it runs down the beach into the water to 1.2 m deep, with rails, and a plinth hides the gap under the doors.
+
+**The boats in the water.** *"The positioning of the police boat isn't right."* Every boat sat on top of the sea at exactly the same
+height, dead level: now deeper (`BOAT_SINK` 0.35 to 0.6) and riding a slow swell (about ±0.15 m and a little roll; `window.__oldBoatSit`).
+
+**The ridges popping in.** *"The ridges ... render in, you can very clearly see it."* Saltmouth's ground went from 4 m to 12 m detail at
+450 m; now 4 m to 560 m, 8 m to 1150 m, then 12 m (`window.__oldTerrainLod`). Built: 1.12 M, 0.29 M and 0.13 M triangles over the 100
+tiles; drawn, about 100 k more than before at a time.
+
+Prompts for another Claude to make the police boat and the fire boat properly: `docs/boat-prompts.md`.
