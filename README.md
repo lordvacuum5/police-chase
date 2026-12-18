@@ -13209,6 +13209,8 @@ come out and there should be another windy road down into another little like se
   without (`window.__noPoliceStation`): the same building (82, -369), 3,484 buildings in the list both times.
 - **Tree crowns are not solid**: *"tree foliage not solid"*. The trunk stops you; the crown is there for nothing but Air Rescue keeping
   its landings out from under trees. `window.__solidCrowns` for the old crowns.
-- Voice pack: Saltmouth's road and area names recorded, and the lockdown lines.
+- Voice pack 25: Saltmouth's 35 road names and 15 area names recorded (resources/voice/seaside.bin). Its lockdown calls are not:
+  tools/voice/lines.py reads the lockdown lines only as far as the end of the first map's list (Wexbury's), so Haldon's, Ashfield's
+  and Saltmouth's are spoken by the browser's voice, as Haldon's and Ashfield's already were.
 - Checked before the push: city, Wexbury, Haldon, today's daily (city, fire) and Saltmouth, 30 s each at 0, 2 and 5 stars: 0 errors.
 - Still to do, asked for later: boats, and vehicles blowing up.
