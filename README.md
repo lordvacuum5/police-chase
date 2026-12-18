@@ -13313,3 +13313,11 @@ tunnel; under trees it must keep you in view trunks/5 × 3 s first (`window.__ol
 ground keep to the road (`_steepTo`, `__noSteep`); a stuck pursuer shoves traffic clear (`_shoveClear`, `__noShove`). Hairpin chase:
 before 0 units reached you in 75 s, 8 jumps, 11 airborne; after 0 jumps, 0 airborne, busted ~85 s. Town chase spotted at 0.7: before 1
 reached, 2 stuck, no bust; after 3 reached, 0 stuck, busted. At 0.3 it was worse: old 2 reached (18, 24.5 s), new 1 at 50 s; both busted.
+
+## Textures on what was flat colour: the harbour, the seafront, the farm tracks (2026-12-18)
+
+*"Just double check everything has textures ... the boat building doesn't have textures. And ... the farm tracks ... don't have
+textures."* Saltmouth's lifeboat station and lighthouse now get the buildings' brick and slate (`buildingDetail`), the harbour walls and
+slipway and the sea wall along the Esplanade the rock grain (`rockDetail`), and the beach huts and the pier a new board texture
+(`rockDetail(mesh, 'wood')`, buildtex.js `woodTexture`). Haldon Vale's farm tracks were the lanes' dark tarmac: now gravel-brown with a
+strip of grass down the middle (common.js `FARM_TRACK`, `window.__oldFarmTrack`). The boats stay painted.

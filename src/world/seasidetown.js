@@ -381,6 +381,9 @@ function buildPassages(ctx) {
 export function buildHarbour(ctx) {
   const W = ctx.sim.world, at = ctx.at, h = ctx.harbour, rng = ctx.lrng;
   const b = new MeshBuilder();
+  // The quay walls in stone, the lighthouse and the lifeboat station in brick and slate: "everything has textures ... the boat
+  // building doesn't have textures". The boats stay painted (b).
+  const qb = new MeshBuilder(), hb = new MeshBuilder();
   const stone = 0x8a8274, dark = 0x4d4a44;
   for (const a of h.arms) {
     for (let k = 0; k < a.pts.length - 1; k++) {
@@ -388,11 +391,11 @@ export function buildHarbour(ctx) {
       if (len < 0.1) continue;
       const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2, rot = Math.atan2(q.x - p.x, q.z - p.z), top = (a.top[k] + a.top[k + 1]) / 2;
       // From the sea floor up: the wall, the band of weed at the water, the top; a parapet along the sea side.
-      b.addBox(a.hw * 2, top + 1, len + 0.3, mx, (top - 1) / 2, mz, stone, rot);
-      b.addBox(a.hw * 2 + 0.05, 0.6, len + 0.35, mx, SEA - 0.1, mz, 0x2f3a2c, rot);
+      qb.addBox(a.hw * 2, top + 1, len + 0.3, mx, (top - 1) / 2, mz, stone, rot);
+      qb.addBox(a.hw * 2 + 0.05, 0.6, len + 0.35, mx, SEA - 0.1, mz, 0x2f3a2c, rot);
       const nx = (q.z - p.z) / len * a.outSide, nz = -(q.x - p.x) / len * a.outSide;
       const o = a.hw - 0.35;
-      b.addBox(0.7, 1.1, len + 0.3, mx + nx * o, top + 0.55, mz + nz * o, dark, rot);
+      qb.addBox(0.7, 1.1, len + 0.3, mx + nx * o, top + 0.55, mz + nz * o, dark, rot);
       addStaticBox(W, mx, (top - 1 - HILL_SINK) / 2, mz, a.hw, (top + 1 - HILL_SINK) / 2, len / 2 + 0.15, GROUP.BUILDING, rot);
       addStaticBox(W, mx + nx * o, top + 0.55, mz + nz * o, 0.35, 0.55, len / 2 + 0.15, GROUP.BUILDING, rot);
     }
@@ -405,9 +408,9 @@ export function buildHarbour(ctx) {
   }
   // The little lighthouse on the end of the east arm, green-topped.
   const ea = h.arms[1], tip = ea.pts[ea.pts.length - 1], ty = ea.top[ea.top.length - 1];
-  b.addTaperedBox(2.6, 6, 2.6, tip.x, ty + 3, tip.z, 0xf2f0ea, 0.75, 0.75, 0);
-  b.addBox(2.2, 1.4, 2.2, tip.x, ty + 6.7, tip.z, 0x2e7d4a, 0);
-  b.addTaperedBox(2.4, 0.8, 2.4, tip.x, ty + 7.8, tip.z, 0x222222, 0.2, 0.2, 0);
+  hb.addTaperedBox(2.6, 6, 2.6, tip.x, ty + 3, tip.z, 0xf2f0ea, 0.75, 0.75, 0);
+  hb.addBox(2.2, 1.4, 2.2, tip.x, ty + 6.7, tip.z, 0x2e7d4a, 0);
+  hb.addTaperedBox(2.4, 0.8, 2.4, tip.x, ty + 7.8, tip.z, 0x222222, 0.2, 0.2, 0);
   addStaticBox(W, tip.x, ty + 3, tip.z, 1.3, 3, 1.3, GROUP.BUILDING);
   // Boats on their moorings in the harbour.
   const cz = coastZ(-650);
@@ -423,10 +426,10 @@ export function buildHarbour(ctx) {
   // The lifeboat station on the beach by the east arm, its slipway down to the sea.
   {
     const x = -575, z = coastZ(-575) - 12, g = at(x, z), rot = 0;
-    b.addBox(9, 8, 15, x, g + 4, z, 0xf2f0ea, rot);
-    b.addTaperedBox(9.4, 2.4, 15.4, x, g + 9.2, z, 0x1f3a6b, 0.3, 1, rot);
-    b.addBox(5.5, 5.5, 0.2, x, g + 2.8, z + 7.55, 0x1f3a6b, rot);
-    b.addBox(4, 0.5, 26, x, g - 0.2, z + 20, 0x6b665e, rot);
+    hb.addBox(9, 8, 15, x, g + 4, z, 0xf2f0ea, rot);
+    hb.addTaperedBox(9.4, 2.4, 15.4, x, g + 9.2, z, 0x1f3a6b, 0.3, 1, rot);
+    hb.addBox(5.5, 5.5, 0.2, x, g + 2.8, z + 7.55, 0x1f3a6b, rot);
+    qb.addBox(4, 0.5, 26, x, g - 0.2, z + 20, 0x6b665e, rot);
     addStaticBox(W, x, g + 4, z, 4.5, 4, 7.5, GROUP.BUILDING);
     ctx.placed.add(x, z, 9);
   }
@@ -434,7 +437,10 @@ export function buildHarbour(ctx) {
   mesh.name = 'extras';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  return [mesh, ...buildPier(ctx)];
+  const quay = rockDetail(new THREE.Mesh(qb.build(), vertexColorMaterial()));
+  const houses = buildingDetail(new THREE.Mesh(hb.build(), vertexColorMaterial()), 'brick');
+  for (const m of [quay, houses]) { m.name = 'extras'; m.castShadow = true; m.receiveShadow = true; }
+  return [mesh, quay, houses, ...buildPier(ctx)];
 }
 
 /** The pier: a deck on iron legs out over the sea, railings you can go through, and the pavilion and the helter-skelter on the end. */
@@ -472,7 +478,8 @@ function buildPier(ctx) {
   for (let k = 0; k < 6; k++) b.addTaperedBox(3.4 - k * 0.3, 1.6, 3.4 - k * 0.3, hx, pr.y + 0.8 + k * 1.6, hz, k % 2 ? 0xd8262d : 0xf4f0e6, 0.95, 0.95, 0);
   b.addTaperedBox(2.6, 2.2, 2.6, hx, pr.y + 10.7, hz, 0xd8262d, 0.05, 0.05, 0);
   addStaticBox(W, hx, pr.y + 5, hz, 1.6, 5, 1.6, GROUP.BUILDING);
-  const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
+  // Planks on the deck, the pavilion and the helter-skelter in boards too (buildtex.js rockDetail 'wood').
+  const mesh = rockDetail(new THREE.Mesh(b.build(), vertexColorMaterial()), 'wood', 2.4);
   mesh.name = 'extras';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -523,22 +530,24 @@ export function buildSeafront(ctx) {
   // Beach huts in a row along the sand west of the harbour, each its own colour.
   const huts = [0xd8262d, 0x2c6db5, 0xf2c21b, 0x2f8a4c, 0xf4f0e6, 0xe0398a, 0x5ab4e6, 0xf08a24];
   let n = 0;
+  const hb = new MeshBuilder(), hpieces = [];
   for (let x = -1000; x < -790; x += 3.4) {
     const z = coastZ(x) - 15, g = at(x, z);
     if (ctx.waterAt(x, z) !== null || ctx.deckAt(x, z) > -Infinity || Math.abs(x - ctx.harbour.pier.x) < 10 || rng() < 0.08) continue;
-    const st = b.vertexCount, col = huts[n++ % huts.length];
-    b.addBox(2.6, 2.4, 2.4, x, 1.2, z, col, 0);
-    b.addTaperedBox(2.8, 0.9, 2.6, x, 2.85, z, 0xf4f0e6, 0.1, 1, 0);
-    b.addBox(1.0, 1.9, 0.08, x, 0.95, z + 1.22, 0x3a3a3a, 0);
-    pieces.push([st, b.vertexCount, x, z, g]);
+    const st = hb.vertexCount, col = huts[n++ % huts.length];
+    hb.addBox(2.6, 2.4, 2.4, x, 1.2, z, col, 0);
+    hb.addTaperedBox(2.8, 0.9, 2.6, x, 2.85, z, 0xf4f0e6, 0.1, 1, 0);
+    hb.addBox(1.0, 1.9, 0.08, x, 0.95, z + 1.22, 0x3a3a3a, 0);
+    hpieces.push([st, hb.vertexCount, x, z, g]);
     addStaticBox(W, x, g + 1.2, z, 1.3, 1.2, 1.2, GROUP.BUILDING);
   }
   liftBuilder(b, pieces, at);
-  const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
-  mesh.name = 'furniture';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return [mesh];
+  liftBuilder(hb, hpieces, at);
+  // The sea wall in stone and the huts in boards, not flat colour (buildtex.js rockDetail).
+  const mesh = rockDetail(new THREE.Mesh(b.build(), vertexColorMaterial()), 'rock', 1.6);
+  const hutMesh = rockDetail(new THREE.Mesh(hb.build(), vertexColorMaterial()), 'wood', 2.2);
+  for (const m of [mesh, hutMesh]) { m.name = 'furniture'; m.castShadow = true; m.receiveShadow = true; }
+  return [mesh, hutMesh];
 }
 
 // =====================================================================

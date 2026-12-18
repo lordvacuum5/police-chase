@@ -278,7 +278,7 @@ function rockTexture() {
  * world plane it most faces, ROCK_TILE m to the repeat; the texture on the material's map, its vertex colours kept.
  */
 const ROCK_TILE = 2.6;
-export function rockDetail(mesh) {
+export function rockDetail(mesh, tex = 'rock', tile = ROCK_TILE) {
   if (window.__flatRocks || !mesh || !mesh.geometry || mesh.geometry.index) return mesh;
   const geo = mesh.geometry, pos = geo.attributes.position, nor = geo.attributes.normal;
   const uv = new Float32Array(pos.count * 2);
@@ -287,11 +287,11 @@ export function rockDetail(mesh) {
     for (let k = 0; k < 3; k++) {
       const i = t * 3 + k, X = pos.getX(i), Y = pos.getY(i), Z = pos.getZ(i);
       const [u, v] = ay >= ax && ay >= az ? [X, Z] : ax >= az ? [Z, Y] : [X, Y];
-      uv[i * 2] = u / ROCK_TILE; uv[i * 2 + 1] = v / ROCK_TILE;
+      uv[i * 2] = u / tile; uv[i * 2 + 1] = v / tile;
     }
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  mesh.material.map = rockTexture();
+  mesh.material.map = tex === 'wood' ? woodTexture() : rockTexture();
   mesh.material.needsUpdate = true;
   return mesh;
 }
@@ -315,4 +315,35 @@ export function tunnelTexture() {
   speckle(x, r, 20000, 0.16);
   cache.tunnel = toTexture(c);
   return cache.tunnel;
+}
+
+/**
+ * Boards: planks of a few greys with dark joints and a grain along them, for the pier's deck and the beach huts ("just double check
+ * everything has textures"). Mean about 0.85 so the vertex colour still says the paint. rockDetail(mesh, 'wood', tile).
+ */
+function woodTexture() {
+  if (cache.wood) return cache.wood;
+  const r = rng(97);
+  const { c, x } = canvas(220);
+  const n = 8, t = SIZE / n;
+  for (let i = 0; i < n; i++) {
+    const v = 200 + Math.floor(r() * 40);
+    x.fillStyle = `rgb(${v},${v},${v})`;
+    x.fillRect(0, i * t, SIZE, t);
+    x.globalAlpha = 0.12;
+    x.strokeStyle = '#000000';
+    for (let k = 0; k < 6; k++) {
+      const y = i * t + r() * t;
+      x.lineWidth = 0.5 + r();
+      x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(SIZE * 0.3, y + (r() - 0.5) * 6, SIZE * 0.7, y + (r() - 0.5) * 6, SIZE, y); x.stroke();
+    }
+    x.globalAlpha = 1;
+    x.fillStyle = '#4a4a4a';
+    x.fillRect(0, i * t, SIZE, 2);
+    // A butt joint somewhere along each plank.
+    x.fillRect(Math.floor(r() * SIZE), i * t, 2, t);
+  }
+  speckle(x, r, 20000, 0.18);
+  cache.wood = toTexture(c);
+  return cache.wood;
 }

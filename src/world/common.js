@@ -22,6 +22,12 @@ import { rand, randInt, lerp, TAU } from '../util/math.js';
  * and setWorldSize, called before it is built, moves this, the grids sized from it and the plate and its
  * wall. Every module reads it as a live binding, so nothing may copy it at load time.
  */
+/**
+ * Haldon Vale's farm tracks: gravel and earth, with grass down the middle, not the lanes' tarmac. "I think the farm tracks ... don't
+ * have textures": they were the lanes' dark grey. Still the tarmac's grain over it (groundtex.js). `window.__oldFarmTrack` for before.
+ */
+const FARM_TRACK = 0x8a7c66, FARM_GRASS = 0x5d7032;
+
 export let WORLD_HALF = 1000;
 
 /** Surface classification, matching SURFACE_TYRES in physics/vehicle.js. */
@@ -533,7 +539,7 @@ export function buildRoadMeshes(ctx) {
       if (e.length < 15 && (graph.nodes[e.a].edges.length < 2 || graph.nodes[e.b].edges.length < 2)) continue;
       const line = sliceLine(e.points, e.trimA || 0, e.length - (e.trimB || 0));
       if (line && line.length > 1) road.addRibbon(line, e.width, 0.03, def.colour);
-    } else road.addRibbon(e.points, e.width, 0.03, def.colour);
+    } else road.addRibbon(e.points, e.width, 0.03, e.farm && !window.__oldFarmTrack ? FARM_TRACK : def.colour);
 
     // Everything drawn on top of the tarmac stops at the junction mouth.
     const inner = sliceLine(e.points, e.trimA || 0, e.length - (e.trimB || 0));
@@ -550,13 +556,16 @@ export function buildRoadMeshes(ctx) {
       paint.addDashedRibbon(inner, 0.22, 0.04, PALETTE.marking, 2.5, 5.5, 0);
     } else if (e.kind === 'country') {
       paint.addDashedRibbon(inner, 0.24, 0.04, PALETTE.marking, 3, 7, 0);
+    } else if (e.farm && !window.__oldFarmTrack) {
+      // A farm track's grass down the middle, between the wheel ruts.
+      paint.addRibbon(inner, 1.1, 0.035, FARM_GRASS);
     }
   }
 
   // Close the wedge two square ribbon ends leave at every bend and junction.
   for (const n of graph.nodes) {
     addNodeWedges(road, n, approachesAt(graph, n).filter((a) => !a.edge.elevated), (e) => e.width * 0.5, 0.029,
-      (a, b) => ROAD_KIND[(a.width >= b.width ? a : b).kind].colour);
+      (a, b) => { const w = a.width >= b.width ? a : b; return w.farm && !window.__oldFarmTrack ? FARM_TRACK : ROAD_KIND[w.kind].colour; });
   }
 
   buildJunctionCorners(junctions, road, 0.03, {
