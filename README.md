@@ -13156,3 +13156,59 @@ stopped. (One run each.)
   `tests/firehose.js` building(45 s burning, aim 4 m off), one setting per page load: 0.8 out in 3 s (6 windows); 0.3 in 5 s (3) and
   15 s (7); 0.2 in 18, 13 and 13 s (5, 3, 2 windows). (0.12, earlier: 21-39 s, "a bit too hard".) `HOSE_DOUSE_BUILDING` 0.2;
   trapped() at 0.2, one engine: saved with 34 s and 7 s left. `window.__easyHose` for 0.8.
+
+## Saltmouth: the seaside and mountain map; a police station on every map; crowns you drive through (2026-12-18)
+
+Asked for at length, then "go": *"Old Town on the hill ... little lanes. Seafront Road ... A harbour ... Cliff Road"*, *"a large
+windy mountain road ... really hairpin bends ... with boulders, so you can't just like skip any kind of windy bits, and obviously make
+it so you can push stuff off the edge and have like a massive drop"*, *"ideally there wouldn't be really any civilian cars going up
+there"*, a flat bit and then *"a dark tunnel, lit up"*, and *"on the other side of the tunnel, okay, halfway up a mountain, you should
+come out and there should be another windy road down into another little like seaside town. Slightly different maybe."* A railway,
+"low arches and narrow gaps", a lake, a fire station, fires only where an engine can get, Easter eggs, and "make it really good".
+
+- **The map** (world/seasideplan.js the plan, world/seaside.js the ground, roads and tunnels, world/seasidetown.js what stands on it;
+  maps.js `seaside`). 3 km across, as the city is. Saltmouth on its bay: the Esplanade along the front, guesthouses four storeys high
+  and shops with seaside names, beach huts, a pier with a pavilion and a helter-skelter, a harbour with two stone arms, boats, a
+  lifeboat station; the old town's rows round the hill behind, lanes up between them (Old Bakehouse Steps, Ship Alley, Cat Steps),
+  13 passages a car's width between the rows, about half under a low arch (2.7 m clear). The Carn Road climbs the Black Carn behind:
+  7 legs and 6 hairpins (13 m radius) up the west face, a shelf at 175 m with a tarn, then the Carn Tunnel, 420 m, level, lamps every
+  few metres, the light outside dimmed while you are in it; out halfway up the east face, 7 more legs down to Gull Cove, white
+  cottages round its own little beach. The Cliff Road along the coast between the two towns (a drystone wall on the sea side, gaps
+  in it); Moor Road, Valley Road and Lighthouse Road out to the rest. Top of the mountain 319 m.
+- **Boulders** (1.4-2.7 m) along every stretch of the Carn Road where the ground falls more than 2.6 m within 7 m of the kerb, and
+  round the outside of every hairpin, every 2 m or so. None along the shelf's edge, where the drop is the point: a post-and-rail fence
+  you can put a car through. Scree on the top, sea stacks off the headland.
+- **No civilian traffic up there**: the Carn Road and the tunnel are `noTraffic` (game/traffic.js keeps them off, cost 40, as a
+  ramp is). Measured: 0 of 1,789 car-samples on either over 90 s. The police use them: at two stars with you sat on the shelf, the
+  first car was there in 6 s (through the tunnel from the far side) and the rest came up the hairpins and pushed you off the edge
+  and down the mountain.
+- **The railway** round the back of the fells, never steeper than 1 in 20, under the hills where the ground is more than 13 m above
+  it: tunnels of 33, 276, 530 and 33 m; 0 road crossings.
+- **Roads laid out properly.** Measured over every road, the steepest 12 m: Carn Road 15% (asked for 12; the hairpins), the tunnel
+  0.6%, Cliff Road 9%, Moor and Valley Roads 10%. The old town's lanes were 36% at worst (Old Bakehouse Steps): its junctions are now
+  evened out (terrain.js `relax`, a lane at most 1 in 7 between its two junctions, each end moved half the excess, 60 times over) so
+  the hill is cut and banked as a hill town is: 21% at worst now, 25% up Ship Alley's last few metres. The outside of a hairpin was
+  3 m lower than its inside: the flat shoulder either side of a road was 3 m and the height grid is 4 m, so a kerb could sit on the
+  slope. 6.5 m out of town (terrain.js `shoulder`): the worst tilt across the Carn Road went from 0.42 to 0.09.
+- **Found while building it**: the tunnel's mouths came out 30 m above the tunnel (a junction takes the ground round it; the
+  mountain): a node can now be given its level. The pier and the beach huts stood on a 15 m cliff: the beach did not reach the pier.
+  Plane crashes are kept out of the tunnel (the ground beside it is the mountain over it).
+- **Easter eggs**: a police car cut in chalk on the west face of the Black Carn, a shipwreck under the headland, the smugglers' cave,
+  the summit cairn, trig point and sign, a giant sandcastle, a giant rubber duck bobbing in the harbour; at night, the lighthouse's
+  beam going round, and something in the tarn.
+- **Not in the daily challenges** (`noDaily`): a new map in the rotation changes which map every future day falls on.
+- **Hospital, fire station, police station** measured from the town, not the mountain in the middle (`landmarkCentre`): the police
+  station in the old town, the fire station on the Cliff Road between the two towns, the hospital just up Moor Road. Nothing is
+  built up the hill from Top Road; with houses there the hospital and the police station were both out on the moor.
+- Builds in about 7 s; 1,163 buildings, 152 roads. tests/seaside.js draws the plan (`draw`), moves you (`tp`), drives (`drive`), takes
+  a still from anywhere (`view`) and measures every road (`grades`).
+- **A police station on every map** (game/landmarks.js PoliceStation): *"a police station on every map"*. Two storeys of grey and
+  blue, POLICE across the front, a blue lamp over the door, a car park, a flagpole; a shield on the minimap. Placed after the hospital
+  and the fire station, 240 m from either, so they keep their places. Its walls are a box a storey high for each floor: the fires'
+  building list takes boxes over 6 m and picks the day's fire by its place in that list. Today's city fire daily, with the station and
+  without (`window.__noPoliceStation`): the same building (82, -369), 3,484 buildings in the list both times.
+- **Tree crowns are not solid**: *"tree foliage not solid"*. The trunk stops you; the crown is there for nothing but Air Rescue keeping
+  its landings out from under trees. `window.__solidCrowns` for the old crowns.
+- Voice pack: Saltmouth's road and area names recorded, and the lockdown lines.
+- Checked before the push: city, Wexbury, Haldon, today's daily (city, fire) and Saltmouth, 30 s each at 0, 2 and 5 stars: 0 errors.
+- Still to do, asked for later: boats, and vehicles blowing up.

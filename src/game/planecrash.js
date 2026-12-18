@@ -144,7 +144,8 @@ export class PlaneCrash {
     const g = this.game, cam = g.camera, gr = g.graph, em = g.emergency;
     for (let k = 0; k < 400; k++) {
       const e = gr.edges[Math.floor(Math.random() * gr.edges.length)];
-      if (!e || e.dead || e.cut || e.elevated || e.length < 40 || e.width < 6) continue;
+      // Not in Saltmouth's tunnel: the ground "beside" it is the mountain over it, and no engine gets up there.
+      if (!e || e.dead || e.cut || e.elevated || e.tunnel || e.length < 40 || e.width < 6) continue;
       const q = gr.pointAt(e, 10 + Math.random() * (e.length - 20)), side = Math.random() < 0.5 ? 1 : -1;
       const off = road ? Math.random() * e.width * 0.3 : e.width * 0.5 + 12 + Math.random() * 10;
       const x = q.x - q.tz * side * off, z = q.z + q.tx * side * off;

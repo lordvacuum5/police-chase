@@ -349,7 +349,10 @@ export function addCanopy(world, x, z, ground, cy, ch, w) {
   if (top - bottom < 0.5) return;
   const hh = (top - bottom) * 0.5;
   const hw = w * 0.35;
-  addStaticBox(world, x, ground + bottom + hh, z, hw, hh, hw, GROUP.CANOPY);
+  // Hit by nothing: "tree foliage not solid", the trunk only. Still there for Air Rescue to keep its landings out from under the trees
+  // (game/airrescue.js reads what a collider is, not what it hits). `window.__solidCrowns` for the old solid crowns.
+  const solid = typeof window !== 'undefined' && window.__solidCrowns;
+  addStaticBox(world, x, ground + bottom + hh, z, hw, hh, hw, GROUP.CANOPY, 0, solid ? 0xFFFF : 0);
 }
 
 /**

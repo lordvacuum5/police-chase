@@ -31,7 +31,7 @@ import { DRIVE_SIDE, LANES } from '../world/roadgraph.js';
 import { groups, GROUP } from '../physics/world.js';
 
 /** Which maps have traffic. */
-export const TRAFFIC_MAPS = ['haldon', 'wexbury', 'city'];
+export const TRAFFIC_MAPS = ['haldon', 'wexbury', 'city', 'seaside'];
 /** How many cars, and the ring round the players they live in, m. */
 // Five more than the first trial's twelve, paid for by five fewer police
 // cars at five stars (Dispatcher.PACK_CAP 30 -> 25).
@@ -122,7 +122,7 @@ const _spurs = new WeakMap();
 export function spurNodes(gr) {
   let out = _spurs.get(gr);
   if (out && out.edges === gr.edges.length) return out.nodes;
-  const live = (e) => !e.cut && !e.quarry;
+  const live = (e) => !e.cut && !e.quarry && !e.noTraffic;
   const deg = new Map();
   for (const n of gr.nodes) {
     let k = 0;
@@ -172,7 +172,9 @@ export function trafficPaint(id) {
  * made on them too. Now they are only taken where the motorway saves a good deal, and no car is made on one (tests/crowds.js).
  */
 const RAMP_COST = 2.5;
-const rampDear = (e) => (e.kind === 'ramp' ? RAMP_COST : 1);
+// And kept off a road a map says is not for them (Saltmouth's Carn Road: "ideally there wouldn't be really any civilian cars going up
+// there"), unless there is no other way at all.
+const rampDear = (e) => (e.kind === 'ramp' ? RAMP_COST : e.noTraffic ? 40 : 1);
 /** A car up on the motorway goes somewhere else up there this often (Traffic._route). */
 const STAY_UP = 0.8;
 /** A gliding car this near another going its way, m, takes that one's pace; this near, stops (Traffic._queue). */

@@ -806,6 +806,12 @@ class Game {
     this.sun = sun;
   }
 
+  /** Where you start: where the map says (Saltmouth's harbour, world/seaside.js), else the middle-south of it as always. */
+  _startNode() {
+    const sa = (this.world && this.world.__map && this.world.__map.startAt) || { x: 0, z: -240 };
+    return this.graph.nearestNode(sa.x, sa.z);
+  }
+
   _initEffects() {
     this.skids = new SkidMarks(this.scene, 2600);
     this.lights = new LightBars(this.scene, LOCK_LIMIT_PC + 8);
@@ -861,7 +867,7 @@ class Game {
         // The repair station where it is on the map any other day, which is placed from the ordinary start, not the
         // route's: "why is the repair station in a different place on the daily challenge? ... It just is more open for
         // bugs, and then people get confused." (Garage._siteSearch.)
-        this.garageFrom = this._placeOnRoad(this.graph.nearestNode(0, -240));
+        this.garageFrom = this._placeOnRoad(this._startNode());
         return;
       }
       d.dispose();
@@ -870,7 +876,7 @@ class Game {
     let place = null;
     for (let i = 0; i < 40 && !place; i++) {
       const node = i === 0
-        ? this.graph.nearestNode(0, -240)
+        ? this._startNode()
         : this.graph.randomNode(this.rng, 'street');
       place = this._placeOnRoad(node);
     }
@@ -2869,7 +2875,7 @@ class Game {
     const mins = Math.round(secs / 60);
     const long = secs >= 90 ? `${mins}-minute` : `${Math.max(10, Math.round(secs / 10) * 10)}-second`;
     const id = this.mapDef && this.mapDef.id;
-    const where = id === 'wexbury' ? 'across Wexbury' : id === 'haldon' ? 'around Haldon Vale' : 'through Ashfield';
+    const where = id === 'wexbury' ? 'across Wexbury' : id === 'haldon' ? 'around Haldon Vale' : id === 'seaside' ? 'around Saltmouth' : 'through Ashfield';
     const lock = h.lockdown ? ' during a lockdown' : '';
     const head = how === 'busted' ? `Driver arrested after ${long} police chase ${where}${lock}`
         : `Driver escapes police after ${long} chase ${where}${lock}`;

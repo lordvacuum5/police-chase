@@ -51,7 +51,7 @@ function roundCorners(pts, radius) {
 }
 
 /** Map tags a road keeps when stitching splits it -- see stitchCrossings. */
-const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name'];
+const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder'];
 
 /**
  * How far behind the car a route's lead-in starts -- see _pathAhead.

@@ -1636,7 +1636,7 @@ export function drawPlaceIcon(ctx, x, y, kind, k = 1) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
-  ctx.fillStyle = kind === 'hospital' ? '#1d4fa0' : '#c4161c';
+  ctx.fillStyle = kind === 'hospital' ? '#1d4fa0' : kind === 'police' ? '#13295c' : '#c4161c';
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -1648,6 +1648,19 @@ export function drawPlaceIcon(ctx, x, y, kind, k = 1) {
     ctx.fillRect(-7, -8, 4, 16);
     ctx.fillRect(3, -8, 4, 16);
     ctx.fillRect(-7, -2, 14, 4);
+  } else if (kind === 'police') {
+    // The police station (game/landmarks.js): a white shield, a blue star on it.
+    ctx.beginPath();
+    ctx.moveTo(0, -9); ctx.lineTo(8, -6); ctx.quadraticCurveTo(8, 5, 0, 10); ctx.quadraticCurveTo(-8, 5, -8, -6); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#13295c';
+    ctx.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 2 : 4.6;
+      ctx[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
   } else {
     // A fire helmet from the side: the dome, the long brim swept back, the badge.
     ctx.beginPath();

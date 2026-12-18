@@ -1,0 +1,803 @@
+// Saltmouth: a British seaside town and the mountain behind it. The plan (where everything goes) is world/seasideplan.js, the
+// towns and what is in them world/seasidetown.js; this builds the ground, the sea, the roads, the tunnels and the railway, on the
+// same machinery as Wexbury (world/wexbury.js), whose pieces it borrows.
+//
+// "I want it to be quite cramped, if you know what I mean. Because all our other maps are pretty big ... they're kind of based on
+// American stuff, they're all very big, but I want to have like tight little alleyways." And: "I want the map to be like probably as
+// big as the US map ... Just lots of cool little stuff ... I want to focus on the like kind of the naturalness of it all."
+
+import * as THREE from 'three';
+import { chunkMesh } from './chunks.js';
+import { groundDetail } from './groundtex.js';
+import { RoadGraph } from './roadgraph.js';
+import { approachesAt, addNodeWedges } from './junctions.js';
+import { GROUP, addStaticBox, RAPIER, groups } from '../physics/world.js';
+import { makeRng, clamp, lerp, TAU, smoothstep } from '../util/math.js';
+import {
+  WORLD_HALF, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE, paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, DRAW_ORDER,
+  buildGround, buildRoadMeshes, MeshBuilder, vertexColorMaterial, LIFT, ROAD_OVER, PAVE_OVER, trueDepth,
+} from './common.js';
+import { buildHeightGrid, addHeightfield, buildTerrainMesh, liftMesh, HILL_SINK } from './terrain.js';
+import { makeClearMask, markLine, buildRailTrack, Railway } from './countryextras.js';
+import { rippleNormals } from './citygen.js';
+import { planStation, stationFlatten, stationSurfaces, buildStation, stationStop } from './station.js';
+import { Line, Placed } from './wexbury.js';
+import {
+  SEA, baseHeight, coastZ, seaward, beachAt, planRoads, planRail, railProfile, TUNNEL, TUNNEL_Y, SHELF, TARN, EAST_PAD, vnoise,
+} from './seasideplan.js';
+import {
+  planHarbour, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
+} from './seasidetown.js';
+
+/** The Carn Tunnel: its walls' distance out from the middle, its roof's height over the road, the slot cut for it, m. */
+const TUN_WALL = 5.4, TUN_ROOF = 6.8, TUN_SLOT = 9;
+/** The railway's tunnels, the same. */
+const RAIL_WALL = 3.6, RAIL_ROOF = 6.4, RAIL_SLOT = 7;
+/** The tarn: its water under the shelf, and how deep at the middle. */
+const TARN_DOWN = 0.9, TARN_D = 3.5;
+/** The railway's bed, m. */
+const RAIL_W = 6;
+/** Off the map's edge the ground is drawn this far, from the plan, so the hills and the sea go on. */
+const BEYOND = 2600;
+
+export function buildSeaside(sim, scene, seed = 61724) {
+  const T0 = performance.now(), TM = {};
+  const rng = makeRng(seed);
+  const graph = new RoadGraph(48);
+  const H = WORLD_HALF;
+  const N = Math.ceil(H * 2);
+  const surface = new Uint8Array(N * N);
+  const ctx = { sim, scene, rng, graph, surface, lrng: makeRng(seed + 777), xrng: makeRng(seed + 7919), props: [] };
+  const base = baseHeight;
+  ctx.base = base;
+
+  // ---------------------------------------------------------------- roads
+  TM.roads = performance.now();
+  const plan = planRoads(makeRng(seed + 5));
+  const nodeAt = new Map();
+  const node = (p) => {
+    const k = `${Math.round(p.x)},${Math.round(p.z)}`;
+    let n = nodeAt.get(k);
+    if (!n) { n = graph.addNode(p.x, p.z); nodeAt.set(k, n); }
+    return n;
+  };
+  for (const r of plan) {
+    const pts = [];
+    for (const p of r.pts) if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.z - pts[pts.length - 1].z) > 0.8) pts.push(p);
+    if (pts.length < 2) continue;
+    const a = node(pts[0]), b = node(pts[pts.length - 1]);
+    if (a === b) continue;
+    const e = graph.addEdge(a, b, r.kind, pts.slice(1, -1), { width: r.width });
+    e.name = r.name;
+    e.tag = r.tag;
+    if (r.maxGrade) e.maxGrade = r.maxGrade;
+    // "Ideally there wouldn't be really any civilian cars going up there" (game/traffic.js keeps off them). Steeper than the
+    // other maps' roads, as a mountain road is.
+    if (r.tag === 'carn') { e.noTraffic = true; e.maxGrade = 0.12; }
+    // Level through the mountain.
+    if (r.tag === 'tunnel') { e.noTraffic = true; e.tunnel = true; e.maxGrade = 0.002; }
+    // Flat well past the kerb out of town (terrain.js): on a 4 m grid a 3 m shoulder left the outside of a hairpin 3 m lower than
+    // its inside.
+    e.shoulder = r.tag === 'town' || r.tag === 'fore' || r.tag === 'esplanade' || r.tag === 'cove' || r.tag === 'quay' ? 4.5 : 6.5;
+  }
+  // The railway's line, before the station is looked for along it: its level worked out from the ground (seasideplan.js).
+  const railPts = planRail();
+  const rprof = railProfile(railPts);
+  ctx.rail = new Line(railPts, 'rail');
+  // No station: the line's only straight stretch long enough for one is out on the moor, nowhere near a road (planStation put it
+  // there, with no road to it).
+  ctx.station = null;
+  graph.trimStubs = 30;
+  graph.finalise();
+  // A point every 6 m along every road (as Wexbury), so each lies on the hills.
+  for (const e of graph.edges) {
+    e.coarse = e.segs.map((g) => ({ a: g.a, b: g.b, len: g.len, start: g.start }));
+    const out = [e.points[0]];
+    for (let k = 0; k < e.points.length - 1; k++) {
+      const p = e.points[k], q = e.points[k + 1], n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / 6);
+      for (let m = 1; m < n; m++) out.push({ x: lerp(p.x, q.x, m / n), z: lerp(p.z, q.z, m / n) });
+      out.push(q);
+    }
+    if (out.length !== e.points.length) graph.setEdgePoints(e, out);
+  }
+  graph._buildIndex();
+  if (ctx.station && ctx.station.mouth) {
+    ctx.station.road = graph.edges.find((e) => !e.dead && (e.a === ctx.station.mouth.id || e.b === ctx.station.mouth.id)) || null;
+    if (ctx.station.road) { ctx.station.road.station = true; ctx.station.road.name = 'Station Road'; }
+  }
+  for (const e of graph.edges) if (!e.dead && !e.name) e.name = 'Back Lane';
+  // The tunnel's two mouths at its level, whatever the mountain round them is (terrain.js buildHeightGrid reads `level`).
+  for (const e of graph.edges) if (!e.dead && e.tunnel) { graph.nodes[e.a].level = TUNNEL_Y; graph.nodes[e.b].level = TUNNEL_Y; }
+  ctx.roadsMs = Math.round(performance.now() - TM.roads);
+
+  // ---------------------------------------------------------------- the tunnels
+  // The Carn Tunnel, from where the mountain over it is high enough each end.
+  const z0 = TUNNEL.a.z;
+  const high = (x) => Math.min(base(x, z0 - 11), base(x, z0), base(x, z0 + 11)) > TUNNEL_Y + TUN_ROOF + 7;
+  let pa = TUNNEL.a.x, pb = TUNNEL.b.x;
+  while (pa < pb - 40 && !high(pa)) pa += 4;
+  while (pb > pa + 40 && !high(pb)) pb -= 4;
+  const roadPts = [];
+  for (let x = pa; x <= pb + 0.01; x += 4) roadPts.push({ x, z: z0 });
+  const bores = [new Bore(roadPts, roadPts.map(() => TUNNEL_Y), { half: TUN_WALL, roof: TUN_ROOF, slot: TUN_SLOT, kind: 'road', name: 'CARN TUNNEL' })];
+  const roadBore = bores[0];
+  // The railway's, where seasideplan.js put them; those at the line's ends go out through the map's edge, open only inward.
+  for (const [k0, k1] of rprof.tunnels) {
+    const pts = railPts.slice(k0, k1 + 1), ys = Array.from(rprof.ys.slice(k0, k1 + 1));
+    bores.push(new Bore(pts, ys, { half: RAIL_WALL, roof: RAIL_ROOF, slot: RAIL_SLOT, kind: 'rail', open: [k0 > 0, k1 < railPts.length - 1] }));
+  }
+  ctx.bores = bores;
+  const railBores = bores.filter((b) => b.kind === 'rail');
+  const inRailBore = (x, z) => railBores.some((b) => b.contains(x, z, b.slot));
+  ctx.inRailBore = inRailBore;
+
+  // ---------------------------------------------------------------- the railway's crossings: none planned, but measured
+  const L = ctx.rail;
+  const cross = [];
+  for (const e of graph.edges) {
+    if (e.dead || e.cut) continue;
+    for (const sg of e.segs) {
+      for (const c of L.crossings([sg.a, sg.b])) {
+        if (inRailBore(c.x, c.z)) continue;
+        const sx = sg.b.x - sg.a.x, sz = sg.b.z - sg.a.z, sl = Math.hypot(sx, sz) || 1;
+        const r = L.at(c.s);
+        if (cross.some((o) => Math.abs(o.s - c.s) < 3)) continue;
+        cross.push({ s: c.s, edge: e.id, along: sg.start + c.t * sg.len, x: c.x, z: c.z, rdx: sx / sl, rdz: sz / sl, qx: r.dx, qz: r.dz, width: e.width, sin: Math.sqrt(Math.max(0.05, 1 - c.cos * c.cos)) });
+      }
+    }
+  }
+  cross.sort((a, b) => a.s - b.s);
+  const rail = { points: L.points, sAt: L.sAt, cross, line: L };
+  if (ctx.station) rail.stops = [stationStop(ctx.station)];
+  const railLine = { points: L.points, width: RAIL_W, grade: 0.05, cross, fixedProf: Float32Array.from(rprof.ys) };
+
+  // ---------------------------------------------------------------- the ground
+  TM.grid = performance.now();
+  const cove = coastZ(820);
+  const flatten = [
+    { x: SHELF.x, z: SHELF.z, r: SHELF.r, fade: 40, h: TUNNEL_Y },
+    { x: EAST_PAD.x, z: EAST_PAD.z, r: EAST_PAD.r, fade: 30, h: TUNNEL_Y },
+    { x: -650, z: coastZ(-650) - 20, r: 40, fade: 40, h: SEA + 1.9 },
+    { x: 822, z: cove - 14, r: 26, fade: 24, h: SEA + 1.8 },
+  ];
+  if (ctx.station) flatten.push(...stationFlatten(ctx.station));
+  // A road claims nothing inside a tunnel (the slot is cut level after), nor the railway inside its.
+  const skipClaim = (e, x, z) => e.tunnel && roadBore.contains(x, z, TUN_SLOT + 2);
+  const skipLine = (x, z) => inRailBore(x, z);
+  // The cliffs: left as steep as they are, not graded into banks.
+  const keep = (x, z) => Math.abs(seaward(x, z)) < 18 && beachAt(x) < 0.45;
+  // The old town's junctions evened out so no lane is steeper than 1 in 5 (it was 36% up Old Bakehouse Steps): the hill is
+  // steeper than that, so the lanes cut into it and the rows stand on banks, as a town on a hill does.
+  const relax = (e) => (e.tag === 'town' || e.tag === 'fore' || e.tag === 'cove' ? 0.14 : 0);
+  const hgrid = buildHeightGrid(base, { half: H, graph, flatten, lines: [railLine], skipClaim, skipLine, keep, relax });
+  ctx.grid = hgrid;
+  TM.carve = performance.now();
+  const mark = new Uint8Array(hgrid.n * hgrid.n);
+  for (const b of bores) b.carve(hgrid, mark);
+  carveTarn(hgrid);
+  // What is drawn: the mountain over the tunnels, where the ground the cars are on is the slot cut through it.
+  const V = Float32Array.from(hgrid.H);
+  for (const b of bores) for (const [k, v] of b.keep) V[k] = v;
+  const visual = { n: hgrid.n, half: hgrid.half, step: hgrid.step, H: V, at: (x, z) => gridAt(hgrid.n, hgrid.half, hgrid.step, V, x, z) };
+  addHeightfield(sim.world, hgrid);
+  // And a net over each tunnel, as the heightfield is under everything else: a car on the mountain over one is held up by it.
+  for (const b of bores) addLid(sim.world, b, visual, mark);
+
+  // ---------------------------------------------------------------- the harbour's arms and the pier: ground over the sea
+  const harbour = planHarbour(ctx, hgrid);
+  ctx.harbour = harbour;
+  const deckAt = harbour.deckAt;
+  const at = (x, z) => Math.max(hgrid.at(x, z), deckAt(x, z));
+  ctx.at = at;
+  ctx.deckAt = deckAt;
+  const tarnLevel = TUNNEL_Y - TARN_DOWN;
+  const waterAt = (x, z) => {
+    if (Math.abs(x - TARN.x) < TARN.r + 6 && Math.abs(z - TARN.z) < TARN.r + 6 && hgrid.at(x, z) < tarnLevel) return tarnLevel;
+    if (seaward(x, z) > -70 && hgrid.at(x, z) < SEA) return SEA;
+    return null;
+  };
+  ctx.waterAt = waterAt;
+  ctx.water = { levelAt: waterAt, fordAt: () => false };
+  ctx.tarnLevel = tarnLevel;
+
+  // ---------------------------------------------------------------- surfaces
+  TM.surfaces = performance.now();
+  makeClearMask(ctx);
+  markLine(ctx, rail.points, 15, 1);
+  ctx.passages = planPassages(ctx);
+  paintSurfaces(ctx);
+  rasteriseRoads(graph, surface);
+  if (ctx.station) stationSurfaces(ctx, ctx.station, markLine, 1);
+  // The harbour's quay and the shelf's car park, paved.
+  paintDisc(surface, -650, coastZ(-650) - 22, 24, SURF_PAVED);
+  paintDisc(surface, SHELF.x + 30, SHELF.z + 36, 20, SURF_ROAD);
+  ctx.surfAt = makeSurfaceAt(surface);
+  const kerbAt = makeHeightAt(surface, PAVE_OVER, ROAD_OVER);
+  const heightAt = (x, z) => at(x, z) + kerbAt(x, z);
+  // For something at height `y`: on the mountain over a tunnel, the mountain, not the road in the tunnel under it; well under the
+  // pier or a harbour arm, the sea floor.
+  const heightAtY = (x, z, y) => {
+    const dk = deckAt(x, z), g = hgrid.at(x, z);
+    if (dk > -Infinity && y < dk - 1.4) return g;
+    const v = visual.at(x, z);
+    if (v > g + 2 && y > (v + g) * 0.5) return v;
+    return at(x, z) + kerbAt(x, z);
+  };
+
+  // ---------------------------------------------------------------- what is drawn
+  buildGround(ctx);
+  // A wall at the heightfield's edge, high enough for the hills: the plate's own is 8 m, and the ground here is higher at the edges.
+  for (const [cx, cz, hx, hz] of [[0, H + 2, H + 4, 2], [0, -H - 2, H + 4, 2], [H + 2, 0, 2, H + 4], [-H - 2, 0, 2, H + 4]]) {
+    addStaticBox(sim.world, cx, 300, cz, hx, 320, hz, GROUP.BUILDING);
+  }
+  const meshes = [];
+  TM.terrain = performance.now();
+  meshes.push(...buildTerrain(ctx, visual, mark));
+  TM.roadMeshes = performance.now();
+  const [tarmac, markings, kerbs, wear] = buildRoadMeshes(ctx);
+  const lifted = liftRoads(ctx, [tarmac, markings, kerbs]);
+  meshes.push(trueDepth(chunkMesh(lifted[0], 300), DRAW_ORDER.tarmac), chunkMesh(lifted[1], 300), trueDepth(chunkMesh(lifted[2], 300), DRAW_ORDER.tarmac + 0.3));
+  if (wear) {
+    liftMesh(wear, ctx.at, LIFT);
+    wear.material.polygonOffsetFactor = -1;
+    wear.material.polygonOffsetUnits = -2;
+    meshes.push(wear.geometry.index ? wear : chunkMesh(wear, 300));
+  }
+  meshes.push(buildPavements(ctx));
+  ctx.placed = new Placed();
+  TM.tunnels = performance.now();
+  for (const b of bores) meshes.push(...b.build(sim.world, visual));
+  TM.town = performance.now();
+  meshes.push(...buildHarbour(ctx));
+  meshes.push(...buildSeafront(ctx));
+  meshes.push(...buildLandmarks(ctx));
+  meshes.push(...buildTown(ctx));
+  if (ctx.station) meshes.push(...buildStation(ctx, ctx.station));
+  TM.rocks = performance.now();
+  meshes.push(...buildRocks(ctx));
+  const eggs = buildEggs(ctx);
+  meshes.push(...eggs.meshes);
+  const water = buildWater(ctx);
+  meshes.push(water);
+  TM.trees = performance.now();
+  meshes.push(...buildTrees(ctx));
+  meshes.push(buildRailTrack(ctx, rail));
+  for (const m of meshes) if (m) scene.add(m);
+  const railway = new Railway(ctx, rail, scene);
+  ctx.buildMs = Math.round(performance.now() - T0);
+  const dark = new TunnelDark(bores.filter((b) => b.kind === 'road'));
+
+  // The minimap's water: the sea's edge, and the tarn.
+  const seaPoly = [];
+  for (let x = -1560; x <= 1560; x += 20) seaPoly.push({ x, z: coastZ(x) + 2 });
+  seaPoly.push({ x: 1560, z: 1600 }, { x: -1560, z: 1600 });
+  const tarnPoly = Array.from({ length: 32 }, (_, k) => ({ x: TARN.x + Math.cos(k / 32 * TAU) * (TARN.r - 3), z: TARN.z + Math.sin(k / 32 * TAU) * (TARN.r - 3) }));
+  const fells = [
+    { name: 'Hawk Fell', x: -1000, z: -900, r: 380 }, { name: 'Gull Crag', x: 930, z: -760, r: 330 }, { name: 'Raven Pike', x: -450, z: -1150, r: 240 },
+  ];
+  return {
+    graph,
+    surface,
+    surfaceAt: makeSurfaceAt(surface),
+    heightAt,
+    heightAtY,
+    terrainAt: at,
+    relief: hgrid.max - Math.min(0, hgrid.min) + 4,
+    meshes,
+    bounds: H,
+    hills: [{ name: 'the Black Carn', x: 160, z: -470, r: 420, h: 300 }, ...fells],
+    // Where you start, and the repair station is found from: by Saltmouth's harbour, not up the mountain (main.js).
+    startAt: { x: -640, z: 300 },
+    // The hospital, the fire station and the police station measured from the town, not from the mountain (game/landmarks.js).
+    landmarkCentre: { x: -620, z: 380 },
+    areas: [
+      { name: 'Saltmouth harbour', x: -650, z: 360, r: 110 },
+      { name: 'the pier', x: harbour.pier.x, z: harbour.pier.z0 + 80, r: 90 },
+      { name: 'the old town', x: -580, z: 180, r: 170 },
+      { name: 'Saltmouth', x: -700, z: 200, r: 460 },
+      { name: 'Gull Cove', x: 800, z: 340, r: 170 },
+      { name: 'the Carn Tunnel', x: (pa + pb) / 2, z: z0, r: 230 },
+      { name: 'Carn Tarn', x: TARN.x, z: TARN.z, r: 110 },
+      { name: 'the Carn Road', x: -400, z: -110, r: 220 },
+      { name: 'the Carn Road', x: 620, z: -130, r: 220 },
+      { name: 'the Cliff Road', x: 160, z: 860, r: 260 },
+      { name: 'Saltmouth Head', x: -1360, z: 700, r: 220 },
+      { name: 'the Black Carn', x: 160, z: -470, r: 420 },
+      { name: 'Blackmoor', x: 0, z: -1050, r: 420 },
+      ...fells,
+    ],
+    outskirts: { r: 99999, name: 'the moor' },
+    parked: [],
+    driveStrips: [],
+    rail,
+    railway,
+    spans: [],
+    clearAt: ctx.clearAt,
+    minimapWater: { rivers: [], lakes: [seaPoly, tarnPoly] },
+    props: ctx.props,
+    inWater: (x, z, y) => { const lv = waterAt(x, z); return lv !== null && y < lv + 0.4; },
+    waterAt,
+    // For the rigs (tests/seaside.js).
+    bores: bores.map((b) => ({ kind: b.kind, a: [Math.round(b.pts[0].x), Math.round(b.pts[0].z)], b: [Math.round(b.pts[b.pts.length - 1].x), Math.round(b.pts[b.pts.length - 1].z)], len: Math.round(b.len), y: [Math.round(b.ys[0]), Math.round(b.ys[b.ys.length - 1])] })),
+    stats: {
+      buildMs: ctx.buildMs, marks: Object.fromEntries(Object.entries(TM).map(([k, v]) => [k, Math.round(v - T0)])), roadsMs: ctx.roadsMs,
+      buildings: ctx.buildingCount, railCrossings: cross.length, station: ctx.station ? { x: Math.round(ctx.station.cx), z: Math.round(ctx.station.cz), road: !!ctx.station.road } : null,
+      edges: graph.edges.filter((e) => !e.dead).length, passages: ctx.passages.length, top: Math.round(hgrid.max), eggs: eggs.names,
+    },
+    trafficCount: 30,
+    fogCull: ['roads', 'markings', 'kerbs', 'pavements', 'town', 'trees', 'road-wear', 'furniture', 'extras', 'railway', 'rocks'],
+    update: (game) => { water.userData.update(1 / 60); railway.update(game); dark.update(game); eggs.update(game); },
+    step: (dt) => railway.step(dt),
+    setNight: (on) => { railway.setNight(on); eggs.setNight(on); },
+    stopDistanceAt: (x, z, dx, dz, v) => railway.stopDistanceAt(x, z, dx, dz, v),
+  };
+}
+
+// =====================================================================
+//  The ground
+// =====================================================================
+
+/** A grid's height at (x, z), on the two triangles its cells are drawn as (terrain.js buildHeightGrid's `at`). */
+function gridAt(n, half, step, G, x, z) {
+  const fi = clamp((x + half) / step, 0, n - 1.001), fj = clamp((z + half) / step, 0, n - 1.001);
+  const i = Math.floor(fi), j = Math.floor(fj), tx = fi - i, tz = fj - j;
+  const a = G[j * n + i], b = G[j * n + i + 1], c = G[(j + 1) * n + i], d = G[(j + 1) * n + i + 1];
+  return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
+}
+
+/** The tarn, a bowl in the shelf. */
+function carveTarn(hgrid) {
+  const { n, half, step, H } = hgrid;
+  const lv = TUNNEL_Y - TARN_DOWN;
+  for (let j = 0; j < n; j++) {
+    const z = j * step - half;
+    if (Math.abs(z - TARN.z) > TARN.r + 12) continue;
+    for (let i = 0; i < n; i++) {
+      const x = i * step - half, d = Math.hypot(x - TARN.x, z - TARN.z);
+      if (d > TARN.r + 10) continue;
+      const k = j * n + i;
+      const r = d / TARN.r;
+      const floor = r < 1 ? lv - 0.4 - TARN_D * (1 - r * r) : lerp(lv - 0.4, H[k], smoothstep(TARN.r, TARN.r + 10, d));
+      H[k] = Math.min(H[k], floor);
+    }
+  }
+}
+
+/** Footways only where a seaside town has them: along the promenade (wide, on its sea side too), Fore Street, Quay Street. */
+function paintSurfaces(ctx) {
+  const { graph, surface } = ctx;
+  for (const e of graph.edges) {
+    if (e.dead) continue;
+    const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : e.name === 'Quay Street' ? 1.6 : 0;
+    if (!pave) continue;
+    for (const s of e.segs) {
+      const steps = Math.max(1, Math.ceil(s.len / 1.5));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        paintDisc(surface, lerp(s.a.x, s.b.x, t), lerp(s.a.z, s.b.z, t), e.width * 0.5 + pave, SURF_PAVED);
+      }
+    }
+    e.pave = pave;
+  }
+}
+
+function slopeAt(at, x, z) {
+  const d = 4;
+  return Math.hypot(at(x + d, z) - at(x - d, z), at(x, z + d) - at(x, z - d)) / (2 * d);
+}
+
+const NEAR_ROAD_OFF = [0, 0, 5, 0, -5, 0, 0, 5, 0, -5, 4, 4, -4, 4, 4, -4, -4, -4];
+
+/** The colour of the ground: sand on the beaches, rock on the crags and cliffs, heather and bracken high up, grass below. */
+function groundColour(at, x, z, y, c) {
+  const sd = seaward(x, z);
+  if (y < SEA + 0.25 && sd > -90) { c.setHSL(0.11, 0.30, Math.max(0.16, 0.40 - (SEA - y) * 0.04)); return; }
+  const sl = slopeAt(at, x, z);
+  const n1 = vnoise(x, z, 60, 7), n2 = vnoise(x, z, 23, 9);
+  if (sd > -46 && beachAt(x) > 0.35 && y < SEA + 4.2) { c.setHSL(0.12, 0.42, 0.60 + n2 * 0.07); return; }
+  if (sl > 0.75 || (sd > -22 && beachAt(x) < 0.4 && sl > 0.42)) { c.setHSL(0.08, 0.05 + n1 * 0.05, 0.34 + n2 * 0.13); return; }
+  if (y > 250) { c.setHSL(0.07 + n1 * 0.04, 0.10 + n2 * 0.08, 0.34 + n1 * 0.1); if (sl > 0.5) c.offsetHSL(0, -0.05, 0.06); return; }
+  if (y > 125) {
+    const t = smoothstep(125, 220, y);
+    // Heather and bracken, browner the higher.
+    c.setHSL(lerp(0.2, 0.07, t) + n1 * 0.03, lerp(0.32, 0.24, t) + n2 * 0.06, lerp(0.26, 0.25, t) + n2 * 0.05);
+    if (sl > 0.5) c.offsetHSL(-0.04, -0.12, 0.06);
+    return;
+  }
+  c.setHSL(0.22 + n1 * 0.06, 0.34 + n2 * 0.08, 0.26 + vnoise(x, z, 45, 3) * 0.06);
+  if (sl > 0.5) c.offsetHSL(-0.06, -0.12, 0.05);
+}
+
+function buildTerrain(ctx, visual, mark) {
+  const sf = ctx.surfAt, n = visual.n, half = visual.half, step = visual.step;
+  const nearRoad = (x, z) => {
+    for (let k = 0; k < NEAR_ROAD_OFF.length; k += 2) {
+      const v = sf(x + NEAR_ROAD_OFF[k], z + NEAR_ROAD_OFF[k + 1]);
+      if (v === SURF_ROAD || v === SURF_PAVED) return 0.45;
+    }
+    return 0;
+  };
+  // Not under the tunnels' portals: the mountain over the tunnel meets the cutting there, and between them it stood across the
+  // mouth. The portal is built over the gap.
+  const cell = (x, z) => mark[Math.round((z + half) / step) * n + Math.round((x + half) / step)];
+  const skip = (x0, z0, x1, z1) => {
+    const a = cell(x0, z0), b = cell(x1, z0), c = cell(x0, z1), d = cell(x1, z1);
+    return (a === 1 || b === 1 || c === 1 || d === 1) && (a === 2 || b === 2 || c === 2 || d === 2);
+  };
+  const colour = (x, z, y, c) => groundColour(visual.at, x, z, y, c);
+  const TILE = 300, TILE_FAR = 450, H = WORLD_HALF;
+  const terrain = new THREE.Group();
+  terrain.name = 'terrain';
+  for (let x0 = -H; x0 < H; x0 += TILE) {
+    for (let z0 = -H; z0 < H; z0 += TILE) {
+      const patch = { x0, z0, size: TILE }, cx = x0 + TILE / 2, cz = z0 + TILE / 2;
+      const lod = new THREE.LOD();
+      lod.position.set(cx, 0, cz);
+      for (const [st, dist] of [[4, 0], [12, TILE_FAR]]) {
+        const m = buildTerrainMesh(visual, colour, st, st > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, st === 4 ? skip : null);
+        m.renderOrder = DRAW_ORDER.ground;
+        m.position.set(-cx, 0, -cz);
+        lod.addLevel(m, dist);
+      }
+      terrain.add(lod);
+    }
+  }
+  // Beyond the edge: the same ground from the plan, the hills going on, and the sea floor under the sea.
+  const beyond = { half: BEYOND, at: (x, z) => baseHeight(x, z) };
+  const ring = buildTerrainMesh(beyond, (x, z, y, c) => groundColour(baseHeight, x, z, y, c), 20, null, H);
+  ring.name = 'terrain-edge';
+  ring.renderOrder = DRAW_ORDER.ground;
+  return [terrain, ring];
+}
+
+function liftRoads(ctx, meshes) {
+  const pull = { roads: [-3, -6], kerbs: [-5, -10], markings: [-7, -14] };
+  for (const m of meshes) {
+    liftMesh(m, ctx.at, LIFT);
+    m.material = m.material.clone();
+    m.material.depthFunc = THREE.LessEqualDepth;
+    m.material.polygonOffset = true;
+    const [f, u] = pull[m.name] || [-3, -6];
+    m.material.polygonOffsetFactor = f;
+    m.material.polygonOffsetUnits = u;
+  }
+  return meshes;
+}
+
+function buildPavements(ctx) {
+  const { graph } = ctx;
+  const b = new MeshBuilder();
+  for (const e of graph.edges) if (e.pave && !e.dead) b.addRibbon(e.points, e.width + e.pave * 2, KERB_H, e.tag === 'esplanade' ? 0x8f877a : PALETTE.pavement);
+  for (const n of graph.nodes) {
+    const app = approachesAt(graph, n).filter((a) => a.edge && a.edge.pave);
+    if (app.length) addNodeWedges(b, n, app, (e) => e.width * 0.5 + e.pave, KERB_H - 0.001, PALETTE.pavement);
+  }
+  const mesh = new THREE.Mesh(b.build(), vertexColorMaterial({ depthWrite: false }));
+  mesh.renderOrder = DRAW_ORDER.pavement;
+  liftMesh(mesh, ctx.at, 0.05);
+  mesh.name = 'pavements';
+  groundDetail(mesh, 'tarmac');
+  mesh.receiveShadow = true;
+  return chunkMesh(mesh, 250);
+}
+
+// =====================================================================
+//  The sea and the tarn
+// =====================================================================
+
+function buildWater(ctx) {
+  const pos = [], uv = [], idx = [];
+  // The sea: one sheet from the shore out past the edge of the world, under the land wherever the land is higher.
+  let zMin = Infinity;
+  for (let x = -BEYOND; x <= BEYOND; x += 10) zMin = Math.min(zMin, coastZ(x));
+  const quad = (x0, z0, x1, z1, y) => {
+    const b = pos.length / 3;
+    pos.push(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1);
+    uv.push(x0 / 30, z0 / 30, x1 / 30, z0 / 30, x1 / 30, z1 / 30, x0 / 30, z1 / 30);
+    idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+  };
+  for (let x = -BEYOND; x < BEYOND; x += 400) for (let z = zMin - 20; z < BEYOND; z += 400) quad(x, z, x + 400, Math.min(BEYOND, z + 400), SEA);
+  // The tarn.
+  const b0 = pos.length / 3, NT = 40;
+  pos.push(TARN.x, ctx.tarnLevel, TARN.z); uv.push(TARN.x / 30, TARN.z / 30);
+  for (let k = 0; k <= NT; k++) {
+    const a = (k / NT) * TAU, x = TARN.x + Math.cos(a) * (TARN.r + 3), z = TARN.z + Math.sin(a) * (TARN.r + 3);
+    pos.push(x, ctx.tarnLevel, z); uv.push(x / 30, z / 30);
+  }
+  for (let k = 0; k < NT; k++) idx.push(b0, b0 + 2 + k, b0 + 1 + k);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const normalMap = rippleNormals();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x1d4a5e, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9,
+    normalMap, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.1, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.name = 'sea';
+  mesh.receiveShadow = true;
+  mesh.userData.update = (dt) => { normalMap.offset.y -= dt * 0.01; normalMap.offset.x += dt * 0.004; };
+  return mesh;
+}
+
+// =====================================================================
+//  Tunnels
+// =====================================================================
+
+/**
+ * A tunnel along a line of points, each with the level of the road or railway at it: a slot cut through the ground at that level
+ * (the heightfield the cars and the wheels ride), the mountain kept over it for what is drawn and for a net over the slot, a lined
+ * tube with lamps in it, and a stone portal at each open end.
+ *
+ * "You have to like then drive through the mountain almost in a dark tunnel with lights in it."
+ */
+class Bore {
+  constructor(pts, ys, { half, roof, slot, kind, name = null, open = [true, true] }) {
+    this.pts = pts; this.ys = ys; this.half = half; this.roof = roof; this.slot = slot; this.kind = kind; this.name = name; this.open = open;
+    this.S = [0];
+    for (let k = 1; k < pts.length; k++) this.S.push(this.S[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+    this.len = this.S[this.S.length - 1];
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    this.box = { x0, x1, z0, z1 };
+    this.keep = new Map();
+  }
+
+  /** The nearest point of the line: { d, y, s, end } -- `end` if it is off either end of it. */
+  near(x, z) {
+    const P = this.pts;
+    let bd = Infinity, by = 0, bs = 0, bend = false;
+    for (let k = 0; k < P.length - 1; k++) {
+      const a = P[k], b = P[k + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / L2 : 0;
+      const off = (k === 0 && t < 0) || (k === P.length - 2 && t > 1);
+      t = clamp(t, 0, 1);
+      const d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+      if (d < bd) { bd = d; by = lerp(this.ys[k], this.ys[k + 1], t); bs = lerp(this.S[k], this.S[k + 1], t); bend = off; }
+    }
+    return { d: bd, y: by, s: bs, end: bend };
+  }
+
+  /** Inside it, within `r` of its line. */
+  contains(x, z, r) {
+    const B = this.box;
+    if (x < B.x0 - r || x > B.x1 + r || z < B.z0 - r || z > B.z1 + r) return false;
+    const q = this.near(x, z);
+    return !q.end && q.d <= r;
+  }
+
+  /** Cut the slot, keeping what was there; mark the cells: 1 in the slot, 2 in front of a portal. */
+  carve(hgrid, mark) {
+    const { n, half, step, H } = hgrid, m = this.slot, B = this.box, pad = m + 12;
+    const i0 = Math.max(0, Math.floor((B.x0 - pad + half) / step)), i1 = Math.min(n - 1, Math.ceil((B.x1 + pad + half) / step));
+    const j0 = Math.max(0, Math.floor((B.z0 - pad + half) / step)), j1 = Math.min(n - 1, Math.ceil((B.z1 + pad + half) / step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const x = i * step - half, z = j * step - half, q = this.near(x, z);
+        if (q.d > m) continue;
+        const k = j * n + i;
+        if (q.end) {
+          // In front of a portal, within a few metres of it.
+          const P = this.pts, e = q.s <= 0 ? P[0] : P[P.length - 1];
+          if (Math.hypot(x - e.x, z - e.z) < m + 6 && !mark[k]) mark[k] = 2;
+          continue;
+        }
+        this.keep.set(k, Math.max(H[k], q.y + this.roof + 1.5));
+        H[k] = q.y;
+        mark[k] = 1;
+      }
+    }
+  }
+
+  /** The tube, the lamps and the portals; their walls solid. */
+  build(world, visual) {
+    const P = this.pts, n = P.length, half = this.half, roof = this.roof;
+    const pos = [], col = [];
+    const c = new THREE.Color();
+    // The line, each end out to the portal's outer face where it is open.
+    const dir = (k) => {
+      const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
+    };
+    const line = P.map((p, k) => ({ x: p.x, z: p.z, y: this.ys[k], s: this.S[k], d: dir(k) }));
+    const OUT = 7;
+    if (this.open[0]) { const d = line[0].d; line.unshift({ x: P[0].x - d.x * OUT, z: P[0].z - d.z * OUT, y: this.ys[0], s: -OUT, d }); }
+    if (this.open[1]) { const d = line[line.length - 1].d; line.push({ x: P[n - 1].x + d.x * OUT, z: P[n - 1].z + d.z * OUT, y: this.ys[n - 1], s: this.len + OUT, d }); }
+    // The section: a walkway each side, the lined walls, and an arched roof: [offset across, height].
+    const wallTop = roof * 0.6;
+    const SEC = [
+      [-half + 1.2, 0.03], [-half + 1.2, 0.3], [-half, 0.3], [-half, wallTop], [-half * 0.78, roof - 0.9], [-half * 0.42, roof - 0.2], [0, roof],
+      [half * 0.42, roof - 0.2], [half * 0.78, roof - 0.9], [half, wallTop], [half, 0.3], [half - 1.2, 0.3], [half - 1.2, 0.03],
+    ];
+    // Which bit of the section each span is: walkway edge, walkway, tiles, roof.
+    const tone = (j) => (j === 0 || j === 11 ? 0x4a4845 : j === 1 || j === 10 ? 0x5a5650 : j === 2 || j === 9 ? 0xb9b4a6 : 0x55524d);
+    // Lamps every LAMP_GAP m, the light pooled round them, dark between: baked into the colours, which nothing else lights.
+    const LAMP_GAP = this.kind === 'road' ? 16 : 30;
+    const light = (s) => {
+      const f = ((s % LAMP_GAP) + LAMP_GAP) % LAMP_GAP, d = Math.min(f, LAMP_GAP - f);
+      return 0.16 + 0.84 * Math.exp(-((d / 6.5) ** 2));
+    };
+    const ptAt = (q, o, h) => [q.x - q.d.z * o, q.y + h, q.z + q.d.x * o];
+    for (let k = 0; k < line.length - 1; k++) {
+      const q0 = line[k], q1 = line[k + 1];
+      // In 4 m pieces, so the light can pool.
+      const pieces = Math.max(1, Math.round((q1.s - q0.s) / 4));
+      for (let m = 0; m < pieces; m++) {
+        const t0 = m / pieces, t1 = (m + 1) / pieces;
+        const A = { x: lerp(q0.x, q1.x, t0), z: lerp(q0.z, q1.z, t0), y: lerp(q0.y, q1.y, t0), d: q0.d };
+        const B = { x: lerp(q0.x, q1.x, t1), z: lerp(q0.z, q1.z, t1), y: lerp(q0.y, q1.y, t1), d: q1.d };
+        const s = lerp(q0.s, q1.s, (t0 + t1) / 2);
+        // Out past the mountain's face, daylight on it.
+        const day = s < 0 || s > this.len;
+        const lit = day ? 0.9 : light(s);
+        for (let j = 0; j < SEC.length - 1; j++) {
+          const [o0, h0] = SEC[j], [o1, h1] = SEC[j + 1];
+          c.setHex(tone(j)).multiplyScalar(lit);
+          const a0 = ptAt(A, o0, h0), a1 = ptAt(A, o1, h1), b0 = ptAt(B, o0, h0), b1 = ptAt(B, o1, h1);
+          pos.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
+          for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
+        }
+      }
+    }
+    // The lamps, on alternate walls.
+    const box = (x, y, z, w, h, d, rot, hex) => {
+      const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+      g.rotateY(rot); g.translate(x, y, z);
+      const p = g.attributes.position.array;
+      c.setHex(hex);
+      for (let v = 0; v < p.length; v += 3) { pos.push(p[v], p[v + 1], p[v + 2]); col.push(c.r, c.g, c.b); }
+    };
+    let side = 1;
+    for (let s = LAMP_GAP / 2; s < this.len; s += LAMP_GAP) {
+      const q = line.find((p) => p.s >= s) || line[line.length - 1];
+      const o = (half - 0.12) * side, rot = Math.atan2(q.d.x, q.d.z);
+      box(q.x - q.d.z * o, q.y + wallTop + 0.35, q.z + q.d.x * o, 0.18, 0.35, 1.4, rot, 0xffd27a);
+      side = -side;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+    const tube = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    tube.name = 'tunnel';
+    tube.castShadow = true;
+    // The walls, solid: long boxes along the straight stretches.
+    let k0 = 0;
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k0], b = line[k], turn = Math.abs(Math.atan2(a.d.x * b.d.z - a.d.z * b.d.x, a.d.x * b.d.x + a.d.z * b.d.z));
+      if (k < line.length - 1 && turn < 0.03 && b.s - a.s < 60) continue;
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
+      const dx = (b.x - a.x) / (len || 1), dz = (b.z - a.z) / (len || 1), rot = Math.atan2(dx, dz);
+      const y0 = Math.min(a.y, b.y) - 1, y1 = Math.max(a.y, b.y) + roof;
+      for (const sd of [-1, 1]) {
+        const o = (half + 0.35) * sd;
+        addStaticBox(world, mx - dz * o, (y0 + y1) / 2, mz + dx * o, 0.35, (y1 - y0) / 2, len * 0.5 + 0.4, GROUP.BUILDING, rot);
+      }
+      k0 = k;
+    }
+    const out = [tube];
+    if (this.open[0]) out.push(this._portal(world, visual, 0));
+    if (this.open[1]) out.push(this._portal(world, visual, 1));
+    return out;
+  }
+
+  /** A stone portal over the mouth: its face out past where the mountain's drawn ground stops, its piers and its arch solid. */
+  _portal(world, visual, end) {
+    const P = this.pts, n = P.length;
+    const e = end ? P[n - 1] : P[0], f = end ? P[n - 2] : P[1];
+    const l = Math.hypot(e.x - f.x, e.z - f.z) || 1, ox = (e.x - f.x) / l, oz = (e.z - f.z) / l;     // outward
+    const y = end ? this.ys[n - 1] : this.ys[0];
+    const W = this.slot + 6, D = 9, cx = e.x + ox * 2.5, cz = e.z + oz * 2.5, rot = Math.atan2(ox, oz);
+    // As high as the mountain over the block, and a little over.
+    let top = y + this.roof + 2;
+    for (let a = -W; a <= W; a += 2) for (let b = -D / 2; b <= D / 2; b += 2) top = Math.max(top, visual.at(cx + ox * b - oz * a, cz + oz * b + ox * a) + 0.6);
+    top = Math.min(top, y + this.roof + 14);
+    const b = new MeshBuilder();
+    const stone = 0x7f786c, dark = 0x55504a;
+    const H0 = y - 3, hh = top - H0, half = this.half;
+    const pierW = W - half;
+    const c2 = Math.cos(rot), s2 = Math.sin(rot);
+    // In the portal's own frame (x across, z out), then turned.
+    const put = (w, h, d, lx, ly, lz, hex) => {
+      const px = cx + lx * c2 + lz * s2, pz = cz - lx * s2 + lz * c2;
+      b.addBox(w, h, d, px, ly, pz, hex, rot);
+      return [px, pz];
+    };
+    for (const side of [-1, 1]) {
+      const [px, pz] = put(pierW, hh, D, side * (half + pierW / 2), H0 + hh / 2, 0, stone);
+      addStaticBox(world, px, H0 + hh / 2, pz, pierW / 2, hh / 2, D / 2, GROUP.BUILDING, rot);
+    }
+    const lintel = top - (y + this.roof);
+    const [lx, lz] = put(half * 2, lintel, D, 0, y + this.roof + lintel / 2, 0, stone);
+    addStaticBox(world, lx, y + this.roof + lintel / 2, lz, half, lintel / 2, D / 2, GROUP.BUILDING, rot);
+    // The arch ring round the opening, on the face, and a coping along the top.
+    put(half * 2 + 1.6, 0.9, 0.5, 0, y + this.roof + 0.45, D / 2 + 0.2, dark);
+    for (const side of [-1, 1]) put(0.8, this.roof, 0.5, side * (half + 0.4), y + this.roof / 2, D / 2 + 0.2, dark);
+    put(W * 2, 0.6, D + 0.6, 0, top + 0.3, 0, dark);
+    const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
+    mesh.name = 'tunnel';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const group = new THREE.Group();
+    group.name = 'tunnel';
+    group.add(mesh);
+    // Its name over the road tunnel's mouths.
+    if (this.name && typeof document !== 'undefined') {
+      const cv = document.createElement('canvas');
+      cv.width = 512; cv.height = 96;
+      const g2 = cv.getContext('2d');
+      g2.fillStyle = '#e8e2d2'; g2.fillRect(0, 0, 512, 96);
+      g2.fillStyle = '#1c1c1c'; g2.font = 'bold 64px Arial, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+      g2.fillText(this.name, 256, 52);
+      const tex = new THREE.CanvasTexture(cv);
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.3), new THREE.MeshLambertMaterial({ map: tex }));
+      const lz2 = D / 2 + 0.47;
+      plate.position.set(cx + lz2 * s2, y + this.roof + 1.6, cz + lz2 * c2);
+      plate.rotation.y = rot;
+      group.add(plate);
+    }
+    return group;
+  }
+}
+
+/** The net over a tunnel's slot: the mountain drawn over it, as a collider, sunk as the heightfield is. */
+function addLid(world, bore, visual, mark) {
+  const { n, half, step, H } = visual;
+  const B = bore.box, pad = bore.slot + 8;
+  const i0 = Math.max(0, Math.floor((B.x0 - pad + half) / step)), i1 = Math.min(n - 2, Math.ceil((B.x1 + pad + half) / step));
+  const j0 = Math.max(0, Math.floor((B.z0 - pad + half) / step)), j1 = Math.min(n - 2, Math.ceil((B.z1 + pad + half) / step));
+  const verts = [], index = [], id = new Map();
+  const vtx = (i, j) => {
+    const k = j * n + i;
+    let v = id.get(k);
+    if (v === undefined) { v = verts.length / 3; id.set(k, v); verts.push(i * step - half, H[k] - HILL_SINK, j * step - half); }
+    return v;
+  };
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const ks = [j * n + i, j * n + i + 1, (j + 1) * n + i, (j + 1) * n + i + 1];
+      if (!ks.some((k) => bore.keep.has(k)) || ks.some((k) => mark[k] === 2)) continue;
+      const a = vtx(i, j), b = vtx(i + 1, j), c = vtx(i, j + 1), d = vtx(i + 1, j + 1);
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  if (!index.length) return;
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index)).setFriction(0.9)
+    .setCollisionGroups(groups(GROUP.TERRAIN, 0xFFFF)), body);
+}
+
+/**
+ * Dark in the tunnel: the daylight on everything turned down while the camera is in one, back up as it comes out. The tube's own
+ * light is in its colours, which nothing else lights.
+ */
+class TunnelDark {
+  constructor(bores) { this.bores = bores; this.k = 1; this.sun = null; this.hemi = null; this.hemiLight = null; }
+  update(game) {
+    if (!game || !game.camera || !game.sun) return;
+    const p = game.camera.position;
+    let inside = 0;
+    for (const b of this.bores) {
+      const B = b.box;
+      if (p.x < B.x0 - 10 || p.x > B.x1 + 10 || p.z < B.z0 - 10 || p.z > B.z1 + 10) continue;
+      const q = b.near(p.x, p.z);
+      if (q.end || q.d > b.half + 1 || p.y > q.y + b.roof + 1) continue;
+      inside = Math.max(inside, clamp(Math.min(q.s, b.len - q.s) / 25, 0, 1));
+    }
+    const hemi = this.hemiLight || (this.hemiLight = game.scene.children.find((o) => o.isHemisphereLight));
+    if (this.k >= 0.999 && inside === 0) {
+      // Outside: what the weather set, kept for coming back out to.
+      this.k = 1;
+      this.sun = game.sun.intensity;
+      this.hemi = hemi ? hemi.intensity : null;
+      return;
+    }
+    const want = 1 - 0.82 * inside;
+    this.k += (want - this.k) * 0.12;
+    if (this.k > 0.998 && inside === 0) this.k = 1;
+    if (this.sun !== null) game.sun.intensity = this.sun * this.k;
+    if (hemi && this.hemi !== null) hemi.intensity = this.hemi * this.k;
+  }
+}

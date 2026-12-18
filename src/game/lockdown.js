@@ -101,6 +101,9 @@ export class Lockdown {
     const lines = id === 'wexbury' ? [
       () => 'Control, all units. Wexbury is in lockdown. Every road out is closed.',
       () => 'Control, all units. Lockdown across Wexbury. Nobody leaves town.',
+    ] : id === 'seaside' ? [
+      () => 'Control, all units. Saltmouth is in lockdown. The tunnel and every road out are closed.',
+      () => 'Control, all units. Lockdown across Saltmouth. Nobody leaves town.',
     ] : id === 'haldon' ? [
       () => 'Control, all units. The whole valley is in lockdown. Every road is closed.',
       () => 'Control, all units. Lockdown across the valley. Nobody gets out.',

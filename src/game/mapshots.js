@@ -24,6 +24,8 @@ const VIEWS = {
   city: { from: [-0.42, 330, 0.55], at: [0.02, 0, -0.05] },
   wexbury: { from: [-0.3, 230, 0.42], at: [0.02, 0, -0.06] },
   haldon: { from: [-0.55, 260, 0.6], at: [0.05, 0, -0.1] },
+  // Saltmouth: from out over the bay, the harbour and the old town, the Carn Road's hairpins up the mountain behind.
+  seaside: { from: [-0.5, 170, 0.56], at: [-0.3, 0, 0.02] },
 };
 const DEFAULT_VIEW = { from: [-0.4, 280, 0.5], at: [0, 0, 0] };
 

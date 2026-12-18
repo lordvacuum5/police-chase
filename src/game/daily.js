@@ -140,7 +140,7 @@ const HALDON_ON = '2026-11-27';
 /** The parts of a day that are chosen before a map is built: which map, and which car. */
 export function dailyPlan(day = dayKey()) {
   const rng = makeRng(hash(`daily:${day}`));
-  const maps = MAPS.filter((m) => !m.hidden);
+  const maps = MAPS.filter((m) => !m.hidden && !m.noDaily);
   let map = maps[Math.floor(rng() * maps.length) % maps.length];
   // Not Ashfield yet: "until then, I don't want the American map being used for the daily challenge". A day that falls on it
   // is one of the others', from numbers of its own, and every other day is as it was. The days before this was asked are too.

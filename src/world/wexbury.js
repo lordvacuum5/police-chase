@@ -466,7 +466,7 @@ function buildBypass(ctx, radials) {
 // =====================================================================
 
 /** A polyline with a coarse index: the nearest distance to it, and where along it. */
-class Line {
+export class Line {
   constructor(points, kind) {
     this.kind = kind;
     this.points = points;
@@ -1957,7 +1957,7 @@ function buildExtrasFlat(ctx, canal) {
  * a radian and are under 70 m. A street's bends, rounded off, are pieces of 2-5 m, and anything laid piece by piece skipped
  * those under 10 m -- whole streets had a house or two.
  */
-function runsOf(e) {
+export function runsOf(e) {
   const out = [];
   let a = null, b = null, dir = null;
   for (const g of e.segs) {
@@ -2022,7 +2022,7 @@ function shopSigns(signs) {
 
 // Cells keyed by a small number rather than a string made for every cell of every ask (Wexbury's load).
 const placedKey = (i, j) => (i + 4096) * 8192 + (j + 4096);
-class Placed {
+export class Placed {
   constructor(cell = 24) { this.cell = cell; this.map = new Map(); }
   free(x, z, r) {
     const c = Math.ceil(r / this.cell) + 1, ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell);
@@ -2040,7 +2040,7 @@ class Placed {
 }
 
 /** Lift the vertices of each piece of a builder by the ground at the piece's own spot (before it is built). */
-function liftBuilder(b, pieces, at) {
+export function liftBuilder(b, pieces, at) {
   const p = b.pos;
   for (const [s, e, x, z, y] of pieces) {
     const h = y !== undefined ? y : at(x, z);
@@ -2049,7 +2049,7 @@ function liftBuilder(b, pieces, at) {
 }
 
 /** The lowest ground under a footprint, so nothing floats on a slope; and how much it falls across it. */
-function footing(at, x, z, w, d, rot) {
+export function footing(at, x, z, w, d, rot) {
   const c = Math.cos(rot), s = Math.sin(rot);
   let lo = Infinity, hi = -Infinity;
   for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, 0]]) {

@@ -33,6 +33,7 @@ export const BANK_GRADE = 0.45;
 const BANK_ROUND = 3;
 /** The steepest a road may climb or fall, as a fraction. See buildHeightGrid. */
 export const MAX_GRADE = 0.08;
+const MAX_GRADE_ALL = MAX_GRADE;
 
 /**
  * The base relief: broad overlapping waves at random bearings, shaped so the
@@ -73,7 +74,7 @@ export function baseRelief(rng, opts = {}) {
  * it is pulled to that. `crests` are added to the road long sections after the
  * smoothing, so they survive it.
  */
-export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [], crests = [], roadFade = 16, pins = [], lines = [], skipClaim = null, skipLine = null } = {}) {
+export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [], crests = [], roadFade = 16, pins = [], lines = [], skipClaim = null, skipLine = null, keep = null, relax = null } = {}) {
   const n = Math.round((half * 2) / H_STEP) + 1;
   const H = new Float32Array(n * n);
   const W = new Float32Array(n * n);      // how strongly a place has claimed the cell
@@ -135,12 +136,35 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
     // Each node a level of its own, the mean of the ground round it, so every
     // road arriving at a junction arrives at the same height.
     const nodeH = graph.nodes.map((nd) => {
+      // Or the level the map gives it (Saltmouth's tunnel mouths, at the tunnel's level whatever the mountain round them).
+      if (nd.level !== undefined) return nd.level;
       let s = 0, c = 0;
       for (let a = 0; a < 8; a++) {
         s += levelAt(nd.x + Math.cos(a) * 12, nd.z + Math.sin(a) * 12); c++;
       }
       return s / c;
     });
+    // Junctions evened out where the hill is steeper than the lanes between them may be (Saltmouth's old town: `relax(e)` the
+    // steepest each lane may be, or 0 to leave it): each end moved half the excess towards the other, a few dozen times over.
+    if (relax) {
+      for (let it = 0; it < 60; it++) {
+        let moved = 0;
+        for (const e of graph.edges) {
+          if (e.cut || e.dead) continue;
+          const lim = relax(e) * e.length;
+          if (!lim) continue;
+          const d = nodeH[e.b] - nodeH[e.a], ex = Math.abs(d) - lim;
+          if (ex <= 0.01) continue;
+          const fa = graph.nodes[e.a].level !== undefined, fb = graph.nodes[e.b].level !== undefined;
+          if (fa && fb) continue;
+          const sh = fa || fb ? ex : ex / 2, sg = Math.sign(d);
+          if (!fa) nodeH[e.a] += sg * sh;
+          if (!fb) nodeH[e.b] -= sg * sh;
+          moved++;
+        }
+        if (!moved) break;
+      }
+    }
     for (const e of graph.edges) {
       if (e.cut) continue;
       // Samples every 3 m along the edge.
@@ -185,6 +209,8 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
       // it was meant to meet.) If the two ends are too far apart in height
       // for any road at that grade, it is a straight ramp between them.
       const lastK = S.length - 1, Lr = S[lastK].s;
+      // A road may ask for steeper (Saltmouth's old town: its cobbled lanes straight up the hill).
+      const MAX_GRADE = e.maxGrade || MAX_GRADE_ALL;
       prof[0] = ha; prof[lastK] = hb;
       if (Math.abs(hb - ha) > MAX_GRADE * Lr) {
         for (let k = 1; k < lastK; k++) prof[k] = lerp(ha, hb, S[k].s / Lr);
@@ -218,7 +244,10 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
         // A bridge over Ashfield's river leaves the ground under its span alone (citygen.js): claimed, the
         // road would have stood on a dam across the water.
         if (skipClaim && skipClaim(e, q.x, q.z)) continue;
-        claim(q.x, q.z, h, e.width * 0.5 + 3, e.width * 0.5 + 3 + roadFade, true);
+        // Flat 3 m past the kerb, or as far as the road asks: a 4 m grid and a 3 m shoulder put the outside of Saltmouth's hairpins
+        // on the slope below.
+        const sh = e.shoulder || 3;
+        claim(q.x, q.z, h, e.width * 0.5 + sh, e.width * 0.5 + sh + roadFade, true);
       }
       roadProf.set(e.id, { S, prof });
     }
@@ -269,6 +298,8 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
         prof[k] = lerp(a.h, b.h, (s - a.s) / Math.max(1, b.s - a.s));
       }
     }
+    // Or the level the map worked out for itself (Saltmouth's railway: world/seasideplan.js railProfile, in cuttings and tunnels).
+    if (ln.fixedProf) for (let k = 0; k < S.length; k++) prof[k] = ln.fixedProf[k];
     ln.profile = { S, prof };
     // On a layer of its own, blended along its length like a road's, under
     // the roads': a road's own cells stay the road's, so a lane over a
@@ -332,6 +363,13 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
         const k = idx(i, j);
         if (H[k] > p.above) pinned[k] = 1;
       }
+    }
+  }
+  // And whatever the map says to leave as it is: Saltmouth's cliffs, which graded to BANK_GRADE were grass banks, not cliffs.
+  if (keep) {
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = idx(i, j);
+      if (!pinned[k] && RW[k] < 0.05 && keep(i * H_STEP - half, j * H_STEP - half)) pinned[k] = 1;
     }
   }
   let bank = BANK_GRADE;

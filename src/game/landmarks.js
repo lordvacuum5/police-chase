@@ -1,9 +1,13 @@
-// The hospital and the fire station: one of each on every map, on the minimap, off a road you can drive in from.
+// The hospital, the fire station and the police station: one of each on every map, on the minimap, off a road you can drive in from.
 //
 // "On every map, I want you to put a hospital ... build a hospital. So make it look good, like a nice large one. And make
 // sure it's all connected up and everything ... can you have it marked on the map as a hospital? Because I kind of want the
 // map to be a little bit more informative." And: "I want you to add a fire station as well. Detailed fire station with that
-// also displayed on the map, a bit like the repair station. Maybe have a fire helmet hat as the symbol."
+// also displayed on the map, a bit like the repair station. Maybe have a fire helmet hat as the symbol." And: "a police station on
+// every map".
+//
+// Measured from the middle of the map, or from where the map says its town is (Saltmouth's middle is a mountain: world/seaside.js
+// `landmarkCentre`).
 //
 // Placed as the garage is (game/garage.js searchLot): a lot beside a straight road, clear ground, level on the hills, with
 // the road running past its front. Not in the road graph, so the daily routes stay where they are; you drive in off the road
@@ -24,6 +28,11 @@ const FROM_GARAGE = 300;
 const FROM_HOSPITAL = 350;
 /** The hospital's ground-level helipad, in the lot's frame, and its radius: where Air Rescue lands (game/airrescue.js). */
 const H_PAD = { u: -15, v: -10, r: 7 };
+
+/** Where the landmarks are measured from: the map's middle, or its town's (Saltmouth). */
+function centre(game) {
+  return (game.world && game.world.__map && game.world.__map.landmarkCentre) || { x: 0, z: 0 };
+}
 
 const TARMAC = 0x5f6268;
 const LINE_WHITE = 0xd8dadd;
@@ -178,11 +187,11 @@ class Landmark {
  */
 export class Hospital extends Landmark {
   constructor(game, avoid) {
-    const at = (game.mapDef && game.mapDef.hospitalAt) || null;
+    const at = (game.mapDef && game.mapDef.hospitalAt) || null, C = centre(game);
     super(game, 'hospital', 54, 40, (cx, cz) => {
       for (const a of avoid) if (Math.hypot(cx - a.x, cz - a.z) < FROM_GARAGE) return null;
       if (Math.abs(cx) > WORLD_HALF * 0.7 || Math.abs(cz) > WORLD_HALF * 0.7) return null;
-      return Math.abs(Math.hypot(cx, cz) - 250);
+      return Math.abs(Math.hypot(cx - C.x, cz - C.z) - 250);
     }, at && at.ax !== undefined ? at : null);
     if (this.site) this._build();
   }
@@ -271,11 +280,12 @@ export class Hospital extends Landmark {
  */
 export class FireStation extends Landmark {
   constructor(game, avoid, hospital) {
+    const C = centre(game);
     super(game, 'fire', 40, 30, (cx, cz) => {
       for (const a of avoid) if (Math.hypot(cx - a.x, cz - a.z) < FROM_GARAGE * 0.8) return null;
       if (hospital && Math.hypot(cx - hospital.x, cz - hospital.z) < FROM_HOSPITAL) return null;
       if (Math.abs(cx) > WORLD_HALF * 0.7 || Math.abs(cz) > WORLD_HALF * 0.7) return null;
-      return Math.abs(Math.hypot(cx, cz) - 450);
+      return Math.abs(Math.hypot(cx - C.x, cz - C.z) - 450);
     });
     if (this.site) this._build();
   }
@@ -321,14 +331,76 @@ export class FireStation extends Landmark {
   }
 }
 
-/** Both, for everything that asks: the minimap, the props and verges keeping off, Air Rescue. */
+/**
+ * The police station: "a police station on every map". Two storeys of grey and blue panels, POLICE across the front and a blue
+ * lamp over the door, a car park in front with two bays marked POLICE, a flagpole. Placed last, so the hospital and the fire
+ * station keep the places they have always had (the daily challenges' routes go past them).
+ */
+export class PoliceStation extends Landmark {
+  constructor(game, avoid, others) {
+    const C = centre(game);
+    super(game, 'police', 36, 28, (cx, cz) => {
+      for (const a of avoid) if (Math.hypot(cx - a.x, cz - a.z) < FROM_GARAGE * 0.7) return null;
+      for (const o of others) if (Math.hypot(cx - o.x, cz - o.z) < 240) return null;
+      if (Math.abs(cx) > WORLD_HALF * 0.7 || Math.abs(cz) > WORLD_HALF * 0.7) return null;
+      return Math.abs(Math.hypot(cx - C.x, cz - C.z) - 330);
+    });
+    if (this.site) this._build();
+  }
+
+  _build() {
+    const parts = this._begin('policestation');
+    const { group, flat, b, glass, y0 } = parts;
+    const PANEL = 0xc9ccd0, BLUE = 0x1d3f8a, TRIM = 0x8d939a, ROOF = 0x5b6066;
+    // The block: u -16..8, v 2..14, two storeys; a lower wing to the right for the cells.
+    this._block(b, 24, 7.6, 12, -4, 8, PANEL);
+    b.addBox(24.4, 0.5, 12.4, -4, y0 + 7.85, 8, TRIM);
+    b.addBox(24.2, 0.9, 0.3, -4, y0 + 3.9, 1.9, BLUE);                     // the blue band between the floors
+    this._block(b, 9, 4, 10, 12.5, 9, 0xb4b8bd);
+    b.addBox(9.3, 0.4, 10.3, 12.5, y0 + 4.2, 9, ROOF);
+    this._windows(glass, 'front', -16, -6, 2, 2, y0, 3.8);
+    this._windows(glass, 'front', -2, 8, 2, 2, y0, 3.8);
+    this._windows(glass, 'back', -16, 8, 14.06, 2, y0, 3.8);
+    for (let k = 0; k < 4; k++) glass.addBox(0.8, 0.5, 0.12, 9.5 + k * 2, y0 + 2.8, 3.94, 0x39434d);  // the cells' slits
+    // The door, its canopy, and the blue lamp over it.
+    glass.addBox(2.6, 2.6, 0.2, -4, y0 + 1.3, 1.9, 0x6f9fbf);
+    b.addBox(5, 0.3, 2.2, -4, y0 + 3.0, 0.9, TRIM);
+    b.addBox(0.12, 0.5, 0.12, -4, y0 + 3.4, 0.4, 0x222222);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.55), new THREE.MeshBasicMaterial({ color: 0x3d7bff }));
+    lamp.position.set(-4, y0 + 3.95, 0.4);
+    group.add(lamp);
+    // The car park: two bays marked for the police, the rest plain.
+    for (let u = -16; u <= 8; u += 3) flat.addQuadY(u - 0.06, -this.D * 0.5 + 1, u + 0.06, -this.D * 0.5 + 1, u + 0.06, -this.D * 0.5 + 6, u - 0.06, -this.D * 0.5 + 6, y0 + 0.012, LINE_WHITE);
+    for (const u of [-14.5, -11.5]) flat.addQuadY(u - 1.2, -this.D * 0.5 + 1.5, u + 1.2, -this.D * 0.5 + 1.5, u + 1.2, -this.D * 0.5 + 2.1, u - 1.2, -this.D * 0.5 + 2.1, y0 + 0.013, 0xe0b43a);
+    // The flagpole.
+    const FU = this.L * 0.5 - 2, FV = -3;
+    this._block(b, 0.18, 9, 0.18, FU, FV, 0xcfd2d6);
+    b.addBox(0.05, 1.2, 2, FU, y0 + 8.3, FV + 1.1, BLUE);
+    this._sign(group, wordCanvas('POLICE', '#1d3f8a', '#ffffff'), 9, 1.5, -4, y0 + 6.2, 1.85);
+    this._sign(group, badgeShieldCanvas(), 2.4, 2.4, -13, y0 + 6.1, 1.85);
+
+    this._finish(parts);
+    // A box a storey high for each floor: the fires' list of buildings (game/emergency.js _buildingList) takes boxes over 6 m tall
+    // and picks the day's fire by its place in that list, so one more there would have moved the daily challenge's fire.
+    this._solid(-4, 8, y0 + 1.9, 24, 3.8, 12);
+    this._solid(-4, 8, y0 + 5.7, 24, 3.8, 12);
+    this._solid(12.5, 9, y0 + 2, 9, 4, 10);
+    this._solid(FU, FV, y0 + 4.5, 0.2, 9, 0.2, GROUP.PROP);
+    this.lamp = lamp;
+  }
+}
+
+/** All three, for everything that asks: the minimap, the props and verges keeping off, Air Rescue. */
 export class Landmarks {
   constructor(game) {
     const garages = (game.garage && game.garage.markers) || [];
     this.hospital = new Hospital(game, garages);
     const h = this.hospital.site ? this.hospital.toWorld(0, 0) : null;
     this.fire = new FireStation(game, garages, h);
-    this.list = [this.hospital, this.fire].filter((l) => l.site);
+    const f = this.fire.site ? this.fire.toWorld(0, 0) : null;
+    // `window.__noPoliceStation` for the maps as they were (tests: the daily's fire in the same place with it as without).
+    this.police = window.__noPoliceStation ? { site: null } : new PoliceStation(game, garages, [h, f].filter(Boolean));
+    this.list = [this.hospital, this.fire, this.police].filter((l) => l.site);
   }
 
   covers(x, z, margin = 0) { return this.list.some((l) => l.covers(x, z, margin)); }
@@ -401,6 +473,25 @@ function badgeCanvas() {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('FD', 64, 67);
+  return c;
+}
+
+/** The police station's badge: a white shield with a blue star on it. */
+function badgeShieldCanvas() {
+  const [c, g] = canvas(128, 128);
+  g.clearRect(0, 0, 128, 128);
+  g.fillStyle = '#f4f4f4';
+  g.beginPath();
+  g.moveTo(64, 6); g.lineTo(116, 24); g.quadraticCurveTo(114, 92, 64, 122); g.quadraticCurveTo(14, 92, 12, 24); g.closePath();
+  g.fill();
+  g.fillStyle = '#1d3f8a';
+  g.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 16 : 36;
+    g[k ? 'lineTo' : 'moveTo'](64 + Math.cos(a) * r, 62 + Math.sin(a) * r);
+  }
+  g.closePath();
+  g.fill();
   return c;
 }
 

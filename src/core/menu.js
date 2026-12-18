@@ -389,6 +389,7 @@ function buildMaps() {
 
     if (m.id === 'wexbury') drawTown(canvas);
     else if (m.id === 'haldon') drawCountry(canvas);
+    else if (m.id === 'seaside') drawSeaside(canvas);
     else drawCity(canvas);
     // The map's photograph: the one taken the last time it was loaded here (game/mapshots.js), or the one that comes with the
     // game (resources/maps, taken the same way); the drawing only if neither will load.
@@ -1144,6 +1145,29 @@ function drawCity(canvas) {
   ctx.arcTo(x0, y0, x0 + w, y0, r);
   ctx.closePath();
   ctx.stroke();
+}
+
+/** Saltmouth's card: the sea along the bottom, the town on its bay, the mountain behind with its hairpins. */
+function drawSeaside(canvas) {
+  const ctx = base(canvas);
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#5d6b4a';
+  ctx.beginPath(); ctx.moveTo(W * 0.32, H); ctx.lineTo(W * 0.55, H * 0.08); ctx.lineTo(W * 0.8, H); ctx.fill();
+  ctx.fillStyle = '#1d4a5e';
+  ctx.beginPath(); ctx.moveTo(0, H * 0.8);
+  const bump = (u, c, w) => Math.exp(-(((u - c) / w) ** 2));
+  for (let x = 0; x <= W; x += 8) ctx.lineTo(x, H * (0.78 - 0.14 * bump(x / W, 0.22, 0.16) - 0.1 * bump(x / W, 0.8, 0.08) + 0.12 * bump(x / W, 0.55, 0.1)));
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+  const cols = ['#e9a3b5', '#9cc7df', '#a8d8b9', '#f3d98a', '#f2efe6'];
+  for (let i = 0; i < 70; i++) {
+    const a = -0.9 + (i % 14) * 0.13, r = 40 + Math.floor(i / 14) * 11;
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.fillRect(W * 0.22 + Math.sin(a) * r * 1.3 - 3, H * 0.95 - Math.cos(a) * r - 3, 6, 5);
+  }
+  ctx.strokeStyle = '#e07a5f'; ctx.lineWidth = 2.5; ctx.beginPath();
+  for (let k = 0; k < 7; k++) { const x = W * 0.36 + k * 7; ctx.moveTo(x, H * 0.62); ctx.lineTo(x + 3.5, H * 0.42); }
+  ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.fillRect(W * 0.43, H * 0.4, W * 0.2, 3);
 }
 
 function drawTown(canvas) {
