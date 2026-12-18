@@ -13280,7 +13280,10 @@ and drives them with thrust, keel drag and a rudder; no wheels drawn, no floodin
 are busted. Police cars that drive into the sea after you flood now (`window.__oldBoatFlood`). Not in the daily, multiplayer or as the
 police. Measured: launch top speed 81 km/h; police boat first at 66 km/h, flat out you pulled away to 148 m, so its pace went 21 → 25 m/s
 and it held 79-98 m behind over 40 s. First version rammed you along at 26 km/h and never caught you; now it coasts inside 9 m and a
-drifting boat was busted at 39 s. The fire boat is only something to drive: it puts out nothing yet.
+drifting boat was busted at 39 s. The fire boat puts fires out now: *"Make the fireboats put out the fire."* Hold Space (or the mouse, or the pad's X) and its monitor
+plays on the nearest thing burning within 80 m (`FIREBOAT_REACH`; the first try at 60 m could not reach a seafront fire 67 m from the
+water). It aims itself, so it is a little weaker on buildings than the engine's hose: 0.2 put 5 windows out in 10 s (the hose takes
+13-18 s), 0.14 put 6 out in 14 s. `window.__noFireBoat` turns it off.
 
 **Helipad.** *"Put a helipad on top of the police station ... remove the helipad on the repair station, and make the helicopter spawn on
 top of the police station."* The pad is on the station roof (`landmarks.js`), `Garages.helipad` returns it and hides the garage pads

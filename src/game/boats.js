@@ -11,7 +11,8 @@ import { MeshBuilder, shinyVertexMaterial } from '../util/meshbuild.js';
 import { boatSpec } from './vehicles.js';
 import { Vehicle } from '../physics/vehicle.js';
 import { session } from '../net/session.js';
-import { clamp } from '../util/math.js';
+import { clamp, dist2 } from '../util/math.js';
+import { addCannon } from './emergency.js';
 
 /** The police boat: comes out when you have been afloat this long with stars, s; from this far off at least, m; its top pace, m/s. */
 const POLICE_AFTER = 4;
@@ -26,6 +27,15 @@ const BUST_SLOW = 2;
 const BUST_FOR = 3;
 /** How far ahead it looks for land, m, and how much it swings off for it. */
 const LOOK = 26;
+/**
+ * The fire boat's monitor: "make the fireboats put out the fire". Space (or the mouse held, or the pad's X) and it plays on the nearest
+ * thing burning within FIREBOAT_REACH m -- further than the engine's hose (game/servicemode.js HOSE_MAX 46), it is a boat's monitor and
+ * the fire is ashore. Puts each square out as the hose does (HOSE_DOUSE 0.8 a second, a building's 0.2) over FIREBOAT_SPLASH m.
+ */
+const FIREBOAT_REACH = 80;
+const FIREBOAT_SPLASH = 5;
+const FIREBOAT_DOUSE = 0.8;
+const FIREBOAT_DOUSE_BUILDING = 0.14;
 /** Stuck against something: astern this long, s. */
 const BACK_FOR = 2.5;
 
@@ -75,6 +85,7 @@ export class Boats {
     if (!v) return null;
     v.specKey = kind === 'police' ? 'policeboat' : kind === 'fire' ? 'fireboat' : 'launch';
     v.isBoat = kind;
+    if (kind === 'fire') v.cannon = addCannon(v);
     v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 });
     return v;
   }
@@ -84,6 +95,7 @@ export class Boats {
     const g = this.game, p = g.player;
     // Boats nobody is in lie still.
     for (const v of this.boats) if (v !== p && !v.removed) v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+    this._monitor(dt);
     const afloat = !!(p && p.spec && p.spec.boat && !g.outcome);
     this._afloat = afloat && g.heat && g.heat.value > 0 ? this._afloat + dt : 0;
     if (this._afloat > POLICE_AFTER && !this.police) this._launch();
@@ -94,6 +106,43 @@ export class Boats {
       g.removeVehicle(this.police);
       this.police = null;
     }
+  }
+
+  /** You in the fire boat: its monitor on the nearest fire within reach while Space (or the mouse) is held. */
+  _monitor(dt) {
+    const g = this.game, p = g.player, em = g.emergency;
+    const mine = !!(p && p.isBoat === 'fire' && em && !window.__noFireBoat);
+    if (!this._mouseWired && mine) this._wireMouse();
+    if (!mine) {
+      if (this.jet && em && em.playerJet === this.jet) { this.jet.spraying = false; em.playerJet = null; }
+      return;
+    }
+    // The fire crew's own jet stays theirs (game/servicemode.js); otherwise this one is drawn as theirs is (Emergency._drawFx).
+    if (!this.jet || this.jet.v !== p) this.jet = { v: p, cannon: p.cannon, spraying: false, target: { x: 0, y: 0, z: 0 } };
+    if (!em.playerJet || (em.playerJet.v && em.playerJet.v.removed) || em.playerJet.v === p) em.playerJet = this.jet;
+    const f = em.fire, c = f && em.nearestBurning(p.position.x, p.position.z, FIREBOAT_REACH);
+    const held = !!((p.controls && p.controls.handbrake > 0.5) || this._mouseDown);
+    const j = this.jet;
+    j.spraying = !!(c && held && !p.disabled && !g.outcome);
+    if (c && !this._hinted && g.hud) { this._hinted = true; g.hud.toast('Fire in reach · hold Space for the monitor'); }
+    if (!j.spraying) return;
+    j.target.x = c.x; j.target.y = c.y || (g.groundAt ? g.groundAt(c.x, c.z) : 0); j.target.z = c.z;
+    const douse = f.kind === 'building' ? FIREBOAT_DOUSE_BUILDING : FIREBOAT_DOUSE;
+    for (const q of f.cells.values()) {
+      if (!q.burning) continue;
+      const d = dist2(q.x, q.z, c.x, c.z);
+      if (d > FIREBOAT_SPLASH || ((q.wall || q.roof) && Math.abs((q.y || 0) - (c.y || 0)) > 3.3)) continue;
+      q.heat -= douse * (1 - 0.4 * d / FIREBOAT_SPLASH) * dt;
+      q.doused = true;
+    }
+  }
+
+  _wireMouse() {
+    this._mouseWired = true;
+    const el = this.game.renderer && this.game.renderer.domElement;
+    if (el) el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' && e.button === 0) this._mouseDown = true; });
+    window.addEventListener('pointerup', (e) => { if (e.button === 0) this._mouseDown = false; });
+    window.addEventListener('blur', () => { this._mouseDown = false; });
   }
 
   /** The police boat, out of sight, between you and the harbour mouth where it can be, POLICE_FROM m off or more. */
@@ -202,11 +251,12 @@ function boatMesh(kind) {
     b.addBox(0.9, 0.22, 0.3, -0.35, 1.97, -0.4, 0x1f5bff, 0);
     b.addBox(0.9, 0.22, 0.3, 0.35, 1.97, -0.4, 0x1f5bff, 0);
   } else if (kind === 'fire') {
-    b.addBox(0.5, 0.6, 0.5, 0, 0.75, L * 0.3, 0xd8d8d8, 0);
-    b.addBox(0.22, 0.22, 1.3, 0, 1.15, L * 0.3 + 0.5, 0xc9a227, 0);
     b.addBox(0.8, 0.22, 0.3, 0, 1.97, -0.4, 0x1f5bff, 0);
   }
   const mesh = new THREE.Mesh(b.build(), shinyVertexMaterial());
   mesh.castShadow = true;
-  return mesh;
+  // In a group, as a car's model is: the fire boat's monitor (emergency.js addCannon) is sized from the view's children.
+  const group = new THREE.Group();
+  group.add(mesh);
+  return group;
 }
