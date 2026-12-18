@@ -5,7 +5,7 @@ import { makeRng } from '/src/util/math.js';
 
 // The plan fresh each time (a module once imported stays as it was in the page).
 export async function draw(px = 560, half = 1500, opts = {}) {
-  const { SEA, baseHeight, coastZ, planRoads, planRail, railProfile, TUNNEL, SHELF, TARN, flightPoints, FLIGHTS } = await import('/src/world/seasideplan.js?v=' + Date.now());
+  const { SEA, baseHeight, seaward, planRoads, planRail, railProfile, TUNNEL, SHELF, lakeR, LAKE, DAM, flightPoints, FLIGHTS } = await import('/src/world/seasideplan.js?v=' + Date.now());
   hide();
   const cv = document.createElement('canvas');
   cv.width = cv.height = px;
@@ -26,7 +26,7 @@ export async function draw(px = 560, half = 1500, opts = {}) {
       const shade = Math.max(0.35, Math.min(1.3, 1 - (hx + hz) / m * 0.9));
       let r, gg, b;
       const x = X0 + i * m, z = Z0 + j * m;
-      if (z > coastZ(x)) { const d = Math.min(1, (SEA - h) / 6); r = 30 - d * 15; gg = 80 - d * 30; b = 140 - d * 30; }
+      if (seaward(x, z) > 0 || (lakeR(x, z) < 1)) { const d = Math.min(1, ((seaward(x, z) > 0 ? SEA : LAKE.level) - h) / 6); r = 30 - d * 15; gg = 80 - d * 30; b = 140 - d * 30; }
       else {
         const t = Math.min(1, (h - SEA) / 260);
         r = 70 + t * 110; gg = 110 + t * 60; b = 60 + t * 100;
@@ -49,17 +49,16 @@ export async function draw(px = 560, half = 1500, opts = {}) {
   };
   const roads = planRoads(makeRng(opts.seed || 90210));
   const col = { street: '#fff', lane: '#f4e3a0', alley: '#d9b58a', country: '#ffd27a' };
-  for (const r of roads) stroke(r.pts, r.tag === 'carn' ? '#ff6a4a' : r.tag === 'tunnel' ? '#222' : col[r.kind] || '#fff', r.kind === 'street' ? 2.6 : 1.6);
+  for (const r of roads) stroke(r.pts, r.tag === 'carn' ? '#ff6a4a' : r.tag === 'tunnel' ? '#222' : r.kind === 'dirt' ? '#c8a070' : r.tag === 'dam' ? '#fff' : col[r.kind] || '#fff', r.kind === 'street' ? 2.6 : 1.6);
   const rp = planRail(), prof = railProfile(rp);
   stroke(rp, '#8a5cff', 1.6);
   for (const [k0, k1] of prof.tunnels) stroke(rp.slice(k0, k1 + 1), '#000', 3.2);
   const railInfo = { len: Math.round(prof.S[prof.S.length - 1]), tunnels: prof.tunnels.map(([k0, k1]) => [Math.round(rp[k0].x), Math.round(rp[k0].z), Math.round(prof.S[k1] - prof.S[k0])]),
     maxCut: Math.round(Math.max(...prof.tunnels.length ? [0] : [0], ...Array.from(prof.B).map((b, k) => (prof.tunnels.some(([a, z]) => k >= a && k <= z) ? 0 : b - prof.ys[k])))), lo: Math.round(Math.min(...prof.ys)), hi: Math.round(Math.max(...prof.ys)) };
-  c.strokeStyle = '#3cf'; c.beginPath(); c.arc(tx(TARN.x), tz(TARN.z), TARN.r / m, 0, 7); c.stroke();
   c.strokeStyle = '#fff'; c.beginPath(); c.arc(tx(SHELF.x), tz(SHELF.z), SHELF.r / m, 0, 7); c.stroke();
   c.fillStyle = '#fff'; c.font = '14px monospace';
   c.fillText(`top ${top.toFixed(0)} m`, 10, 20);
-  void TUNNEL; void flightPoints; void FLIGHTS;
+  void TUNNEL; void flightPoints; void FLIGHTS; void DAM;
   const at = {};
   for (const [k, q] of Object.entries(opts.spots || {})) at[k] = Math.round(baseHeight(q[0], q[1]));
   return { top: Math.round(top), roads: roads.length, at, rail: railInfo };

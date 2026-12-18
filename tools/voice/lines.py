@@ -25,8 +25,9 @@ AREAS = {
     'city': ['the docks', 'Ashfield Heights', 'Prospect Hill', 'East Ridge', 'Southfield Rise', 'downtown', 'the outskirts'],
     'wexbury': ['the town centre', 'the lake', 'Wexbury Beacon', 'Clee Down', 'Hob Hill', 'Castle Knap', 'open country'],
     'haldon': ['the quarry', 'Haldon St Mary', 'Little Combe', 'Ashwell', 'Haldon Beacon', 'Coombe Hill', 'Windy Knoll', 'Long Down'],
-    'seaside': ['Saltmouth harbour', 'the pier', 'the old town', 'Saltmouth', 'Gull Cove', 'the Carn Tunnel', 'Carn Tarn', 'the Carn Road',
-                'the Cliff Road', 'Saltmouth Head', 'the Black Carn', 'Blackmoor', 'Hawk Fell', 'Gull Crag', 'Raven Pike'],
+    'seaside': ['Saltmouth harbour', 'the pier', 'the old town', 'Saltmouth', 'the Carn Tunnel', 'the Gap', 'the Gap Road', 'the Carn Road',
+                'Saltmouth Head', 'Kilnworth Dam', 'the power station', 'Kilnworth Reservoir', 'the steelworks', 'the slag heaps',
+                'Kilnworth', 'the Black Carn', 'Hawk Fell', 'Raven Pike', 'Kilnworth Vale'],
 }
 REASONS = ['obstructing a police officer', 'obstructing traffic', 'a hit and run', 'damaging a parked car', 'failing to stop', 'speeding', 'matching an earlier suspect', 'a request from the control room',
            'running a red light', 'driving dangerously', 'ramming a patrol car', 'the daily challenge', 'stealing a car', 'driving on the pavement', 'a getaway']

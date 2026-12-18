@@ -13214,3 +13214,58 @@ come out and there should be another windy road down into another little like se
   and Saltmouth's are spoken by the browser's voice, as Haldon's and Ashfield's already were.
 - Checked before the push: city, Wexbury, Haldon, today's daily (city, fire) and Saltmouth, 30 s each at 0, 2 and 5 stars: 0 errors.
 - Still to do, asked for later: boats, and vehicles blowing up.
+
+## Saltmouth remade: the Black Carn down the middle, Kilnworth through the tunnel, the Gap Road (2026-12-18)
+
+Driven, then: *"recenter the actual mountain into like kind of sort of the middle of the map ... I want like two sides of this map,
+right? Two very different things. So I need the town to be a bit smaller ... less surrounding area near the town. And then you have to
+go up this really steep mountain through the tunnel, and you come out to another area almost. I don't want just another road that
+kind of just goes around the mountain."* Of the tarn on the shelf: *"it kind of looks really weird ... and I drowned even though I
+wasn't even in it. So when I said a lake, I think I meant the lake other side of the tunnel."* Chosen from the ideas: an industrial
+valley, no sea on the far side, the same town with less country round it, the tunnel and a hard pass road -- *"once you get to the mid
+tunnel, then have a little dirt track maybe that goes up, maybe quite a lot higher, and then that kind of hugs the side of the
+mountain. And if you fall off, obviously it's a very long way down."* And *"take a picture of the map ... and put it on the menu."*
+Then, from that picture: *"That winding road should start at the bottom of the mountain, the actual mountain ... it should be ultra
+steep. So it should wind really steeply up the mountain ... Otherwise it doesn't look really good."*
+
+- **The Black Carn** (world/seasideplan.js `ridgeU`): a ridge the length of the map, north to south, its crest at x 100, 530 m at the
+  top, falling straight on both sides. Saltmouth west of it on its bay, the fells close behind; the sea's east edge is the foot of
+  its cliffs, so the far side has no sea at all. The tarn is gone.
+- **The Carn Road** from the top of the town across to the Carn's foot, then up its west face in 4 legs of 175 m and 3 hairpins
+  stacked on the face to the shelf at 175 m, through the 500 m tunnel, and down 4 more legs on the east face to Kilnworth's valley
+  floor. The first version climbed 7 legs on a ramp of its own at 0.37, built 240 m out in front of the mountain from the top of the
+  town -- the "artificial hill" in the menu picture. Now the legs lie on the face's own slope: a plane through the west face fits it
+  within 6.9 m (rms) at 0.886, the east face's within 6.7 m at 0.789, and the ground is held to that plane only under the hairpins
+  and faded back to the face within 25-40 m (`FLIGHTS.*.face`). On a face that steep a hairpin crosses 26 m of it, 21 m of climb,
+  where the road can climb 5: each leg leaves its hairpin cut up to about 16 m into the face, a rock wall on the inside, and catches
+  the ground up by the far end. Its cap raised from 12% to 15% ("ultra steep"); measured, the steepest 12 m is 18% on the top
+  hairpin, as the Gap Road's. The Carn is bracken and rock down to its foot and has no trees: grassed and wooded, the road's
+  terraces still read as a green hill in front of the grey face.
+- **The Gap Road**: off the Carn Road on the shelf, a dirt track (`dirt`: no kerbs, no tarmac wear) up a ledge cut into the west
+  face to the Gap at 262 m, and down 5 legs and 4 hairpins on the east face to the reservoir. No boulders and no fence along the ledge. Measured
+  from the built ground: 12 m out from its middle the ground is 8-16 m down, 20 m out 14-34 m, 80 m out 54-95 m; driven off it, a car
+  fell about 51 m in 4 s. The ledge's flat is 6 m either side of its middle: at 4.6 the rock wall above it tipped the road across
+  (87 of 265 points over 0.12, the worst 0.47); at 6, one point (0.22, where it meets the Gap).
+- **Kilnworth** (world/seasideworks.js, world/seasidetown.js): the reservoir behind its dam (a concrete face, parapets, a valve tower
+  and footbridge), the power station under it (turbine hall, a 140 m chimney, three cooling towers you can hit), pylons and wires
+  west from its switchyard, the steelworks (sheds, a blast furnace and stoves, a conveyor, a gasometer), the slag heaps, and a town of
+  red-brick terraces with a chapel, the Co-op and the Furnace Arms; the railway down the valley's far side, two level crossings.
+- **Hospital, police station and fire station on Moor Road** (seasideplan.js `LOTS`, game/landmarks.js and game/garage.js read
+  `hospitalAt`, `policeAt`, `fireAt`): with the old country round the town gone, all three went over the mountain to Kilnworth --
+  the hospital at (904, 564), the fire station at (572, -901), the police station at (979, -497). Moor Road, new, straight along the
+  top of the town, has a lot for each, levelled to the road (they sloped 8 m); the garages keep 60 m off them.
+- **Fixed on the way**: the town's top alleys stood on the mountain's foot (Ship Alley 75%, Prospect Row 36%): the west face is
+  narrower south of the tunnel, and Ship Alley is 18% now (the town's worst is Steep Hill, 23%, as before). The reservoir's carve cut
+  into Reservoir Road and tipped it 0.32 across: 0.03 with the lake 205 m wide, not 236. A crack of sky showed along the map's east
+  edge, where the far terrain met the near: the far ring now starts from the map's own ground.
+- **No traffic made on the mountain roads, or sent up them** (game/traffic.js `spurNodes`): the shelf, the tunnel's mouths and the
+  Gap are junctions of nothing but roads traffic is kept off, so they were never pruned as spurs and stood as through road: a car
+  could be made there whenever the player was within 260 m, and sent there from town (the Carn Road's own cost does not count
+  when it is the goal). Driving the new hairpins, a test car met a queue of 11 civilians stopped down them, 24 of the 30 cars on
+  the map on the Carn Road, the tunnel or the Gap Road. Now such a junction is a spur. Parked on the hairpins for 80 s, after a
+  reload each: before, 20 of the 30 cars on them on average and 27 at the most (85 made); now 0 (74 made). `window.__oldSpur` for the old.
+- **Easter eggs**: a police car on top of a cooling tower, steam, and something in the reservoir at night (the tarn's monster moved).
+- **Menu picture** (resources/maps/seaside.jpg, game/mapshots.js): from high off the south end of the Carn, the town and the
+  hairpins left, Kilnworth right.
+- Voice pack 26: the road names (48) and area names (19) as they are now; the old ones (Cliff Road, Gull Cove, Carn Tarn) dropped.
+- Builds in about 6 s; 214 roads.

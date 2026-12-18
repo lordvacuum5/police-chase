@@ -7,16 +7,26 @@
 // really any civilian cars going up there ... really hairpin bends ... with boulders, so you can't just like skip any kind of windy
 // bits, and obviously make it so you can push stuff off the edge and have like a massive drop ... it comes kind of to a flat bit ...
 // you're still nowhere close to the top of the mountain, and you have to like then drive through the mountain almost in a dark tunnel
-// with lights in it." And when it was started: "on the other side of the tunnel, okay, halfway up a mountain, you should come out and
-// there should be another windy road down into another little like seaside town. Slightly different maybe."
+// with lights in it."
 //
-// The sea is to the south (+z). Two towns on it: Saltmouth on its bay to the west, the old town climbing the hill behind the harbour;
-// Gull Cove, a fishing village in a narrow cove to the east. Between them the Black Carn, a ridge running north-south, its tail the
-// headland the Cliff Road goes over. Up its west flank from Saltmouth the Carn Road climbs in hairpins to a shelf with a tarn, goes
-// through the mountain in the Carn Tunnel, and comes out on the east flank to wind down in hairpins to Gull Cove. Round the north,
-// the Moor Road over a col, and under the col the railway in a tunnel of its own.
+// Remade after the first one was driven: "recenter the actual mountain into like kind of sort of the middle of the map ... I want
+// like two sides of this map, right? Two very different things ... less surrounding area near the town. And then you have to go up
+// this really steep mountain through the tunnel, and you come out to another area almost. I don't want just another road that kind
+// of just goes around the mountain." Of the ideas for the far side: an industrial valley, no sea, and across the mountain the tunnel
+// and a hard pass road -- "once you get to the mid tunnel, then have a little dirt track maybe that goes up, maybe quite a lot
+// higher, and then that kind of hugs the side of the mountain. And if you fall off, obviously it's a very long way down." And the
+// tarn the first one had on the shelf: "it kind of looks really weird ... and I drowned even though I wasn't even in it. So when I
+// said a lake, I think I meant the lake other side of the tunnel."
+//
+// The sea is to the south-west. The Black Carn runs the whole way down the middle of the map, north to south: a wall. West of it
+// Saltmouth on its bay, the old town climbing the hill behind the harbour, the fells close behind it; the sea's east edge is the
+// foot of the Carn's cliffs. From the top of the town across to the Carn's foot, the Carn Road climbs its west face in hairpins
+// stacked up the face to the shelf and goes through the mountain in the Carn Tunnel. Off the shelf the Gap Road, a dirt track,
+// climbs on along the face on a ledge to the Gap, and down the far side in hairpins to the reservoir. East of the Carn is
+// Kilnworth: an inland valley of works -- the power station under the dam, the reservoir behind it, the steelworks and the slag
+// heaps -- and a town of brick terraces, the railway down the valley's far side.
 
-import { clamp, lerp, smoothstep, TAU } from '../util/math.js';
+import { clamp, lerp, smoothstep } from '../util/math.js';
 
 /** The sea's surface, m: the ground never goes below the plate at 0, so the sea floor is under this. */
 export const SEA = 6;
@@ -43,58 +53,104 @@ function ridged(x, z, size, k) {
 
 // ---------------------------------------------------------------- the coast
 
-/** How much a stretch of coast is beach (1) rather than cliff (0). */
+/** How much a stretch of Saltmouth's coast is beach (1) rather than cliff (0). */
 export function beachAt(x) {
-  // Saltmouth's sands from the harbour west past the pier (a narrower one had the pier and the huts on a 15 m cliff), Gull Cove's.
-  return clamp(Math.max(1.4 * g(x, -770, 340), g(x, 830, 150) * 0.9), 0, 1);
+  // Saltmouth's sands from the harbour west past the pier (a narrower one had the pier and the huts on a 15 m cliff).
+  return clamp(1.4 * g(x, -770, 340), 0, 1);
 }
 
-/** The shoreline: south of this (+z) is sea. */
+/** The bay's shoreline: south of this (+z) is sea, west of seaEdgeX. */
 export function coastZ(x) {
   const wiggle = 16 * Math.sin(x / 61) + 10 * Math.sin(x / 23 + 1.3) + 6 * Math.sin(x / 11 + 0.4);
-  return 720 - 340 * g(x, -650, 370) - 300 * g(x, 830, 200) + 250 * g(x, 160, 210) + 120 * g(x, -1360, 190)
-    + wiggle * (1 - beachAt(x));
+  return 720 - 340 * g(x, -650, 370) + 120 * g(x, -1360, 190) + wiggle * (1 - beachAt(x));
 }
 
-/** Out to sea from the shore (+), or in from it (-), m, measured along z. */
-export const seaward = (x, z) => z - coastZ(x);
+/** The sea's east edge: the foot of the Black Carn's cliffs, running south off the map. East of it there is no sea at all. */
+export const seaEdgeX = (z) => -178 + 16 * Math.sin(z / 47) + 9 * Math.sin(z / 17 + 0.7) + 4 * Math.sin(z / 7.3 + 2);
+
+/** Out to sea from the shore (+), or in from it (-), m: south of the bay's shore and west of the cliffs' foot. */
+export const seaward = (x, z) => Math.min(z - coastZ(x), seaEdgeX(z) - x);
 
 // ---------------------------------------------------------------- the big shapes
 
-/** The tarn's shelf and the tunnel's two mouths: all at TUNNEL_Y. */
+/** The shelf and the tunnel's two mouths: all at TUNNEL_Y. */
 export const TUNNEL_Y = 175;
-export const TUNNEL = { a: { x: -36, z: -232 }, b: { x: 404, z: -232 }, y: TUNNEL_Y };
-export const SHELF = { x: -130, z: -250, r: 70 };
-export const TARN = { x: -150, z: -292, r: 28 };
-export const EAST_PAD = { x: 432, z: -232, r: 30 };
+export const TUNNEL = { a: { x: -122, z: -232 }, b: { x: 382, z: -232 }, y: TUNNEL_Y };
+export const SHELF = { x: -190, z: -252, r: 55 };
+export const EAST_PAD = { x: 408, z: -232, r: 30 };
 
-/** The Black Carn's ridge: where its crest runs, how high, how broad. */
-const ridgeX = (z) => 168 + 34 * Math.sin((z + 300) / 380);
-const crest = (z) => 40 + 255 * g(z, -470, 430) + 40 * g(z, 120, 300) + 90 * g(z, -1330, 220) - 80 * g(z, -1050, 150);
-const ridgeW = (z) => 500 + 60 * g(z, -470, 520) - 200 * g(z, -1420, 220);
+/** The Black Carn: where its crest runs, how high, how broad. A wall the length of the map, highest over the tunnel. */
+const ridgeX = (z) => 100 + 28 * Math.sin((z + 300) / 380);
+export const RIDGE_W = 430;
+const crest = (z) => 285 + 140 * g(z, -260, 400) - 75 * g(z, -1000, 170) - 40 * g(z, 1500, 380);
+/**
+ * The west face's half width: narrower, so steeper, where the Gap Road's ledge climbs it -- "a very long way down"; and south of the
+ * tunnel, its foot east of Saltmouth's top streets, which at the full width stood on it at a third (Prospect Row 0.36, Ship Alley
+ * 0.75).
+ */
+const westW = (z) => RIDGE_W - 105 * smoothstep(-280, -430, z) * smoothstep(-1160, -960, z) - 90 * smoothstep(-120, 60, z);
+/** How far out from the Black Carn's crest (x, z) is: 0 on top, 1 at its foot. */
+export function ridgeU(x, z) {
+  const rx = ridgeX(z);
+  return Math.sqrt(((x - rx) / (x < rx ? westW(z) : RIDGE_W)) ** 2 + 0.0049) - 0.07;
+}
 
-/** Other fells: round the north, for the Moor Road to go between. */
-const FELLS = [
-  { name: 'Hawk Fell', x: -1000, z: -900, r: 380, h: 150 },
-  { name: 'Gull Crag', x: 930, z: -760, r: 330, h: 130 },
-  { name: 'Raven Pike', x: -450, z: -1150, r: 240, h: 90 },
+/** Fells close behind Saltmouth, filling the country north of it: "less surrounding area near the town". */
+export const FELLS = [
+  { name: 'Hawk Fell', x: -990, z: -840, r: 540, h: 235 },
+  { name: 'Raven Pike', x: -500, z: -1270, r: 330, h: 190 },
 ];
 
-/** The two hairpin flights, in their own frames: legs along `u`, stepping across `v`. */
+/**
+ * Kilnworth's reservoir: the valley north of the dam stands BASIN_UP higher than below it, the dam across the gap between two spurs
+ * of hill (DAM: its line, its two ends, the level of its top), the water behind it (LAKE: its middle, its half widths at the dam and
+ * further up, its half length, its level and depth).
+ */
+export const DAM = { z: -700, x0: 700, x1: 905, top: 106 };
+export const BASIN_UP = 45;
+export const LAKE = { x: 800, z: -882, rx0: 114, rx1: 205, rz: 200, level: 101, depth: 5 };
+const lakeRx = (z) => lerp(LAKE.rx0, LAKE.rx1, smoothstep(DAM.z - 110, DAM.z - 250, z));
+/** How far out across the reservoir (x, z) is: under 1 on the water. A squared-off oval, its south side the dam's face. */
+export function lakeR(x, z) {
+  if (z > DAM.z - 6) return 9;
+  const a = Math.abs(x - LAKE.x) / lakeRx(z), b = Math.abs(z - LAKE.z) / LAKE.rz;
+  // Its shore wandering a little: a reservoir drowns a valley, whose sides are not straight.
+  return ((a ** 6 + b ** 6) ** (1 / 6)) * (1 + 0.09 * (vnoise(x, z, 70, 51) - 0.5) * smoothstep(DAM.z - 20, DAM.z - 80, z));
+}
+/** How much (x, z) is in the dam's gap: 1 between its ends, 0 out in the spurs. */
+export const damGap = (x) => smoothstep(DAM.x0 - 30, DAM.x0 + 4, x) * smoothstep(DAM.x1 + 30, DAM.x1 - 4, x);
+
+/** The slag heaps past the steelworks, over the railway: tipped, flat-topped. */
+export const SLAG = [{ x: 1430, z: 430, r: 58, h: 30 }, { x: 1455, z: 600, r: 62, h: 36 }];
+
+/** Kilnworth's terraces: straight rows across the valley floor, ROW_GAP apart. */
+export const KILN = { x0: 660, x1: 1170, z0: 800, rows: 7, gap: 70 };
+
+/** The hairpin flights, in their own frames: legs along `u`, stepping across `v`. */
 export const HAIRPIN_R = 13;
 const FAR_GAP = 74;
 const LEG = 200;
+/** The Gap Road's top: where its ledge meets the Gap, and its hairpins down the east face start. */
+export const GAP = { x: 128, z: -1022, y: 262 };
 export const FLIGHTS = {
-  // Up the west flank: legs north-south, stepping east, from the top of Saltmouth to the shelf.
-  west: { o: { x: -566, z: -14 }, u: { x: 0, z: -1 }, v: { x: 1, z: 0 }, legs: 7, y0: 50, slope: 0.37 },
-  // Down the east flank: legs east-west, stepping south, from the tunnel's east mouth towards Gull Cove.
-  // legs north-south as well, stepping east, down the east face of the ridge (its fall is eastward).
-  east: { o: { x: 462, z: -238 }, u: { x: 0, z: 1 }, v: { x: 1, z: 0 }, legs: 7, y0: TUNNEL_Y - 4, slope: -0.37 },
+  // Up the Black Carn's west face itself, from its foot to the shelf: "That winding road should start at the bottom of the mountain,
+  // the actual mountain ... it should be ultra steep. So it should wind really steeply up the mountain." The first ones climbed a
+  // ramp of their own at 0.37 built out 240 m in front of the face from the top of the town ("almost an artificial hill"). Now the
+  // legs run along the face, stacked up it, on the slope the face has there (0.886, a plane through it within 7 m, rms), from its
+  // foot at 61 m to the shelf: `face`, the ground held to that plane only under and round them.
+  west: { o: { x: -318, z: -119 }, u: { x: 0.495, z: 0.869 }, v: { x: 0.869, z: -0.495 }, legs: 4, F: 51, leg: 175, y0: 61.1, slope: 0.886,
+    face: { lo: 61, hi: 999, m0: 40, m1: 25 } },
+  // Down the east face from the tunnel's east mouth to Kilnworth's valley floor the same way: the face's own slope (0.789), from the
+  // mouth's pad to the foot, and no further out into the valley. Held close on its uphill side, where the mountain is over the tunnel.
+  east: { o: { x: 410, z: -215 }, u: { x: -0.062, z: 0.998 }, v: { x: 0.998, z: 0.062 }, legs: 4, F: 59, leg: 175, y0: 172.7, slope: -0.789,
+    face: { lo: 60, hi: TUNNEL_Y + 2, m0: 12, m1: 40 } },
+  // The Gap Road down the east face from the Gap to the reservoir: fewer, longer legs, steeper between.
+  pass: { o: { x: GAP.x, z: GAP.z }, u: { x: 0, z: -1 }, v: { x: 1, z: 0 }, legs: 5, y0: GAP.y, slope: -0.66, leg: 240 },
 };
 
 /** A flight's legs: each leg's two ends in v, and where the road runs, a point every metre or so. */
 export function flightPoints(f) {
-  const r = HAIRPIN_R, F = FAR_GAP, s0 = (F - 2 * r) / 2;
+  const r = HAIRPIN_R, F = f.F || FAR_GAP, s0 = (F - 2 * r) / 2, leg = f.leg || LEG;
   const vA = [0], vB = [s0];
   for (let k = 1; k < f.legs; k++) {
     if (k % 2) { vB.push(vB[k - 1] + 2 * r); vA.push(vA[k - 1] + F); } else { vA.push(vA[k - 1] + 2 * r); vB.push(vB[k - 1] + F); }
@@ -103,12 +159,12 @@ export function flightPoints(f) {
   const out = [];
   for (let k = 0; k < f.legs; k++) {
     const fwd = k % 2 === 0;
-    const [u0, v0, u1, v1] = fwd ? [0, vA[k], LEG, vB[k]] : [LEG, vB[k], 0, vA[k]];
+    const [u0, v0, u1, v1] = fwd ? [0, vA[k], leg, vB[k]] : [leg, vB[k], 0, vA[k]];
     const n = Math.ceil(Math.hypot(u1 - u0, v1 - v0) / 6);
     for (let m = k ? 1 : 0; m <= n; m++) out.push(P(lerp(u0, u1, m / n), lerp(v0, v1, m / n)));
     if (k === f.legs - 1) break;
     // The hairpin: a half circle out past the leg's end, round to the next leg.
-    const cu = fwd ? LEG : 0, cv = v1 + r, out1 = fwd ? 1 : -1;
+    const cu = fwd ? leg : 0, cv = v1 + r, out1 = fwd ? 1 : -1;
     const N = 36;
     for (let m = 1; m < N; m++) {
       const a = -Math.PI / 2 + (m / N) * Math.PI;
@@ -117,15 +173,26 @@ export function flightPoints(f) {
   }
   return { points: out, vA, vB, width: Math.max(...vA, ...vB) };
 }
+const flightSpan = (f) => { const w = flightPoints(f).width; return w; };
+const SPANS = Object.fromEntries(Object.entries(FLIGHTS).map(([k, f]) => [k, flightSpan(f)]));
 
 /** How much the designed slopes of the flights hold the ground, and the level they hold it to. */
 function flightGround(x, z) {
   let w = 0, h = 0;
-  for (const f of Object.values(FLIGHTS)) {
+  for (const [key, f] of Object.entries(FLIGHTS)) {
     const dx = x - f.o.x, dz = z - f.o.z;
     const u = dx * f.u.x + dz * f.u.z, v = dx * f.v.x + dz * f.v.z;
+    if (f.face) {
+      // On the face: its own slope under the legs and the hairpins, faded back to the face as it is over a few tens of metres.
+      const bulge = HAIRPIN_R * 1.15 + 4, W = SPANS[key];
+      const du = Math.max(-bulge - u, u - f.leg - bulge, 0);
+      const k = (1 - smoothstep(0, 40, du)) * (1 - smoothstep(0, f.face.m0, -v)) * (1 - smoothstep(0, f.face.m1, v - W));
+      if (k > w) { w = k; h = clamp(f.y0 + v * f.slope, f.face.lo, f.face.hi); }
+      continue;
+    }
     // A rounded box, falling off smoothly: square-edged, its fades stood out as walls.
-    const span = 330, cu = (u - LEG / 2) / (LEG / 2 + 60), cv2 = (v - span / 2) / (span / 2 + 60);
+    const leg = f.leg || LEG, span = SPANS[key] + 30;
+    const cu = (u - leg / 2) / (leg / 2 + 60), cv2 = (v - span / 2) / (span / 2 + 60);
     const k = Math.exp(-(cu ** 4 + cv2 ** 4) * 0.9);
     if (k > w) { w = k; h = f.y0 + clamp(v, -60, span + 60) * f.slope; }
   }
@@ -135,10 +202,11 @@ function flightGround(x, z) {
 // ---------------------------------------------------------------- the ground
 
 /**
- * The ground before any road is laid on it: the sea floor under the sea, beaches in the bays and cliffs off the headlands, rolling
- * country rising inland, the fells, and the Black Carn. Defined everywhere, off the map too (its edge is drawn from it).
+ * The ground before any road is laid on it, without the Gap Road's ledge: the sea floor under the sea, beaches in the bay and cliffs
+ * off the headlands, rolling country rising inland, the fells, the Black Carn, Kilnworth's valley and its reservoir. Defined
+ * everywhere, off the map too (its edge is drawn from it).
  */
-export function baseHeight(x, z) {
+function groundNoLedge(x, z) {
   const sd = seaward(x, z), b = beachAt(x), cliff = 1 - b;
   if (sd > 0) {
     // The sea floor: shelving off a beach, deep at once under a cliff.
@@ -149,18 +217,31 @@ export function baseHeight(x, z) {
   const roll = (vnoise(x, z, 190, 3) - 0.5) * 14 + (vnoise(x, z, 70, 5) - 0.5) * 5;
   const inland = 36 * smoothstep(0, 520, di) + roll * smoothstep(20, 160, di);
   const beachH = SEA + 1.1 + Math.min(di, 60) * 0.045 + inland;
-  const top = 24 + 34 * g(x, 160, 210) + 12 * g(x, -1360, 200) + 10 * vnoise(x, z, 90, 11);
+  const top = 24 + 12 * g(x, -1360, 200) + 10 * vnoise(x, z, 90, 11);
   const cliffH = SEA + top * smoothstep(0, 7, di) + inland * 0.7;
   let h = lerp(beachH, Math.max(beachH, cliffH), cliff);
+  const low = h;
   // The old town's hill, behind the harbour: the church on top.
   h += 13 * g(x, -575, 120) * g(z, 175, 110);
-  // The Black Carn, rocky, and not right down to the sea: a ridge whose sides fall straight, steepest at the top.
-  // Rounded over the top, not a knife edge.
-  const rz = ridgeX(z), w = ridgeW(z), u = Math.sqrt(((x - rz) / w) ** 2 + 0.0049) - 0.07;
+  // Kilnworth's reservoir valley, north of the dam, standing higher than the valley below it.
+  h += BASIN_UP * smoothstep(DAM.z + 120, DAM.z - 6, z) * smoothstep(330, 460, x);
+  // The two spurs the dam is built between, burying the step up to the reservoir's valley everywhere but the dam's gap.
+  const spur = smoothstep(DAM.x0 - 4, DAM.x0 - 70, x) * smoothstep(320, 440, x) + smoothstep(DAM.x1 + 4, DAM.x1 + 70, x);
+  if (spur > 0) h += 98 * g(z, DAM.z, z < DAM.z ? 75 : 120) * spur * (0.85 + 0.3 * ridged(x, z, 160, 41));
+  // The Edge: the valley's east side rising off the map.
+  h += 120 * smoothstep(1360, 1600, x) * (0.8 + 0.4 * vnoise(x, z, 210, 43));
+  // The slag heaps.
+  for (const s of SLAG) {
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d < s.r) h = Math.max(h, low + s.h * smoothstep(s.r, s.r * 0.45, d));
+  }
+  // The Black Carn, rocky, a wall: a ridge whose sides fall straight, steepest at the top, rounded over the top, not a knife edge;
+  // straight down into the sea at its foot.
+  const u = ridgeU(x, z);
   const rock = 0.86 + 0.28 * ridged(x, z, 220, 21);
-  if (u < 1) h += crest(z) * (1 - u) ** 1.35 * rock * smoothstep(30, 420, di);
-  // The shelf: a bench out of the west flank at the tunnel's level, the tarn on it, falling away all round but the mountain behind.
-  const bx = clamp((x + 262) / 60, 0, 1) * (1 - clamp((x - 10) / 40, 0, 1)), bz = 1 - clamp((Math.abs(z + 250) - 72) / 60, 0, 1);
+  if (u < 1) h += crest(z) * (1 - u) ** 1.35 * rock * smoothstep(-20, 140, di);
+  // The shelf: a bench out of the west flank at the tunnel's level, falling away all round but the mountain behind.
+  const bx = clamp((x + 262) / 60, 0, 1) * (1 - clamp((x - (TUNNEL.a.x + 50)) / 40, 0, 1)), bz = 1 - clamp((Math.abs(z - SHELF.z) - 72) / 60, 0, 1);
   const bw = smoothstep(0, 1, bx) * smoothstep(0, 1, bz);
   if (bw > 0) h = lerp(h, Math.max(h, TUNNEL_Y + 2), bw);
   // The east mouth's pad, cut into the east flank.
@@ -173,7 +254,111 @@ export function baseHeight(x, z) {
   // The flights' designed slopes.
   const fg = flightGround(x, z);
   if (fg.w > 0) h = lerp(h, fg.h, fg.w);
+  // The dam: its top across the gap, and below it the gorge the valley comes up to its foot in, its face between.
+  const gap = damGap(x);
+  if (gap > 0 && z > DAM.z - 12 && z < DAM.z + 160) {
+    const face = Math.max(low, DAM.top - Math.max(0, z - DAM.z - 6) * 2.3);
+    const top = 1 - smoothstep(6, 9, Math.abs(z - DAM.z));
+    h = lerp(h, z > DAM.z ? Math.min(h, face) : h, gap);
+    h = lerp(h, DAM.top, gap * top);
+  }
   return h;
+}
+
+// ---------------------------------------------------------------- the Gap Road's ledge
+
+/**
+ * The ledge: the Gap Road up the Black Carn's west face from the shelf to the Gap, at the level the face stands at where it runs, cut
+ * into it -- a wall of rock up on one side and the drop on the other. { pts: [{ x, z, y }], side (+1: the drop on the left), S }.
+ */
+let LEDGE = null;
+export function ledge() {
+  if (LEDGE) return LEDGE;
+  // Where the face stands at the level the track has climbed to, every 20 m north: the first x in from the ridge's foot that high.
+  const Z0 = -340, Z1 = -990, raw = [];
+  for (let z = Z0; z >= Z1; z -= 20) {
+    const t = (Z0 - z) / (Z0 - Z1), y = lerp(TUNNEL_Y + 8, GAP.y, t);
+    const rx = ridgeX(z);
+    let x = rx - RIDGE_W;
+    while (x < rx && groundNoLedge(x, z) < y) x += 2;
+    raw.push({ x, z });
+  }
+  const sm = raw.map((p, k) => {
+    let s = 0, c = 0;
+    for (let m = Math.max(0, k - 3); m <= Math.min(raw.length - 1, k + 3); m++) { s += raw[m].x; c++; }
+    return P(s / c, p.z);
+  });
+  // From the Carn Road on the shelf (laid a few metres past it, to be stitched), along the face, and over the Gap to the hairpins.
+  const ctrl = [P(-196, -212), P(-200, -246), P(-180, -300), ...sm, P(GAP.x - 30, GAP.z + 18), P(GAP.x, GAP.z)];
+  const pts = spline(ctrl, 4);
+  const S = [0];
+  for (let k = 1; k < pts.length; k++) S.push(S[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+  // Its level: the face's along it, climbing and never falling, no steeper than LEDGE_GRADE, from the shelf's to the Gap's.
+  const n = pts.length, y = new Float64Array(n);
+  for (let k = 0; k < n; k++) y[k] = groundNoLedge(pts[k].x, pts[k].z);
+  const sm2 = Float64Array.from(y, (_, k) => {
+    let s = 0, c = 0;
+    for (let m = Math.max(0, k - 8); m <= Math.min(n - 1, k + 8); m++) { s += y[m]; c++; }
+    return s / c;
+  });
+  y[0] = TUNNEL_Y + 1;
+  for (let k = 1; k < n; k++) y[k] = clamp(Math.max(sm2[k], y[k - 1]), y[k - 1], y[k - 1] + LEDGE_GRADE * (S[k] - S[k - 1]));
+  y[n - 1] = GAP.y;
+  for (let k = n - 2; k >= 0; k--) y[k] = Math.max(Math.min(y[k], y[k + 1]), y[k + 1] - LEDGE_GRADE * (S[k + 1] - S[k]));
+  for (let k = 0; k < n; k++) pts[k].y = y[k];
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  // Which side the drop is: west, away from the crest (the left, going north).
+  const box = { x0: x0 - LEDGE_REACH, x1: x1 + LEDGE_REACH, z0: z0 - LEDGE_REACH, z1: z1 + LEDGE_REACH };
+  // Each 20 m cell's segments within LEDGE_REACH, for finding the nearest quickly.
+  const C = 20, cols = Math.ceil((box.x1 - box.x0) / C) + 1, rows = Math.ceil((box.z1 - box.z0) / C) + 1, cells = Array.from({ length: cols * rows }, () => []);
+  for (let k = 0; k < n - 1; k++) {
+    const a = pts[k], b = pts[k + 1];
+    const i0 = Math.floor((Math.min(a.x, b.x) - LEDGE_REACH - box.x0) / C), i1 = Math.floor((Math.max(a.x, b.x) + LEDGE_REACH - box.x0) / C);
+    const j0 = Math.floor((Math.min(a.z, b.z) - LEDGE_REACH - box.z0) / C), j1 = Math.floor((Math.max(a.z, b.z) + LEDGE_REACH - box.z0) / C);
+    for (let j = Math.max(0, j0); j <= Math.min(rows - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(cols - 1, i1); i++) cells[j * cols + i].push(k);
+  }
+  LEDGE = { pts, S, box, cells, cols, rows, C, len: S[n - 1] };
+  return LEDGE;
+}
+/** The ledge's flat, each side of its middle, m; how far out it shapes the face; the steepest it climbs. */
+// Flat 6 m either side of its middle: on the 4 m grid, any less and the rock wall above it tipped the road across (0.47 at the
+// worst with 4.6, 87 of its 265 points over 0.12).
+export const LEDGE_HALF = 6;
+const LEDGE_REACH = 40, LEDGE_GRADE = 0.14;
+
+/** The ground with the ledge cut into it. */
+function withLedge(x, z, h) {
+  const L = ledge(), B = L.box;
+  if (x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1) return h;
+  const list = L.cells[Math.floor((z - B.z0) / L.C) * L.cols + Math.floor((x - B.x0) / L.C)];
+  if (!list || !list.length) return h;
+  const P0 = L.pts;
+  let bd = Infinity, by = 0, bside = 0, bend = false;
+  for (const k of list) {
+    const a = P0[k], b = P0[k + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz;
+    let t = L2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / L2 : 0;
+    const off = (k === 0 && t < 0) || (k === P0.length - 2 && t > 1);
+    t = clamp(t, 0, 1);
+    const px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz);
+    if (d < bd) {
+      bd = d; by = lerp(a.y, b.y, t); bend = off;
+      // Left of the way north (west) is the drop: the cross of the way and the offset.
+      bside = Math.sign(dx * (z - pz) - dz * (x - px));
+    }
+  }
+  if (bend || bd > LEDGE_REACH) return h;
+  const W = LEDGE_HALF;
+  let t;
+  if (bd <= W) t = by;
+  else if (bside > 0) t = Math.min(h, by + (bd - W) * 2.6);              // the mountain's side: a wall of rock up to the face
+  else t = Math.min(Math.max(h, by - (bd - W) * 2.6), by);               // the drop: the ledge's edge, then the face straight down
+  return lerp(t, h, smoothstep(LEDGE_REACH * 0.6, LEDGE_REACH, bd));
+}
+
+/** The ground before any road is laid on it (the ledge is cut into it here: a road on it is laid on what is already there). */
+export function baseHeight(x, z) {
+  return withLedge(x, z, groundNoLedge(x, z));
 }
 
 // ---------------------------------------------------------------- roads
@@ -195,10 +380,20 @@ export function spline(ctrl, step = 5) {
   return out;
 }
 
-const P = (x, z) => ({ x, z });
+function P(x, z) { return { x, z }; }
 
 /** Saltmouth's rows are arcs round this, at these radii (seasidetown.js finds its passages between them). */
 export const TOWN_C = { x: -650, z: 800 };
+/**
+ * The hospital's, the police station's and the fire station's lots on Moor Road, their lengths along it and depths off it (maps.js
+ * hospitalAt, policeAt, fireAt; game/landmarks.js); the road along the south of each. Found for themselves, they went over the
+ * mountain to Kilnworth: Saltmouth has no straight road a first garage did not take.
+ */
+export const LOTS = {
+  hospitalAt: { x: -760, z: -87.5, ax: -1, az: 0, L: 54, D: 40 },
+  policeAt: { x: -880, z: -81.5, ax: -1, az: 0, L: 36, D: 28 },
+  fireAt: { x: -1010, z: -83, ax: -1, az: 0, L: 40, D: 30 },
+};
 export const ROWS = [500, 548, 596, 646, 694, 744, 790];
 
 /**
@@ -266,57 +461,83 @@ export function planRoads(rng) {
   // Fore Street: the way up from the harbour through the old town to the top, and on out to the Carn Road.
   add('Fore Street', 'lane', 7, spline([P(-640, 368), P(-600, 300), P(-612, 230), P(-570, 160), P(-552, 90), P(-562, 40), P(-566, -14)], 5),
     'fore', { maxGrade: 0.12 });
+  // West out to the lighthouse.
+  add('Lighthouse Road', 'country', 7, spline([esp[0], P(-1200, 540), P(-1290, 640), P(-1360, coastZ(-1360) - 40)], 5), 'light');
+  // Moor Road, along the top of the town from Fore Street round to Top Road's west end: straight, and level beside it, for the
+  // hospital, the police station and the fire station (game/landmarks.js), which with no road like it on this side went over the
+  // mountain to Kilnworth.
+  add('Moor Road', 'country', 7, [
+    ...spline([P(-566, -14), P(-590, -46), P(-630, -60)], 4),
+    ...spline([P(-640, -60), P(-1060, -62)], 6),
+    ...spline([P(-1070, -60), P(-1112, -20), P(-1128, 80), P(-1130, 190)], 5),
+  ], 'moor');
 
-  // ---- The Carn Road: up the west flight to the shelf, through the tunnel, down the east flight.
-  const west = flightPoints(FLIGHTS.west);
-  const wEnd = west.points[west.points.length - 1];
-  const toShelf = spline([wEnd, P(wEnd.x + 16, wEnd.z - 26), P(-200, -244), P(-130, -238), P(-70, -232), TUNNEL.a], 4);
-  add('Carn Road', 'lane', 7, [...west.points, ...toShelf.slice(1)], 'carn');
+  // ---- The Carn Road: from the top of the town across to the foot of the Black Carn, up the hairpins on its face to the shelf,
+  // through the tunnel, down the hairpins on the far face and across the valley floor into Kilnworth.
+  const west = flightPoints(FLIGHTS.west), WU = FLIGHTS.west.u;
+  const w0 = west.points[0], wEnd = west.points[west.points.length - 1];
+  // Into the first leg along it: the spline through its start and 30 m up it, and the leg from there.
+  const approach = spline([P(-566, -14), P(-482, -50), P(-408, -98), P(-352, -124), w0, P(w0.x + WU.x * 30, w0.z + WU.z * 30)], 4);
+  const up = west.points.filter((p) => (p.x - w0.x) * WU.x + (p.z - w0.z) * WU.z > 31 || Math.hypot(p.x - w0.x, p.z - w0.z) > 40);
+  const toShelf = spline([wEnd, P(wEnd.x - WU.x * 18, wEnd.z - WU.z * 18), P(-206, -220), P(-178, -232), TUNNEL.a], 4);
+  add('Carn Road', 'lane', 7, [...approach, ...up, ...toShelf.slice(1)], 'carn');
   add('Carn Tunnel', 'lane', 8, [TUNNEL.a, P(TUNNEL.a.x + 40, TUNNEL.a.z), P((TUNNEL.a.x + TUNNEL.b.x) / 2, TUNNEL.a.z), P(TUNNEL.b.x - 40, TUNNEL.b.z), TUNNEL.b], 'tunnel');
   const east = flightPoints(FLIGHTS.east);
   const e0 = east.points[0];
   const eEnd = east.points[east.points.length - 1];
-  const fromPad = spline([TUNNEL.b, P(430, -232), P(452, -240), e0], 4);
-  // On down into Gull Cove, winding.
-  const down = spline([eEnd, P(eEnd.x + 6, eEnd.z + 40), P(760, 70), P(700, 110), P(690, 170), P(740, 210), P(730, 256), P(752, 300)], 5);
+  const fromPad = spline([TUNNEL.b, P(396, -231), P(406, -225), e0], 3);
+  // Off the last leg at the foot, north and round east over the valley floor to the Kilnworth Road.
+  const down = spline([eEnd, P(eEnd.x + 1, eEnd.z - 20), P(eEnd.x + 26, eEnd.z - 42), P(eEnd.x + 80, eEnd.z - 52), P(760, -258),
+    P(KILN_ROAD_X0 + 20, -262)], 5);
   add('Carn Road', 'lane', 7, [...fromPad, ...east.points.slice(1), ...down.slice(1)], 'carn');
 
-  // ---- Gull Cove: one street down the cove to the quay, a street round the back of the cove, a few lanes off them.
-  const cove = coastZ(820);
-  const quay = [];
-  for (let x = 690; x <= 950; x += 6) quay.push(P(x, coastZ(x) - 24));
-  add('Cove Hill', 'lane', 6, spline([P(752, 300), P(780, 330), P(798, 360), P(812, cove - 12)], 4), 'cove', { maxGrade: 0.13 });
-  add('Quay Street', 'lane', 6, quay, 'cove');
-  add('Chapel Street', 'alley', 4.6, spline([P(724, 296), P(742, 330), P(735, coastZ(735) - 18)], 4), 'cove', { maxGrade: 0.15 });
-  add('Netloft Lane', 'alley', 4.6, spline([P(868, coastZ(868) - 20), P(872, 340), P(850, 300), P(800, 286)], 4), 'cove', { maxGrade: 0.15 });
-  add('Valley Road', 'country', 8, spline([P(752, 300), P(800, 230), P(860, 120), P(900, -60), P(1000, -330), P(1080, -520), P(1150, -760)], 6), 'valley');
+  // ---- The Gap Road: off the shelf up the ledge to the Gap, down the hairpins to the reservoir, a dirt track all the way.
+  const L = ledge();
+  add('Gap Road', 'dirt', 4.5, L.pts.map((p) => P(p.x, p.z)), 'ledge');
+  const pass = flightPoints(FLIGHTS.pass);
+  const pEnd = pass.points[pass.points.length - 1];
+  add('Gap Road', 'dirt', 4.5, pass.points, 'pass');
+  // ---- Kilnworth's reservoir: the road along its west shore to the dam, over the dam, and down past the power station.
+  const damW = P(DAM.x0, DAM.z), damE = P(DAM.x1, DAM.z);
+  add('Reservoir Road', 'lane', 7, spline([pEnd, P(pEnd.x + 60, pEnd.z + 20), P(470, -1180), P(528, -1060), P(545, -930), P(575, -810),
+    P(640, -730), P(DAM.x0 - 26, DAM.z - 3), damW], 5), 'res');
+  add('Kilnworth Dam', 'lane', 7, [damW, P(DAM.x0 + 60, DAM.z), P(DAM.x1 - 60, DAM.z), damE], 'dam');
+  add('Dam Road', 'lane', 7, spline([damE, P(DAM.x1 + 30, DAM.z + 2), P(1000, -690), P(1110, -664), P(1196, -626), P(1222, -584),
+    P(1206, -548), P(1160, -532)], 5), 'damroad');
 
-  // ---- The Cliff Road over the headland, Saltmouth to Gull Cove.
-  const cliff = [esp[esp.length - 1]];
-  for (let x = -270; x <= 660; x += 30) cliff.push(P(x, coastZ(x) - (x > -200 && x < 560 ? 30 : 34)));
-  cliff.push(quay[0]);
-  add('Cliff Road', 'country', 8, spline(cliff, 5), 'cliff');
-
-  // ---- The Moor Road: up the west valley from Saltmouth, round the north over the col, and down the east valley.
-  add('Moor Road', 'country', 8, spline([P(-1016, 128), P(-1000, 40), P(-820, -120), P(-700, -380), P(-640, -640), P(-560, -880), P(-360, -1010),
-    P(-120, -1060), P(170, -1060), P(420, -1030), P(700, -1000), P(980, -930), P(1150, -760)], 6), 'moor');
-  // West out to the lighthouse.
-  add('Lighthouse Road', 'country', 7, spline([esp[0], P(-1200, 540), P(-1290, 640), P(-1360, coastZ(-1360) - 40)], 5), 'light');
+  // ---- Kilnworth's valley: the road down it from the power station's gate, the works off it, the town of terraces at its foot.
+  add('Kilnworth Road', 'country', 8, spline([P(1160, -532), P(1000, -520), P(890, -500), P(858, -380), P(834, -200), P(KILN_ROAD_X0, -10),
+    P(830, 180), P(850, 380), P(876, 560), P(895, 720), P(900, 860), P(902, 1060), P(904, KILN.z0 + KILN.gap * (KILN.rows - 1) + 60)], 6), 'valley');
+  add('Works Road', 'street', 9, spline([P(818, 250), P(960, 262), P(1080, 256), P(1170, 250)], 6), 'works');
+  add('Slag Lane', 'track', 6, spline([P(1170, 250), P(1250, 262), P(1340, 285), P(1395, 330), P(1405, 372)], 5), 'slag');
+  // The terraces: straight rows across the valley floor, back streets down them, the main road the high street.
+  const rowN = ['Furnace Street', 'Foundry Street', 'Coke Street', 'Union Street', 'Wesley Street', 'Victoria Terrace', 'Albert Street'];
+  for (let k = 0; k < KILN.rows; k++) {
+    const z = KILN.z0 + k * KILN.gap;
+    add(rowN[k], 'lane', 6.5, spline([P(KILN.x0 - 6, z + 2), P((KILN.x0 + KILN.x1) / 2, z - 2 + (k % 2) * 4), P(KILN.x1 + 6, z)], 6), 'kiln');
+  }
+  const zEnd = KILN.z0 + KILN.gap * (KILN.rows - 1);
+  for (const [name, x] of [['Canal Street', KILN.x0], ['Mill Street', 780], ['Chapel Street', 1040], ['Engine Street', KILN.x1]]) {
+    add(name, 'lane', 6.5, spline([P(x, KILN.z0 - 6), P(x + 2, (KILN.z0 + zEnd) / 2), P(x, zEnd + 6)], 6), 'kiln');
+  }
+  // Over the railway on the level, to the goods yard.
+  add('Station Road', 'lane', 7, spline([P(KILN.x1 + 6, KILN.z0 + KILN.gap * 3), P(1250, 1012), P(1330, 1016), P(1420, 1020)], 6), 'kiln');
 
   return roads;
 }
+/** Where the Kilnworth Road passes the foot of the Carn Road's hairpins. */
+const KILN_ROAD_X0 = 828;
 
 // ---------------------------------------------------------------- the railway
 
 /**
- * The line, a point every 6 m, from the west edge to the east: past Saltmouth's top (its station), up the west side between the fells,
- * along the north under Raven Pike and the Black Carn's north end, and out to the east. It crosses no road: every road it meets it
- * goes under, in a tunnel.
+ * The line, a point every 6 m: Kilnworth's, down the valley's east side from the north edge to the south. Under the reservoir's
+ * valley in a tunnel (it is higher than the line can climb to), past the power station and the steelworks, behind the terraces, over
+ * Slag Lane and Station Road on the level, and out through the south edge.
  */
 export function planRail() {
-  const ctrl = [P(-1540, 232), P(-1420, 228), P(-1310, 218), P(-1235, 186), P(-1200, 110), P(-1215, -20), P(-1280, -190),
-    P(-1340, -420), P(-1360, -760), P(-1310, -1080), P(-1160, -1320), P(-900, -1420), P(-600, -1440), P(-300, -1432),
-    P(0, -1412), P(300, -1400), P(600, -1380), P(900, -1330), P(1200, -1262), P(1540, -1228)];
+  const ctrl = [P(1250, -1540), P(1262, -1300), P(1300, -1020), P(1318, -760), P(1300, -560), P(1288, -300), P(1300, -40), P(1306, 240),
+    P(1296, 520), P(1290, 780), P(1302, 1040), P(1318, 1300), P(1310, 1540)];
   const pts = spline(ctrl, 6);
   const H = 1496;
   return pts.filter((p) => Math.abs(p.x) <= H && Math.abs(p.z) <= H);

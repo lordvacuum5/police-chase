@@ -2,6 +2,8 @@
 // guesthouses on the front and the shops, the passages and arches between the rows, the harbour and the pier, the boulders along
 // the mountain road, the trees, the church and the lighthouses, and a few things to find.
 //
+// Kilnworth's terraces too, on the far side of the Black Carn (its works are world/seasideworks.js).
+//
 // "Old Town on the Hill ... little lanes. Seafront Road ... A harbour ... Cliff Road." "Really hairpin bends ... with boulders, so you
 // can't just like skip any kind of windy bits, and obviously make it so you can push stuff off the edge and have like a massive
 // drop." And the chases: "low arches and narrow gaps".
@@ -17,7 +19,7 @@ import { WORLD_HALF, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { runsOf, footing, liftBuilder } from './wexbury.js';
 import { stationTrees } from './station.js';
-import { SEA, coastZ, seaward, beachAt, TUNNEL, TUNNEL_Y, SHELF, TARN, TOWN_C, ROWS, spline } from './seasideplan.js';
+import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU } from './seasideplan.js';
 
 function hash(x, z, k) {
   const s = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -129,7 +131,7 @@ export function planPassages(ctx) {
 //  The towns
 // =====================================================================
 
-/** Pastel fronts for Saltmouth; white and cream for Gull Cove. [h, s, l]. */
+/** Pastel fronts for Saltmouth. [h, s, l]. */
 const PASTELS = [[0.97, 0.45, 0.76], [0.55, 0.38, 0.72], [0.38, 0.30, 0.72], [0.13, 0.55, 0.74], [0.10, 0.30, 0.84], [0, 0, 0.9],
   [0.75, 0.22, 0.76], [0.05, 0.5, 0.72], [0.48, 0.32, 0.66]];
 const SHOP_NAMES = [
@@ -139,7 +141,14 @@ const SHOP_NAMES = [
   ['Lifeboat Gifts', '#1b2f5c', '#ffcc33'], ['The Mermaid Inn', '#24443f', '#f0d9b5'], ['Proper Pasties', '#8c5a1c', '#fff2d6'],
   ['Kites & Things', '#2c8a4c', '#ffffff'], ['Post Office', '#c8281e', '#ffd23f'], ['Smugglers Rest', '#2a2a2a', '#e8c46a'],
   ['Saltmouth Chemist', '#0a7d5a', '#ffffff'],
+  // Kilnworth's (KILN_SHOPS): the town over the mountain has no use for buckets and spades.
+  ['Kilnworth Co-op', '#2b5ea8', '#ffffff'], ['The Furnace Arms', '#4a1f1a', '#f0d9b5'], ['Miners Welfare', '#1f3d2b', '#ffd23f'],
+  ['Pie & Mash', '#6b2d1c', '#fff2d6'],
 ];
+/** Saltmouth's shops; Kilnworth's: the post office, the chemist's, and its own four. */
+const SEA_SHOPS = 16, KILN_SHOPS = [13, 15, 16, 17, 18, 19];
+/** Kilnworth's middle, its terraces and its high street through them. */
+export const inKilnworth = (x, z) => x > 640 && x < 1190 && z > 780 && z < 1300;
 
 function shopSigns(signs) {
   if (!signs.length || typeof document === 'undefined') return null;
@@ -188,8 +197,9 @@ function tallWindows(b, lit, bx, bz, w, h, d, rot, fx, fz, front) {
 
 /**
  * Every lane lined: Saltmouth's rows and spokes with terraced cottages in seaside colours straight onto the lane; Fore Street's
- * shops; guesthouses four storeys high along the front, a few of them shops; Gull Cove's white cottages; the odd farm out on the
- * moor. Not over a passage, nor in the sea.
+ * shops; guesthouses four storeys high along the front, a few of them shops; Kilnworth's red-brick terraces, back to back, straight
+ * onto the pavement, a corner shop or a pub here and there, shops along its high street; the odd farm out in the vale. Not over a
+ * passage, nor in the water.
  */
 export function buildTown(ctx) {
   const { graph, sim } = ctx, rng = ctx.rng, at = ctx.at, placed = ctx.placed;
@@ -200,23 +210,25 @@ export function buildTown(ctx) {
     town: () => ({ w: rand(rng, 4.6, 6.4), d: rand(rng, 7, 9), h: rand(rng, 6, 8.4), set: rand(rng, 0.7, 1.5), gap: rng() < 0.1 ? rand(rng, 2, 5) : rand(rng, 0, 0.2), kind: 'house', pal: 'pastel' }),
     fore: () => ({ w: rand(rng, 5, 7.5), d: rand(rng, 9, 11), h: rand(rng, 8, 10), set: 0.3, gap: rand(rng, 0, 0.2), kind: 'shop', pal: 'pastel' }),
     esplanade: () => ({ w: rand(rng, 7, 10), d: rand(rng, 11, 14), h: rand(rng, 10.5, 14), set: 1.2, gap: rand(rng, 0, 0.6), kind: rng() < 0.32 ? 'shop' : 'house', pal: 'pastel', tall: true }),
-    cove: () => ({ w: rand(rng, 4.8, 6.6), d: rand(rng, 7, 8.6), h: rand(rng, 5.4, 7.2), set: rand(rng, 0.6, 1.3), gap: rand(rng, 0, 1.2), kind: rng() < 0.12 ? 'shop' : 'house', pal: 'white' }),
+    kiln: () => ({ w: rand(rng, 4.4, 5.2), d: rand(rng, 8, 9.4), h: rand(rng, 6.6, 7.6), set: 0.15, gap: rand(rng, 0, 0.12), kind: rng() < 0.07 ? 'shop' : 'house', pal: 'brick' }),
+    high: () => ({ w: rand(rng, 5.4, 7.4), d: rand(rng, 10, 12), h: rand(rng, 8.4, 10), set: 0.15, gap: rand(rng, 0, 0.15), kind: rng() < 0.6 ? 'shop' : 'house', pal: 'brick' }),
     country: () => ({ w: rand(rng, 8, 11), d: rand(rng, 8, 10), h: rand(rng, 5.5, 7), set: rand(rng, 7, 12), gap: rand(rng, 90, 220), kind: 'house', pal: 'stone' }),
   };
   for (const e of graph.edges) {
     if (e.dead || e.station || e.tunnel || e.tag === 'carn') continue;
-    const tag = e.tag === 'town' || e.tag === 'fore' || e.tag === 'esplanade' || e.tag === 'cove' ? e.tag
-      : (e.tag === 'moor' || e.tag === 'valley' || e.tag === 'light' || e.tag === 'cliff') ? 'country' : null;
-    if (!tag) continue;
+    const tag0 = e.tag === 'town' || e.tag === 'fore' || e.tag === 'esplanade' ? e.tag
+      : e.tag === 'kiln' && e.name !== 'Station Road' ? 'kiln' : (e.tag === 'valley' || e.tag === 'light') ? 'country' : null;
+    if (!tag0) continue;
     for (const s of runsOf(e)) {
       const len = s.len;
       if (len < 8) continue;
+      // The Kilnworth Road through the terraces is their high street; out in the vale, the odd farm.
+      const tag = tag0 === 'country' && e.tag === 'valley' && inKilnworth((s.a.x + s.b.x) / 2, (s.a.z + s.b.z) / 2) ? 'high' : tag0;
       const dx = (s.b.x - s.a.x) / len, dz = (s.b.z - s.a.z) / len, nx = -dz, nz = dx;
       for (const side of [1, -1]) {
         // The front's buildings on its land side only: the promenade and the beach are on the other.
         const mx = (s.a.x + s.b.x) / 2, mz = (s.a.z + s.b.z) / 2;
         if (tag === 'esplanade' && seaward(mx + nx * side * 12, mz + nz * side * 12) > seaward(mx, mz)) continue;
-        if (tag === 'country' && e.tag === 'cliff' && seaward(mx + nx * side * 12, mz + nz * side * 12) > seaward(mx, mz)) continue;
         // The town's edge: nothing up the hill from Top Road, where there is room for the hospital and the police station
         // (game/landmarks.js); with houses there they went out on to the moor, a kilometre from the town.
         if (e.name === 'Top Road' && Math.hypot(mx + nx * side * 12 - TOWN_C.x, mz + nz * side * 12 - TOWN_C.z) > Math.hypot(mx - TOWN_C.x, mz - TOWN_C.z)) continue;
@@ -231,16 +243,16 @@ export function buildTown(ctx) {
           const bad = Math.abs(bx) > WORLD_HALF - 30 || Math.abs(bz) > WORLD_HALF - 30
             || !placed.free(bx, bz, Math.min(w, d) * 0.46)
             || graph.overlapsRoad(bx, bz, w, d, Math.atan2(dx, dz), 0.6)
-            || seaward(bx, bz) > -14 || ctx.waterAt(bx, bz) !== null || ctx.clearAt(bx, bz)
+            || seaward(bx, bz) > -14 || ctx.waterAt(bx, bz) !== null || ctx.clearAt(bx, bz) || ctx.works.pads.some((p) => Math.hypot(bx - p.x, bz - p.z) < p.r)
             || passages.some((p) => boxNearSeg(bx, bz, w, d, rot, p.a, p.b, p.w / 2 + 0.3));
           if (bad) { along += w * 0.5 + 0.5; continue; }
           const { lo, fall } = footing(at, bx, bz, w, d, rot);
           if (fall > (tag === 'country' ? 3 : 4.5)) { along += w + st.gap; continue; }
           const st0 = b.vertexCount, ls = lit.vertexCount;
-          const pal = st.pal === 'white' ? [0.1, rand(rng, 0, 0.2), rand(rng, 0.84, 0.93)]
+          const pal = st.pal === 'brick' ? [rand(rng, 0.02, 0.045), rand(rng, 0.42, 0.55), rand(rng, 0.3, 0.37)]
             : st.pal === 'stone' ? [0.09, 0.12, rand(rng, 0.46, 0.56)] : PASTELS[Math.floor(hash(bx, bz, 3) * PASTELS.length)];
           const colour = new THREE.Color().setHSL(pal[0], pal[1], pal[2] + rand(rng, -0.04, 0.03));
-          const roofDark = st.pal === 'white' ? 0x2f3338 : 0x3a3f47;
+          const roofDark = st.pal === 'brick' ? 0x2f3338 : 0x3a3f47;
           b.addTaperedBox(w, h, d, bx, h * 0.5, bz, colour, 1, 1, rot);
           b.addTaperedBox(w * 1.04, h * 0.26, d * 1.06, bx, h + h * 0.11, bz, roofDark, 0.5, 0.92, rot);
           // A chimney on the end of some.
@@ -254,7 +266,7 @@ export function buildTown(ctx) {
           else addWindows(b, lit, bx, bz, w, h, d, rot, fx, fz, st.kind === 'shop' ? 'shop' : 'house');
           const ox = Math.cos(rot), oz = -Math.sin(rot);
           if (st.kind === 'shop') {
-            const tile = Math.floor(hash(bx, bz, 9) * SHOP_NAMES.length);
+            const tile = st.pal === 'brick' ? KILN_SHOPS[Math.floor(hash(bx, bz, 9) * KILN_SHOPS.length)] : Math.floor(hash(bx, bz, 9) * SEA_SHOPS);
             const tone = new THREE.Color(SHOP_NAMES[tile][1]);
             const fw = w * 0.9, door = Math.min(1.2, w * 0.16), dside = hash(bx, bz, 8) < 0.5 ? -1 : 1;
             const at2 = (al, out) => [bx + fx * (face + out) + ox * al, bz + fz * (face + out) + oz * al];
@@ -573,29 +585,37 @@ export function buildLandmarks(ctx) {
     ctx.placed.add(x, z, 16);
     ctx.placed.add(tx, tz, 5);
   }
-  // Gull Cove's chapel, white, up its little street.
-  const cp = findSpot(ctx, 745, 330, 9, 15, 0, 70);
+  // Kilnworth's chapel, dark stone, its gable to Chapel Street.
+  const cp = findSpot(ctx, 1062, 905, 13, 20, 0, 80);
   if (cp) {
     const { x, z, rot, lo } = cp, s = b.vertexCount;
-    b.addBox(8, 6, 13, x, 3 - 1, z, 0xeeeae0, rot);
-    b.addTaperedBox(8.6, 4, 13.6, x, 6 + 2 - 1, z, 0x2f3338, 0.1, 1, rot);
-    const fx = Math.sin(rot), fz = Math.cos(rot);
-    b.addBox(2.4, 3, 1.6, x + fx * 6.4, 9.5 - 1, z + fz * 6.4, 0xeeeae0, rot);
+    b.addBox(12, 9, 18, x, 4.5 - 1, z, 0x6d5a4a, rot);
+    b.addTaperedBox(12.6, 5, 18.6, x, 9 + 2.5 - 1, z, 0x2f3338, 0.1, 1, rot);
     pieces.push([s, b.vertexCount, x, z, lo]);
-    addStaticBox(W, x, lo + 3, z, 4, 4, 6.5, GROUP.BUILDING, rot);
-    ctx.placed.add(x, z, 9);
+    addStaticBox(W, x, lo + 4.5, z, 6, 6, 9, GROUP.BUILDING, rot);
+    ctx.placed.add(x, z, 12);
   }
-  // The shelf: a cafe by the car park, and benches and a telescope at its edge, over the town and the sea.
+  // The shelf: a cafe by the car park, and benches at its edge, over the town and the sea.
   {
-    const x = SHELF.x + 64, z = SHELF.z + 44, g = at(x, z), s = b.vertexCount;
-    if (!ctx.graph.overlapsRoad(x, z, 10, 8, 0, 2)) {
+    for (const [ox, oz] of [[20, 44], [-12, 44], [38, 30], [-36, 24]]) {
+      const x = SHELF.x + ox, z = SHELF.z + oz, g = at(x, z), s = b.vertexCount;
+      if (ctx.graph.overlapsRoad(x, z, 10, 8, 0, 2) || Math.abs(g - TUNNEL_Y) > 1.5) continue;
       b.addBox(10, 3.6, 8, x, 1.8, z, 0x6b4a32, 0);
       b.addTaperedBox(10.6, 2, 8.6, x, 4.6, z, 0x2f3338, 0.2, 1, 0);
       pieces.push([s, b.vertexCount, x, z, g]);
       addStaticBox(W, x, g + 1.8, z, 5, 1.8, 4, GROUP.BUILDING);
       ctx.placed.add(x, z, 7);
+      break;
     }
-    for (let k = 0; k < 3; k++) ctx.props.push({ kind: 'bench', x: SHELF.x - 30 + k * 9, z: SHELF.z + 62, rot: 0 });
+    let benches = 0;
+    for (let a = 0.25; a < 0.75 && benches < 3; a += 0.04) {
+      const x = SHELF.x + Math.cos(a * Math.PI) * (SHELF.r - 5), z = SHELF.z + Math.sin(a * Math.PI) * (SHELF.r - 5);
+      if (ctx.graph.overlapsRoad(x, z, 2, 2, 0, 2) || !ctx.placed.free(x, z, 3)) continue;
+      ctx.props.push({ kind: 'bench', x, z, rot: Math.atan2(Math.cos(a * Math.PI), Math.sin(a * Math.PI)) });
+      ctx.placed.add(x, z, 2);
+      benches++;
+      a += 0.08;
+    }
   }
   // The lighthouse on Saltmouth Head, at the end of its road: white, a black band, its lamp turning at night (buildEggs).
   {
@@ -644,9 +664,10 @@ function boulderGeo(seed) {
 
 /**
  * Boulders along the Carn Road wherever the ground falls away from it, and round the outside of every hairpin: "so you can't just
- * like skip any kind of windy bits". Not along the shelf's edge, where the drop is the point -- "make it so you can push stuff off the
- * edge and have like a massive drop" -- which has a fence a car goes through. A drystone wall along the Cliff Road's sea side, with
- * gaps. Scree on the mountain, and stacks off the headland.
+ * like skip any kind of windy bits". So too down the Gap Road's hairpins and the Dam Road. Not along the shelf's edge, where the drop
+ * is the point -- "make it so you can push stuff off the edge and have like a massive drop" -- which has a fence a car goes through;
+ * nor along the Gap Road's ledge: "if you fall off, obviously it's a very long way down." Scree on the mountain, and stacks off the
+ * cliffs.
  */
 export function buildRocks(ctx) {
   const { graph } = ctx, W = ctx.sim.world, at = ctx.at, rng = ctx.lrng;
@@ -669,7 +690,7 @@ export function buildRocks(ctx) {
   let boulders = 0;
   const onShelf = (x, z) => Math.hypot(x - SHELF.x, z - SHELF.z) < SHELF.r + 30;
   for (const e of graph.edges) {
-    if (e.dead || e.tag !== 'carn') continue;
+    if (e.dead || !(e.tag === 'carn' || e.tag === 'pass' || e.tag === 'damroad')) continue;
     const pts = e.points;
     let next = 0;
     const S = [0];
@@ -727,41 +748,20 @@ export function buildRocks(ctx) {
   // Translate the fence's pieces to where they are (built at the origin).
   for (const [s, e2, x, z] of fencePieces) for (let k = s; k < e2; k++) { fence.pos[k * 3] += x; fence.pos[k * 3 + 2] += z; }
   liftBuilder(fence, fencePieces, at);
-  // The Cliff Road's wall on the sea side, gaps in it.
-  const wall = new MeshBuilder(), wallPieces = [];
-  for (const e of graph.edges) {
-    if (e.dead || e.tag !== 'cliff') continue;
-    const pts = e.points;
-    let run = 0;
-    for (let k = 0; k < pts.length - 1; k++) {
-      const p = pts[k], q = pts[k + 1], len = Math.hypot(q.x - p.x, q.z - p.z);
-      if (len < 0.5) continue;
-      run += len;
-      if (run % 110 < 12) continue;
-      let nx = -(q.z - p.z) / len, nz = (q.x - p.x) / len;
-      if (seaward(p.x + nx * 10, p.z + nz * 10) < seaward(p.x, p.z)) { nx = -nx; nz = -nz; }
-      const o = e.width / 2 + 1.2, mx = (p.x + q.x) / 2 + nx * o, mz = (p.z + q.z) / 2 + nz * o, rot = Math.atan2(q.x - p.x, q.z - p.z);
-      const g = at(mx, mz), st = wall.vertexCount;
-      wall.addTaperedBox(0.9, 0.95, len + 0.15, mx, 0.47, mz, rockCol(mx, mz).offsetHSL(0, -0.02, 0.06), 0.7, 1, rot);
-      wallPieces.push([st, wall.vertexCount, mx, mz, g]);
-      addStaticBox(W, mx, g + 0.47, mz, 0.4, 0.6, len / 2 + 0.07, GROUP.BUILDING, rot);
-    }
-  }
-  liftBuilder(wall, wallPieces, at);
-  // Scree high on the Black Carn, off the roads; and stacks out from the headland, in the sea.
-  for (let i = 0; i < 900 && boulders < 2600; i++) {
-    const x = rand(rng, -200, 500), z = rand(rng, -900, 300);
+  // Scree high on the Black Carn, off the roads; and stacks out from the cliffs, in the sea.
+  for (let i = 0; i < 1400 && boulders < 2600; i++) {
+    const x = rand(rng, -300, 460), z = rand(rng, -1200, 800);
     const g = at(x, z);
     if (g < 150 || graph.edgesNear(x, z, 20).length || ctx.bores.some((bo) => bo.contains(x, z, bo.slot + 10))) continue;
     boulder(x, z, rand(rng, 0.8, 2.6), true);
     boulders++;
   }
-  for (const [x, dz, r, hgt] of [[205, 42, 9, 26], [238, 70, 6, 18], [180, 64, 5, 14], [262, 34, 4, 9]]) {
-    const z = coastZ(x) + dz;
-    _e.set(0, x, 0); _q.setFromEuler(_e);
+  for (const [z, dx, r, hgt] of [[700, 34, 9, 26], [760, 58, 6, 18], [1180, 26, 5, 14], [1240, 44, 4, 9]]) {
+    const x = seaEdgeX(z) - dx;
+    _e.set(0, z, 0); _q.setFromEuler(_e);
     _s.set(r, hgt * 0.55, r * 0.8); _v.set(x, hgt * 0.42, z);
     _m.compose(_v, _q, _s);
-    b.addGeometry(geos[x % 6 | 0], _m, new THREE.Color(0xa9a194));
+    b.addGeometry(geos[Math.abs(z) % 6 | 0], _m, new THREE.Color(0xa9a194));
     addStaticBox(W, x, hgt / 2, z, r * 0.7, hgt / 2, r * 0.55, GROUP.BUILDING);
   }
   ctx.boulders = boulders;
@@ -771,7 +771,7 @@ export function buildRocks(ctx) {
   rocks.castShadow = true;
   rocks.receiveShadow = true;
   out.push(chunkMesh(rocks, 250));
-  for (const [m, name] of [[fence, 'furniture'], [wall, 'furniture']]) {
+  for (const [m, name] of [[fence, 'furniture']]) {
     if (!m.vertexCount) continue;
     const mesh = new THREE.Mesh(m.build(), vertexColorMaterial());
     mesh.name = name;
@@ -803,7 +803,7 @@ function addTreeT(ctx, b, pieces, x, z, scale = 1, planted = false) {
 }
 
 /**
- * Woods in the valleys and on the lower slopes, a few along the lanes and in Gull Cove; none on the heather and rock up high, the
+ * Woods in the valleys and on the lower slopes, a few along the lanes; none in the works' yards, on the heather and rock up high, the
  * beaches, over the tunnels -- nor far from a road, or far above or below one: a fire is set in a wood, and an engine has to get to it.
  */
 export function buildTrees(ctx) {
@@ -821,7 +821,12 @@ export function buildTrees(ctx) {
     if (g > 140 || g < SEA + 2 || seaward(x, z) > -55) return false;
     if (Math.hypot(x - TOWN_C.x, z - TOWN_C.z) > 420 && Math.hypot(x - TOWN_C.x, z - TOWN_C.z) < 820 && x > -1200 && x < -240 && z > -10) return false;
     if (ctx.bores.some((bo) => bo.contains(x, z, bo.slot + 30))) return false;
+    // None on the Black Carn: the Carn Road's terraces up its face wooded were a hill of their own in front of it.
+    if (ridgeU(x, z) < 0.97) return false;
     if (Math.abs(z - TUNNEL.a.z) < 60 && x > TUNNEL.a.x - 20 && x < TUNNEL.b.x + 20) return false;
+    if (ctx.works.pads.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 10) || inKilnworth(x, z)) return false;
+    // Nor along Moor Road, kept for the hospital, the police station and the fire station.
+    if (graph.edgesNear(x, z, 75).some((e) => e.tag === 'moor')) return false;
     const d = 4, sl = Math.hypot(at(x + d, z) - at(x - d, z), at(x, z + d) - at(x, z - d)) / (2 * d);
     return sl < 0.42 && reachable(x, z);
   };
@@ -835,9 +840,9 @@ export function buildTrees(ctx) {
       if (ok(x, z)) addTreeT(ctx, b, pieces, x, z, rand(rng, 0.8, 1.2));
     }
   }
-  // Along the country roads, and in the cove's valley.
+  // Along the country roads.
   for (const e of graph.edges) {
-    if (e.dead || !(e.kind === 'country' || e.tag === 'cove')) continue;
+    if (e.dead || e.kind !== 'country' || e.tag === 'moor') continue;
     for (const s of runsOf(e)) {
       const steps = Math.floor(s.len / 24);
       for (let k = 0; k < steps; k++) {
@@ -850,12 +855,6 @@ export function buildTrees(ctx) {
     }
   }
   if (ctx.station) for (const p of stationTrees(ctx.station)) addTreeT(ctx, b, pieces, p.x, p.z, rand(rng, 0.75, 1.0), true);
-  // Round the tarn, a few.
-  for (let k = 0; k < 10; k++) {
-    const a = rand(rng, 0, TAU), r = TARN.r + rand(rng, 8, 20);
-    const x = TARN.x + Math.cos(a) * r, z = TARN.z + Math.sin(a) * r;
-    if (Math.abs(at(x, z) - TUNNEL_Y) < 3) addTreeT(ctx, b, pieces, x, z, rand(rng, 0.7, 0.95));
-  }
   if (!b.vertexCount) return [];
   liftBuilder(b, pieces, at);
   if (b.low) liftBuilder(b.low, b.lowPieces, at);
@@ -871,8 +870,9 @@ export function buildTrees(ctx) {
 
 /**
  * "Add some Easter eggs." A police car cut in the chalk of the Black Carn's west face, like the old white horses; a wreck on the
- * rocks under the headland; the smugglers' cave in the cliff, barrels and a lantern; a cairn, a trig point and a sign on the summit;
- * a giant sandcastle on the beach; a giant rubber duck in the harbour; and at night, something in the tarn, and the lighthouse turning.
+ * rocks under the cliffs; the smugglers' cave in the cliff, barrels and a lantern; a cairn, a trig point and a sign on the summit;
+ * a giant sandcastle on the beach; a giant rubber duck in the harbour; and at night, the lighthouse turning. (Kilnworth's are in
+ * world/seasideworks.js.)
  */
 export function buildEggs(ctx) {
   const W = ctx.sim.world, at = ctx.at, rng = ctx.xrng;
@@ -905,9 +905,9 @@ export function buildEggs(ctx) {
     meshes.push(m);
     names.push('chalk police car');
   }
-  // The wreck on the rocks under the headland.
+  // The wreck on the rocks under the cliffs.
   {
-    const x = 120, z = coastZ(120) + 14, g = Math.max(SEA - 1.2, at(x, z)), rot = 0.7, st = b.vertexCount;
+    const z = 1010, x = seaEdgeX(z) - 14, g = Math.max(SEA - 1.2, at(x, z)), rot = 0.7, st = b.vertexCount;
     b.addTaperedBox(5, 3, 18, x, g + 1, z, 0x4a3426, 0.55, 0.7, rot);
     b.addBox(4.2, 0.3, 14, x, g + 2.4, z, 0x5c4532, rot);
     b.addBox(0.4, 9, 0.4, x + Math.sin(rot) * 2, g + 5, z + Math.cos(rot) * 2, 0x3a2a1e, rot + 0.3);
@@ -915,19 +915,19 @@ export function buildEggs(ctx) {
     addStaticBox(W, x, g + 1.2, z, 2.4, 1.6, 8.5, GROUP.BUILDING, rot);
     names.push('shipwreck');
   }
-  // The smugglers' cave: a dark mouth in the cliff at the water, barrels and a lantern inside.
+  // The smugglers' cave: a dark mouth in the cliff at the water, facing out to sea, barrels and a lantern inside.
   {
-    const x = -215, z = coastZ(-215) - 1, g = SEA - 0.4, st = b.vertexCount;
-    b.addBox(9, 6, 8, x, g + 3, z - 3, 0x0b0b0c, 0);
-    for (let k = 0; k < 4; k++) b.addTaperedBox(1, 1.2, 1, x - 2.5 + k * 1.4, g + 0.6 + (k === 3 ? 1.2 : 0), z - 1, 0x5a3a20, 0.85, 0.85, 0);
-    b.addBox(0.4, 0.5, 0.4, x + 2.5, g + 1.6, z - 1, 0xffb347, 0);
+    const z = 880, x = seaEdgeX(z) + 1, g = SEA - 0.4, st = b.vertexCount;
+    b.addBox(8, 6, 9, x + 3, g + 3, z, 0x0b0b0c, 0);
+    for (let k = 0; k < 4; k++) b.addTaperedBox(1, 1.2, 1, x + 1, g + 0.6 + (k === 3 ? 1.2 : 0), z - 2.5 + k * 1.4, 0x5a3a20, 0.85, 0.85, 0);
+    b.addBox(0.4, 0.5, 0.4, x + 1, g + 1.6, z + 2.5, 0xffb347, 0);
     pieces.push([st, b.vertexCount, x, z, 0]);
     names.push("smugglers' cave");
   }
   // The summit: a cairn, a trig point, and a sign with its height on it.
   {
-    let sx = 160, sz = -470, best = -Infinity;
-    for (let x = 60; x <= 260; x += 4) for (let z = -600; z <= -340; z += 4) { const h = at(x, z); if (h > best) { best = h; sx = x; sz = z; } }
+    let sx = 100, sz = -260, best = -Infinity;
+    for (let x = -20; x <= 220; x += 4) for (let z = -460; z <= -60; z += 4) { const h = at(x, z); if (h > best) { best = h; sx = x; sz = z; } }
     const st = b.vertexCount;
     for (let k = 0; k < 9; k++) b.addTaperedBox(3.2 - k * 0.3, 0.5, 3.2 - k * 0.3, sx + 4, 0.25 + k * 0.45, sz, 0x6e6a63, 0.9, 0.9, k * 0.4);
     b.addTaperedBox(0.9, 1.3, 0.9, sx - 3, 0.65, sz, 0xeeeeea, 0.75, 0.75, 0);
@@ -991,24 +991,8 @@ export function buildEggs(ctx) {
     meshes.push(duck);
     names.push('rubber duck');
   }
-  // At night: something in the tarn, two green eyes; and the lighthouse's beam going round.
+  // At night, the lighthouse's beam going round.
   {
-    const n = new MeshBuilder();
-    for (let k = 0; k < 4; k++) n.addTaperedBox(1.6 - k * 0.2, 1.8, 1.6 - k * 0.2, 0, 0.9 + k * 1.6, -k * 0.7, 0x1f3a2a, 0.85, 0.85, 0);
-    n.addTaperedBox(1.4, 1, 2.4, 0, 7.4, -3.4, 0x1f3a2a, 0.8, 0.6, 0);
-    const neck = new THREE.Mesh(n.build(), vertexColorMaterial());
-    const eyes = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.25, 0.25), new THREE.MeshBasicMaterial({ color: 0x7dff6a }));
-    eyes.position.set(0, 7.7, -4.5);
-    const monster = new THREE.Group();
-    monster.add(neck, eyes);
-    monster.position.set(TARN.x + 6, ctx.tarnLevel - 0.6, TARN.z + 4);
-    monster.rotation.y = 2.2;
-    monster.visible = false;
-    monster.name = 'extras';
-    night.push(monster);
-    movers.push((t) => { monster.position.y = ctx.tarnLevel - 0.6 + Math.sin(t * 0.5) * 0.5; monster.rotation.y = 2.2 + Math.sin(t * 0.21) * 0.5; });
-    meshes.push(monster);
-    names.push('tarn monster (night)');
     if (ctx.lighthouse) {
       const L = ctx.lighthouse;
       const g = new THREE.ConeGeometry(9, 140, 16, 1, true);

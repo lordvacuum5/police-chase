@@ -286,7 +286,7 @@ export class FireStation extends Landmark {
       if (hospital && Math.hypot(cx - hospital.x, cz - hospital.z) < FROM_HOSPITAL) return null;
       if (Math.abs(cx) > WORLD_HALF * 0.7 || Math.abs(cz) > WORLD_HALF * 0.7) return null;
       return Math.abs(Math.hypot(cx - C.x, cz - C.z) - 450);
-    });
+    }, (game.mapDef && game.mapDef.fireAt) || null);
     if (this.site) this._build();
   }
 
@@ -344,7 +344,7 @@ export class PoliceStation extends Landmark {
       for (const o of others) if (Math.hypot(cx - o.x, cz - o.z) < 240) return null;
       if (Math.abs(cx) > WORLD_HALF * 0.7 || Math.abs(cz) > WORLD_HALF * 0.7) return null;
       return Math.abs(Math.hypot(cx - C.x, cz - C.z) - 330);
-    });
+    }, (game.mapDef && game.mapDef.policeAt) || null);
     if (this.site) this._build();
   }
 

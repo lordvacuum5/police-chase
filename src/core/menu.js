@@ -1149,25 +1149,35 @@ function drawCity(canvas) {
 
 /** Saltmouth's card: the sea along the bottom, the town on its bay, the mountain behind with its hairpins. */
 function drawSeaside(canvas) {
+  // Two sides of the Black Carn: Saltmouth's bay and pastel rows on the left, Kilnworth's cooling towers and chimney on the right.
   const ctx = base(canvas);
   const W = canvas.width, H = canvas.height;
-  ctx.fillStyle = '#5d6b4a';
-  ctx.beginPath(); ctx.moveTo(W * 0.32, H); ctx.lineTo(W * 0.55, H * 0.08); ctx.lineTo(W * 0.8, H); ctx.fill();
-  ctx.fillStyle = '#1d4a5e';
-  ctx.beginPath(); ctx.moveTo(0, H * 0.8);
-  const bump = (u, c, w) => Math.exp(-(((u - c) / w) ** 2));
-  for (let x = 0; x <= W; x += 8) ctx.lineTo(x, H * (0.78 - 0.14 * bump(x / W, 0.22, 0.16) - 0.1 * bump(x / W, 0.8, 0.08) + 0.12 * bump(x / W, 0.55, 0.1)));
-  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
-  const cols = ['#e9a3b5', '#9cc7df', '#a8d8b9', '#f3d98a', '#f2efe6'];
-  for (let i = 0; i < 70; i++) {
-    const a = -0.9 + (i % 14) * 0.13, r = 40 + Math.floor(i / 14) * 11;
-    ctx.fillStyle = cols[i % cols.length];
-    ctx.fillRect(W * 0.22 + Math.sin(a) * r * 1.3 - 3, H * 0.95 - Math.cos(a) * r - 3, 6, 5);
+  ctx.fillStyle = '#6f8150'; ctx.fillRect(W * 0.5, H * 0.7, W * 0.5, H * 0.3);
+  ctx.fillStyle = '#bdb8ad';
+  for (const [u, s] of [[0.7, 1], [0.8, 1.1], [0.9, 1]]) {
+    const x = W * u, w = W * 0.035 * s, y0 = H * 0.74, y1 = H * (0.74 - 0.2 * s);
+    ctx.beginPath(); ctx.moveTo(x - w, y0); ctx.quadraticCurveTo(x - w * 0.45, H * 0.62, x - w * 0.62, y1);
+    ctx.lineTo(x + w * 0.62, y1); ctx.quadraticCurveTo(x + w * 0.45, H * 0.62, x + w, y0); ctx.fill();
+    ctx.fillStyle = 'rgba(245,245,242,0.7)';
+    ctx.beginPath(); ctx.arc(x + w * 0.3, y1 - H * 0.06, w * 0.75, 0, TAU); ctx.arc(x + w, y1 - H * 0.13, w * 0.9, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#bdb8ad';
   }
-  ctx.strokeStyle = '#e07a5f'; ctx.lineWidth = 2.5; ctx.beginPath();
-  for (let k = 0; k < 7; k++) { const x = W * 0.36 + k * 7; ctx.moveTo(x, H * 0.62); ctx.lineTo(x + 3.5, H * 0.42); }
-  ctx.stroke();
-  ctx.fillStyle = '#111'; ctx.fillRect(W * 0.43, H * 0.4, W * 0.2, 3);
+  ctx.fillStyle = '#8b857a'; ctx.fillRect(W * 0.6, H * 0.3, W * 0.012, H * 0.44);
+  ctx.fillStyle = '#b52a22'; ctx.fillRect(W * 0.6, H * 0.3, W * 0.012, H * 0.03);
+  ctx.fillStyle = '#5e605a';
+  ctx.beginPath(); ctx.moveTo(W * 0.3, H); ctx.lineTo(W * 0.46, H * 0.12); ctx.lineTo(W * 0.5, H * 0.06); ctx.lineTo(W * 0.56, H * 0.16); ctx.lineTo(W * 0.68, H); ctx.fill();
+  ctx.strokeStyle = '#c8a070'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W * 0.36, H * 0.66); ctx.lineTo(W * 0.48, H * 0.17); ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(W * 0.4, H * 0.72, W * 0.014, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#1d4a5e';
+  ctx.beginPath(); ctx.moveTo(0, H * 0.82);
+  for (let x = 0; x <= W * 0.34; x += 8) ctx.lineTo(x, H * (0.82 - 0.08 * Math.sin((x / W) * 9)));
+  ctx.lineTo(W * 0.34, H); ctx.lineTo(0, H); ctx.fill();
+  const cols = ['#e9a3b5', '#9cc7df', '#a8d8b9', '#f3d98a', '#f2efe6'];
+  for (let i = 0; i < 48; i++) {
+    const a = -0.9 + (i % 12) * 0.14, r = 34 + Math.floor(i / 12) * 10;
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.fillRect(W * 0.17 + Math.sin(a) * r * 1.3 - 3, H * 0.86 - Math.cos(a) * r - 3, 6, 5);
+  }
 }
 
 function drawTown(canvas) {

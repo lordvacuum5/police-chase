@@ -2,6 +2,8 @@
 // towns and what is in them world/seasidetown.js; this builds the ground, the sea, the roads, the tunnels and the railway, on the
 // same machinery as Wexbury (world/wexbury.js), whose pieces it borrows.
 //
+// Two sides to it since it was remade: Saltmouth west of the Black Carn, Kilnworth's works east of it (world/seasideworks.js).
+//
 // "I want it to be quite cramped, if you know what I mean. Because all our other maps are pretty big ... they're kind of based on
 // American stuff, they're all very big, but I want to have like tight little alleyways." And: "I want the map to be like probably as
 // big as the US map ... Just lots of cool little stuff ... I want to focus on the like kind of the naturalness of it all."
@@ -23,8 +25,10 @@ import { rippleNormals } from './citygen.js';
 import { planStation, stationFlatten, stationSurfaces, buildStation, stationStop } from './station.js';
 import { Line, Placed } from './wexbury.js';
 import {
-  SEA, baseHeight, coastZ, seaward, beachAt, planRoads, planRail, railProfile, TUNNEL, TUNNEL_Y, SHELF, TARN, EAST_PAD, vnoise,
+  SEA, baseHeight, coastZ, seaward, seaEdgeX, beachAt, planRoads, planRail, railProfile, TUNNEL, TUNNEL_Y, SHELF, EAST_PAD, vnoise,
+  DAM, LAKE, lakeR, damGap, ridgeU, FELLS, GAP, SLAG, LOTS,
 } from './seasideplan.js';
+import { planWorks, buildWorks } from './seasideworks.js';
 import {
   planHarbour, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
 } from './seasidetown.js';
@@ -33,8 +37,6 @@ import {
 const TUN_WALL = 5.4, TUN_ROOF = 6.8, TUN_SLOT = 9;
 /** The railway's tunnels, the same. */
 const RAIL_WALL = 3.6, RAIL_ROOF = 6.4, RAIL_SLOT = 7;
-/** The tarn: its water under the shelf, and how deep at the middle. */
-const TARN_DOWN = 0.9, TARN_D = 3.5;
 /** The railway's bed, m. */
 const RAIL_W = 6;
 /** Off the map's edge the ground is drawn this far, from the plan, so the hills and the sea go on. */
@@ -72,13 +74,22 @@ export function buildSeaside(sim, scene, seed = 61724) {
     e.tag = r.tag;
     if (r.maxGrade) e.maxGrade = r.maxGrade;
     // "Ideally there wouldn't be really any civilian cars going up there" (game/traffic.js keeps off them). Steeper than the
-    // other maps' roads, as a mountain road is.
-    if (r.tag === 'carn') { e.noTraffic = true; e.maxGrade = 0.12; }
+    // other maps' roads, as a mountain road is: 15%, up the face itself -- "it should be ultra steep".
+    if (r.tag === 'carn') { e.noTraffic = true; e.maxGrade = 0.15; }
     // Level through the mountain.
     if (r.tag === 'tunnel') { e.noTraffic = true; e.tunnel = true; e.maxGrade = 0.002; }
+    // The Gap Road: a dirt track up the ledge and down the hairpins, steeper still, nobody on it but whoever dares. The ledge is
+    // laid on what the plan cut for it, and claims nothing a few metres past its edge: faded out over the usual 16 m, its drop
+    // was a grass bank.
+    if (r.tag === 'ledge' || r.tag === 'pass') { e.noTraffic = true; e.maxGrade = r.tag === 'ledge' ? 0.145 : 0.15; }
+    if (r.tag === 'ledge') e.fade = 3;
+    // Over the dam: level at its top, and nothing claimed past its parapets.
+    if (r.tag === 'dam') { e.maxGrade = 0.01; e.fade = 2; }
+    if (r.tag === 'res' || r.tag === 'damroad') e.maxGrade = 0.12;
     // Flat well past the kerb out of town (terrain.js): on a 4 m grid a 3 m shoulder left the outside of a hairpin 3 m lower than
     // its inside.
-    e.shoulder = r.tag === 'town' || r.tag === 'fore' || r.tag === 'esplanade' || r.tag === 'cove' || r.tag === 'quay' ? 4.5 : 6.5;
+    e.shoulder = r.tag === 'town' || r.tag === 'fore' || r.tag === 'esplanade' || r.tag === 'kiln' ? 4.5 : r.tag === 'ledge' ? 3.7
+      : r.tag === 'dam' ? 1.5 : 6.5;
   }
   // The railway's line, before the station is looked for along it: its level worked out from the ground (seasideplan.js).
   const railPts = planRail();
@@ -108,6 +119,9 @@ export function buildSeaside(sim, scene, seed = 61724) {
   for (const e of graph.edges) if (!e.dead && !e.name) e.name = 'Back Lane';
   // The tunnel's two mouths at its level, whatever the mountain round them is (terrain.js buildHeightGrid reads `level`).
   for (const e of graph.edges) if (!e.dead && e.tunnel) { graph.nodes[e.a].level = TUNNEL_Y; graph.nodes[e.b].level = TUNNEL_Y; }
+  // And the dam's two ends at its top.
+  for (const e of graph.edges) if (!e.dead && e.tag === 'dam') { graph.nodes[e.a].level = DAM.top; graph.nodes[e.b].level = DAM.top; }
+  ctx.works = planWorks(ctx);
   ctx.roadsMs = Math.round(performance.now() - TM.roads);
 
   // ---------------------------------------------------------------- the tunnels
@@ -153,28 +167,31 @@ export function buildSeaside(sim, scene, seed = 61724) {
 
   // ---------------------------------------------------------------- the ground
   TM.grid = performance.now();
-  const cove = coastZ(820);
   const flatten = [
     { x: SHELF.x, z: SHELF.z, r: SHELF.r, fade: 40, h: TUNNEL_Y },
     { x: EAST_PAD.x, z: EAST_PAD.z, r: EAST_PAD.r, fade: 30, h: TUNNEL_Y },
     { x: -650, z: coastZ(-650) - 20, r: 40, fade: 40, h: SEA + 1.9 },
-    { x: 822, z: cove - 14, r: 26, fade: 24, h: SEA + 1.8 },
+    // The works' yards, level.
+    ...ctx.works.pads,
   ];
   if (ctx.station) flatten.push(...stationFlatten(ctx.station));
   // A road claims nothing inside a tunnel (the slot is cut level after), nor the railway inside its.
   const skipClaim = (e, x, z) => e.tunnel && roadBore.contains(x, z, TUN_SLOT + 2);
   const skipLine = (x, z) => inRailBore(x, z);
-  // The cliffs: left as steep as they are, not graded into banks.
-  const keep = (x, z) => Math.abs(seaward(x, z)) < 18 && beachAt(x) < 0.45;
+  // The cliffs, the Black Carn and the dam's face: left as steep as they are, not graded into banks. The Carn graded to BANK_GRADE
+  // lost 90 m off its top and was a hill you could drive over anywhere: "you have to go up this really steep mountain".
+  const keep = (x, z) => (Math.abs(seaward(x, z)) < 18 && beachAt(x) < 0.45) || ridgeU(x, z) < 0.97
+    || (damGap(x) > 0.5 && z > DAM.z - 9 && z < DAM.z + 34);
   // The old town's junctions evened out so no lane is steeper than 1 in 5 (it was 36% up Old Bakehouse Steps): the hill is
   // steeper than that, so the lanes cut into it and the rows stand on banks, as a town on a hill does.
-  const relax = (e) => (e.tag === 'town' || e.tag === 'fore' || e.tag === 'cove' ? 0.14 : 0);
+  const relax = (e) => (e.tag === 'town' || e.tag === 'fore' || e.tag === 'kiln' ? 0.14 : 0);
   const hgrid = buildHeightGrid(base, { half: H, graph, flatten, lines: [railLine], skipClaim, skipLine, keep, relax });
   ctx.grid = hgrid;
   TM.carve = performance.now();
   const mark = new Uint8Array(hgrid.n * hgrid.n);
   for (const b of bores) b.carve(hgrid, mark);
-  carveTarn(hgrid);
+  carveLake(hgrid);
+  levelLots(hgrid);
   // What is drawn: the mountain over the tunnels, where the ground the cars are on is the slot cut through it.
   const V = Float32Array.from(hgrid.H);
   for (const b of bores) for (const [k, v] of b.keep) V[k] = v;
@@ -190,15 +207,19 @@ export function buildSeaside(sim, scene, seed = 61724) {
   const at = (x, z) => Math.max(hgrid.at(x, z), deckAt(x, z));
   ctx.at = at;
   ctx.deckAt = deckAt;
-  const tarnLevel = TUNNEL_Y - TARN_DOWN;
+  // The water: the sea, and the reservoir only where it is drawn. The tarn this map had on the shelf took in a square round it,
+  // the slope below the shelf too: "I drowned even though I wasn't even in it." The reservoir's is its own outline, a few metres
+  // inside the water drawn (buildWater), and only where the ground is under its level.
+  const LAKE_IN = 1 + 3 / LAKE.rx0;
   const waterAt = (x, z) => {
-    if (Math.abs(x - TARN.x) < TARN.r + 6 && Math.abs(z - TARN.z) < TARN.r + 6 && hgrid.at(x, z) < tarnLevel) return tarnLevel;
+    if (z < DAM.z - 5 && z > LAKE.z - LAKE.rz - 40 && Math.abs(x - LAKE.x) < LAKE.rx1 + 40 && lakeR(x, z) < LAKE_IN
+      && hgrid.at(x, z) < LAKE.level) return LAKE.level;
     if (seaward(x, z) > -70 && hgrid.at(x, z) < SEA) return SEA;
     return null;
   };
   ctx.waterAt = waterAt;
   ctx.water = { levelAt: waterAt, fordAt: () => false };
-  ctx.tarnLevel = tarnLevel;
+  ctx.lakeLevel = LAKE.level;
 
   // ---------------------------------------------------------------- surfaces
   TM.surfaces = performance.now();
@@ -208,9 +229,10 @@ export function buildSeaside(sim, scene, seed = 61724) {
   paintSurfaces(ctx);
   rasteriseRoads(graph, surface);
   if (ctx.station) stationSurfaces(ctx, ctx.station, markLine, 1);
-  // The harbour's quay and the shelf's car park, paved.
+  // The harbour's quay and the shelf's car park, paved; the works' yards.
   paintDisc(surface, -650, coastZ(-650) - 22, 24, SURF_PAVED);
-  paintDisc(surface, SHELF.x + 30, SHELF.z + 36, 20, SURF_ROAD);
+  paintDisc(surface, SHELF.x + 20, SHELF.z + 30, 18, SURF_ROAD);
+  for (const y of ctx.works.yards) paintDisc(surface, y.x, y.z, y.r, SURF_PAVED);
   ctx.surfAt = makeSurfaceAt(surface);
   const kerbAt = makeHeightAt(surface, PAVE_OVER, ROAD_OVER);
   const heightAt = (x, z) => at(x, z) + kerbAt(x, z);
@@ -252,6 +274,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   meshes.push(...buildSeafront(ctx));
   meshes.push(...buildLandmarks(ctx));
   meshes.push(...buildTown(ctx));
+  const works = buildWorks(ctx);
+  meshes.push(...works.meshes);
   if (ctx.station) meshes.push(...buildStation(ctx, ctx.station));
   TM.rocks = performance.now();
   meshes.push(...buildRocks(ctx));
@@ -267,14 +291,14 @@ export function buildSeaside(sim, scene, seed = 61724) {
   ctx.buildMs = Math.round(performance.now() - T0);
   const dark = new TunnelDark(bores.filter((b) => b.kind === 'road'));
 
-  // The minimap's water: the sea's edge, and the tarn.
+  // The minimap's water: the bay's shore and the foot of the cliffs south from it, and the reservoir.
   const seaPoly = [];
-  for (let x = -1560; x <= 1560; x += 20) seaPoly.push({ x, z: coastZ(x) + 2 });
-  seaPoly.push({ x: 1560, z: 1600 }, { x: -1560, z: 1600 });
-  const tarnPoly = Array.from({ length: 32 }, (_, k) => ({ x: TARN.x + Math.cos(k / 32 * TAU) * (TARN.r - 3), z: TARN.z + Math.sin(k / 32 * TAU) * (TARN.r - 3) }));
-  const fells = [
-    { name: 'Hawk Fell', x: -1000, z: -900, r: 380 }, { name: 'Gull Crag', x: 930, z: -760, r: 330 }, { name: 'Raven Pike', x: -450, z: -1150, r: 240 },
-  ];
+  let cx = -1560;
+  for (; cx < seaEdgeX(coastZ(cx)); cx += 20) seaPoly.push({ x: cx, z: coastZ(cx) + 2 });
+  for (let z = coastZ(cx - 20); z <= 1600; z += 20) seaPoly.push({ x: seaEdgeX(z) - 2, z });
+  seaPoly.push({ x: -1560, z: 1600 });
+  const lakePoly = lakeOutline(0.99).filter((p, k) => k % 2 === 0);
+  const fells = FELLS.map((f) => ({ name: f.name, x: f.x, z: f.z, r: f.r * 0.7 }));
   return {
     graph,
     surface,
@@ -285,7 +309,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     relief: hgrid.max - Math.min(0, hgrid.min) + 4,
     meshes,
     bounds: H,
-    hills: [{ name: 'the Black Carn', x: 160, z: -470, r: 420, h: 300 }, ...fells],
+    hills: [{ name: 'the Black Carn', x: 100, z: -260, r: 460, h: 420 }, ...fells],
     // Where you start, and the repair station is found from: by Saltmouth's harbour, not up the mountain (main.js).
     startAt: { x: -640, z: 300 },
     // The hospital, the fire station and the police station measured from the town, not from the mountain (game/landmarks.js).
@@ -295,16 +319,22 @@ export function buildSeaside(sim, scene, seed = 61724) {
       { name: 'the pier', x: harbour.pier.x, z: harbour.pier.z0 + 80, r: 90 },
       { name: 'the old town', x: -580, z: 180, r: 170 },
       { name: 'Saltmouth', x: -700, z: 200, r: 460 },
-      { name: 'Gull Cove', x: 800, z: 340, r: 170 },
       { name: 'the Carn Tunnel', x: (pa + pb) / 2, z: z0, r: 230 },
-      { name: 'Carn Tarn', x: TARN.x, z: TARN.z, r: 110 },
-      { name: 'the Carn Road', x: -400, z: -110, r: 220 },
-      { name: 'the Carn Road', x: 620, z: -130, r: 220 },
-      { name: 'the Cliff Road', x: 160, z: 860, r: 260 },
+      { name: 'the Gap', x: GAP.x - 20, z: GAP.z + 10, r: 110 },
+      { name: 'the Gap Road', x: -120, z: -560, r: 260 },
+      { name: 'the Gap Road', x: 240, z: -1140, r: 200 },
+      { name: 'the Carn Road', x: -260, z: -80, r: 170 },
+      { name: 'the Carn Road', x: 520, z: -150, r: 160 },
       { name: 'Saltmouth Head', x: -1360, z: 700, r: 220 },
-      { name: 'the Black Carn', x: 160, z: -470, r: 420 },
-      { name: 'Blackmoor', x: 0, z: -1050, r: 420 },
+      { name: 'Kilnworth Dam', x: (DAM.x0 + DAM.x1) / 2, z: DAM.z + 20, r: 130 },
+      { name: 'the power station', x: ctx.works.power.x, z: ctx.works.power.z, r: 190 },
+      { name: 'Kilnworth Reservoir', x: LAKE.x, z: LAKE.z, r: 270 },
+      { name: 'the steelworks', x: ctx.works.steel.x, z: ctx.works.steel.z, r: 210 },
+      { name: 'the slag heaps', x: (SLAG[0].x + SLAG[1].x) / 2, z: (SLAG[0].z + SLAG[1].z) / 2, r: 150 },
+      { name: 'Kilnworth', x: 915, z: 1010, r: 330 },
+      { name: 'the Black Carn', x: 100, z: -260, r: 460 },
       ...fells,
+      { name: 'Kilnworth Vale', x: 1000, z: 0, r: 900 },
     ],
     outskirts: { r: 99999, name: 'the moor' },
     parked: [],
@@ -313,7 +343,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     railway,
     spans: [],
     clearAt: ctx.clearAt,
-    minimapWater: { rivers: [], lakes: [seaPoly, tarnPoly] },
+    minimapWater: { rivers: [], lakes: [seaPoly, lakePoly] },
     props: ctx.props,
     inWater: (x, z, y) => { const lv = waterAt(x, z); return lv !== null && y < lv + 0.4; },
     waterAt,
@@ -322,13 +352,13 @@ export function buildSeaside(sim, scene, seed = 61724) {
     stats: {
       buildMs: ctx.buildMs, marks: Object.fromEntries(Object.entries(TM).map(([k, v]) => [k, Math.round(v - T0)])), roadsMs: ctx.roadsMs,
       buildings: ctx.buildingCount, railCrossings: cross.length, station: ctx.station ? { x: Math.round(ctx.station.cx), z: Math.round(ctx.station.cz), road: !!ctx.station.road } : null,
-      edges: graph.edges.filter((e) => !e.dead).length, passages: ctx.passages.length, top: Math.round(hgrid.max), eggs: eggs.names,
+      edges: graph.edges.filter((e) => !e.dead).length, passages: ctx.passages.length, top: Math.round(hgrid.max), eggs: [...eggs.names, ...works.names],
     },
     trafficCount: 30,
     fogCull: ['roads', 'markings', 'kerbs', 'pavements', 'town', 'trees', 'road-wear', 'furniture', 'extras', 'railway', 'rocks'],
-    update: (game) => { water.userData.update(1 / 60); railway.update(game); dark.update(game); eggs.update(game); },
+    update: (game) => { water.userData.update(1 / 60); railway.update(game); dark.update(game); eggs.update(game); works.update(game); },
     step: (dt) => railway.step(dt),
-    setNight: (on) => { railway.setNight(on); eggs.setNight(on); },
+    setNight: (on) => { railway.setNight(on); eggs.setNight(on); works.setNight(on); },
     stopDistanceAt: (x, z, dx, dz, v) => railway.stopDistanceAt(x, z, dx, dz, v),
   };
 }
@@ -345,22 +375,62 @@ function gridAt(n, half, step, G, x, z) {
   return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
 }
 
-/** The tarn, a bowl in the shelf. */
-function carveTarn(hgrid) {
+/** Kilnworth Reservoir, dug out of the valley behind the dam: deepest in the middle, its shore a bank a few metres high. */
+function carveLake(hgrid) {
   const { n, half, step, H } = hgrid;
-  const lv = TUNNEL_Y - TARN_DOWN;
+  const lv = LAKE.level, out = 12 / LAKE.rx0;
   for (let j = 0; j < n; j++) {
     const z = j * step - half;
-    if (Math.abs(z - TARN.z) > TARN.r + 12) continue;
+    if (z > DAM.z - 6 || z < LAKE.z - LAKE.rz - 30) continue;
     for (let i = 0; i < n; i++) {
-      const x = i * step - half, d = Math.hypot(x - TARN.x, z - TARN.z);
-      if (d > TARN.r + 10) continue;
+      const x = i * step - half;
+      if (Math.abs(x - LAKE.x) > LAKE.rx1 + 40) continue;
+      const r = lakeR(x, z);
+      if (r > 1 + out) continue;
       const k = j * n + i;
-      const r = d / TARN.r;
-      const floor = r < 1 ? lv - 0.4 - TARN_D * (1 - r * r) : lerp(lv - 0.4, H[k], smoothstep(TARN.r, TARN.r + 10, d));
+      const floor = r < 1 ? lv - 0.6 - LAKE.depth * (1 - r * r) : lerp(lv - 0.6, H[k], smoothstep(1, 1 + out, r));
       H[k] = Math.min(H[k], floor);
     }
   }
+}
+
+/**
+ * The hospital's, the police station's and the fire station's lots (seasideplan.js LOTS) level with the road in front of them, the
+ * ground round them eased in over 20 m. Flattened to the ground's own height at their middles, the hospital's fell 8 m to Moor Road.
+ */
+function levelLots(hgrid) {
+  const { n, half, step, H } = hgrid, FADE = 20;
+  for (const f of Object.values(LOTS)) {
+    const nx = -f.az, nz = f.ax, off = f.D / 2 + 3 + 3.5;
+    const y = hgrid.at(f.x - nx * off, f.z - nz * off);
+    const i0 = Math.max(0, Math.floor((f.x - f.L - FADE + half) / step)), i1 = Math.min(n - 1, Math.ceil((f.x + f.L + FADE + half) / step));
+    const j0 = Math.max(0, Math.floor((f.z - f.L - FADE + half) / step)), j1 = Math.min(n - 1, Math.ceil((f.z + f.L + FADE + half) / step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = i * step - half - f.x, dz = j * step - half - f.z;
+        const u = Math.abs(dx * f.ax + dz * f.az) - f.L / 2 - 4, v = Math.abs(dx * nx + dz * nz) - f.D / 2 - 4;
+        const d = Math.max(0, u, v);
+        if (d >= FADE) continue;
+        const k = j * n + i;
+        H[k] = lerp(y, H[k], smoothstep(0, FADE, d));
+      }
+    }
+  }
+}
+
+/** The reservoir's shore, as a ring of points `r` out (lakeR), from its middle; cut off along the dam's face. */
+function lakeOutline(r) {
+  const pts = [];
+  for (let k = 0; k < 96; k++) {
+    const a = (k / 96) * TAU, dx = Math.cos(a), dz = Math.sin(a);
+    let lo = 0, hi = LAKE.rx1 + LAKE.rz;
+    for (let it = 0; it < 24; it++) {
+      const m = (lo + hi) / 2, z = LAKE.z + dz * m;
+      if (z > DAM.z - 5.5 || lakeR(LAKE.x + dx * m, z) > r) hi = m; else lo = m;
+    }
+    pts.push({ x: LAKE.x + dx * lo, z: LAKE.z + dz * lo });
+  }
+  return pts;
 }
 
 /** Footways only where a seaside town has them: along the promenade (wide, on its sea side too), Fore Street, Quay Street. */
@@ -368,7 +438,9 @@ function paintSurfaces(ctx) {
   const { graph, surface } = ctx;
   for (const e of graph.edges) {
     if (e.dead) continue;
-    const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : e.name === 'Quay Street' ? 1.6 : 0;
+    // Kilnworth's terraces have a footway down both sides, and so does its high street through them.
+    const mid = e.points[e.points.length >> 1], inKiln = mid.x > 640 && mid.x < 1190 && mid.z > 780 && mid.z < 1300;
+    const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : (e.tag === 'kiln' && e.name !== 'Station Road') || (e.tag === 'valley' && inKiln) ? 1.5 : 0;
     if (!pave) continue;
     for (const s of e.segs) {
       const steps = Math.max(1, Math.ceil(s.len / 1.5));
@@ -397,8 +469,11 @@ function groundColour(at, x, z, y, c) {
   if (sd > -46 && beachAt(x) > 0.35 && y < SEA + 4.2) { c.setHSL(0.12, 0.42, 0.60 + n2 * 0.07); return; }
   if (sl > 0.75 || (sd > -22 && beachAt(x) < 0.4 && sl > 0.42)) { c.setHSL(0.08, 0.05 + n1 * 0.05, 0.34 + n2 * 0.13); return; }
   if (y > 250) { c.setHSL(0.07 + n1 * 0.04, 0.10 + n2 * 0.08, 0.34 + n1 * 0.1); if (sl > 0.5) c.offsetHSL(0, -0.05, 0.06); return; }
-  if (y > 125) {
-    const t = smoothstep(125, 220, y);
+  // The Black Carn bracken and rock right down to its foot, not grass: with the Carn Road's hairpins on its face, their flat
+  // terraces grassed over read as a green hill of their own in front of the mountain -- "almost an artificial hill".
+  const carn = ridgeU(x, z) < 0.97;
+  if (y > 125 || carn) {
+    const t = Math.max(smoothstep(125, 220, y), carn ? 0.6 : 0);
     // Heather and bracken, browner the higher.
     c.setHSL(lerp(0.2, 0.07, t) + n1 * 0.03, lerp(0.32, 0.24, t) + n2 * 0.06, lerp(0.26, 0.25, t) + n2 * 0.05);
     if (sl > 0.5) c.offsetHSL(-0.04, -0.12, 0.06);
@@ -442,9 +517,16 @@ function buildTerrain(ctx, visual, mark) {
       terrain.add(lod);
     }
   }
-  // Beyond the edge: the same ground from the plan, the hills going on, and the sea floor under the sea.
-  const beyond = { half: BEYOND, at: (x, z) => baseHeight(x, z) };
-  const ring = buildTerrainMesh(beyond, (x, z, y, c) => groundColour(baseHeight, x, z, y, c), 20, null, H);
+  // Beyond the edge: the same ground from the plan, the hills going on, and the sea floor under the sea; from the map's own edge,
+  // easing into the plan's over 240 m. Straight from the plan, Kilnworth's east side stood higher than the map's graded edge, and
+  // between them a crack of sky ran the length of the valley.
+  const edgeAt = (x, z) => {
+    const d = Math.max(Math.abs(x), Math.abs(z)) - H;
+    if (d <= 0) return visual.at(x, z);
+    return lerp(visual.at(clamp(x, -H, H), clamp(z, -H, H)), baseHeight(x, z), smoothstep(0, 240, d));
+  };
+  const beyond = { half: BEYOND, at: edgeAt };
+  const ring = buildTerrainMesh(beyond, (x, z, y, c) => groundColour(edgeAt, x, z, y, c), 20, null, H);
   ring.name = 'terrain-edge';
   ring.renderOrder = DRAW_ORDER.ground;
   return [terrain, ring];
@@ -482,7 +564,7 @@ function buildPavements(ctx) {
 }
 
 // =====================================================================
-//  The sea and the tarn
+//  The sea and the reservoir
 // =====================================================================
 
 function buildWater(ctx) {
@@ -496,15 +578,13 @@ function buildWater(ctx) {
     uv.push(x0 / 30, z0 / 30, x1 / 30, z0 / 30, x1 / 30, z1 / 30, x0 / 30, z1 / 30);
     idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
   };
-  for (let x = -BEYOND; x < BEYOND; x += 400) for (let z = zMin - 20; z < BEYOND; z += 400) quad(x, z, x + 400, Math.min(BEYOND, z + 400), SEA);
-  // The tarn.
-  const b0 = pos.length / 3, NT = 40;
-  pos.push(TARN.x, ctx.tarnLevel, TARN.z); uv.push(TARN.x / 30, TARN.z / 30);
-  for (let k = 0; k <= NT; k++) {
-    const a = (k / NT) * TAU, x = TARN.x + Math.cos(a) * (TARN.r + 3), z = TARN.z + Math.sin(a) * (TARN.r + 3);
-    pos.push(x, ctx.tarnLevel, z); uv.push(x / 30, z / 30);
-  }
-  for (let k = 0; k < NT; k++) idx.push(b0, b0 + 2 + k, b0 + 1 + k);
+  // Only west of the cliffs: Kilnworth's side is all inland, and the sheet under it showed wherever its ground dipped.
+  for (let x = -BEYOND; x < -60; x += 400) for (let z = zMin - 20; z < BEYOND; z += 400) quad(x, z, Math.min(-60, x + 400), Math.min(BEYOND, z + 400), SEA);
+  // The reservoir, out past where the water check stops (waterAt), under the bank where the ground is higher.
+  const ring = lakeOutline(1 + 7 / LAKE.rx0), b0 = pos.length / 3, NT = ring.length;
+  pos.push(LAKE.x, LAKE.level, LAKE.z); uv.push(LAKE.x / 30, LAKE.z / 30);
+  for (const p of ring) { pos.push(p.x, LAKE.level, p.z); uv.push(p.x / 30, p.z / 30); }
+  for (let k = 0; k < NT; k++) idx.push(b0, b0 + 1 + ((k + 1) % NT), b0 + 1 + k);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

@@ -323,7 +323,8 @@ export function trueDepth(root, order) {
  * setbacks at the two real ends of the run.
  */
 function roadChains(graph) {
-  const live = (e) => e && !e.dead && !e.turningHead && !e.elevated;
+  // No kerb along a dirt track (Saltmouth's Gap Road): "a little dirt track ... that kind of hugs the side of the mountain".
+  const live = (e) => e && !e.dead && !e.turningHead && !e.elevated && e.kind !== 'dirt';
   // Unit direction an edge leaves a node in.
   const away = (e, nodeId) => {
     const p = e.points, n = p.length;

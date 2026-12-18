@@ -7,6 +7,7 @@ import { buildCity } from './citygen.js';
 import { buildWexbury } from './wexbury.js';
 import { buildCountry } from './countrygen.js';
 import { buildSeaside } from './seaside.js';
+import { LOTS as SEASIDE_LOTS } from './seasideplan.js';
 
 export const MAPS = [
   {
@@ -53,12 +54,14 @@ export const MAPS = [
   {
     id: 'seaside',
     name: 'Saltmouth',
-    tag: 'Seaside · Mountain · Tunnels',
-    blurb: 'A seaside town on its bay: a harbour and a pier, the old town\'s steep lanes and passages, '
-         + 'and the Carn Road climbing the mountain behind in hairpins, past boulders and big drops, '
-         + 'to a tarn and a dark tunnel through to Gull Cove on the other side. Cliffs, a lighthouse, a railway under the fells.',
+    tag: 'Seaside · Mountain · Industry',
+    blurb: 'Two sides of a mountain. A seaside town on its bay, a harbour and a pier, steep lanes and passages; '
+         + 'the Carn Road climbing the Black Carn in hairpins to a dark tunnel, or the Gap Road, a dirt track along a ledge over a long drop. '
+         + 'Through it, Kilnworth: a reservoir and its dam, a power station, a steelworks, red-brick terraces and a railway.',
     half: 1500,
     garages: 2,
+    // On Moor Road above the town, their lots levelled (world/seasideplan.js LOTS).
+    ...SEASIDE_LOTS,
     // Not in the daily challenges' rotation: a new map there moves every day's map.
     noDaily: true,
     build: buildSeaside,

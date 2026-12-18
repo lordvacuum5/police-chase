@@ -121,7 +121,7 @@ const KINDS = ['hatchback', 'hatchback', 'estate', 'estate', 'civsuv'];
 const _spurs = new WeakMap();
 export function spurNodes(gr) {
   let out = _spurs.get(gr);
-  if (out && out.edges === gr.edges.length) return out.nodes;
+  if (out && out.edges === gr.edges.length && out.old === !!window.__oldSpur) return out.nodes;
   const live = (e) => !e.cut && !e.quarry && !e.noTraffic;
   const deg = new Map();
   for (const n of gr.nodes) {
@@ -130,6 +130,11 @@ export function spurNodes(gr) {
     deg.set(n.id, k);
   }
   const spur = new Set();
+  // And a junction of nothing but roads traffic is kept off (Saltmouth's shelf, the tunnel's mouths, the Gap): with no road of its
+  // own to prune it by, it stood as through road, and cars were made there whenever the player was up the mountain and sent there
+  // from town -- 24 of 30 cars on the Carn Road, the tunnel and the Gap Road after five minutes parked on the shelf, queued down the
+  // hairpins. (`window.__oldSpur` for the old.)
+  if (!window.__oldSpur) for (const n of gr.nodes) if (n.edges.length && n.edges.every((id) => gr.edges[id].noTraffic)) spur.add(n.id);
   let leaves = gr.nodes.filter((n) => deg.get(n.id) === 1);
   while (leaves.length) {
     const next = [];
@@ -147,7 +152,7 @@ export function spurNodes(gr) {
     }
     leaves = next;
   }
-  _spurs.set(gr, { edges: gr.edges.length, nodes: spur });
+  _spurs.set(gr, { edges: gr.edges.length, nodes: spur, old: !!window.__oldSpur });
   return spur;
 }
 

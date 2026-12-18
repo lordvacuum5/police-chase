@@ -247,7 +247,9 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
         // Flat 3 m past the kerb, or as far as the road asks: a 4 m grid and a 3 m shoulder put the outside of Saltmouth's hairpins
         // on the slope below.
         const sh = e.shoulder || 3;
-        claim(q.x, q.z, h, e.width * 0.5 + sh, e.width * 0.5 + sh + roadFade, true);
+        // And faded out over as little as the road asks: Saltmouth's ledge up the Black Carn's face, whose drop a 16 m fade made a
+        // grass bank.
+        claim(q.x, q.z, h, e.width * 0.5 + sh, e.width * 0.5 + sh + (e.fade !== undefined ? e.fade : roadFade), true);
       }
       roadProf.set(e.id, { S, prof });
     }
@@ -278,7 +280,7 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
       if (!rp) continue;
       let kk = 0;
       while (kk < rp.S.length - 1 && rp.S[kk + 1].s < c.along) kk++;
-      pinsAt.push({ s: c.s, h: rp.prof[kk] });
+      pinsAt.push({ s: c.s, h: rp.prof[kk], cross: true });
     }
     pinsAt.sort((a, b) => a.s - b.s);
     const g = ln.grade;
@@ -299,7 +301,14 @@ export function buildHeightGrid(base, { half = 1000, graph = null, flatten = [],
       }
     }
     // Or the level the map worked out for itself (Saltmouth's railway: world/seasideplan.js railProfile, in cuttings and tunnels).
-    if (ln.fixedProf) for (let k = 0; k < S.length; k++) prof[k] = ln.fixedProf[k];
+    // Still level with any road it crosses on the level (Kilnworth's): held within its grade of each crossing's road.
+    if (ln.fixedProf) {
+      for (let k = 0; k < S.length; k++) {
+        let v = ln.fixedProf[k];
+        for (const p of pinsAt) if (p.cross) v = clamp(v, p.h - g * Math.abs(S[k].s - p.s), p.h + g * Math.abs(S[k].s - p.s));
+        prof[k] = v;
+      }
+    }
     ln.profile = { S, prof };
     // On a layer of its own, blended along its length like a road's, under
     // the roads': a road's own cells stay the road's, so a lane over a

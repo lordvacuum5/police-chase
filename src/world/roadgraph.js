@@ -51,7 +51,7 @@ function roundCorners(pts, radius) {
 }
 
 /** Map tags a road keeps when stitching splits it -- see stitchCrossings. */
-const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder'];
+const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder', 'fade'];
 
 /**
  * How far behind the car a route's lead-in starts -- see _pathAhead.
@@ -223,6 +223,8 @@ export const ROAD_KIND = {
   lane:     { width: 9,  lanes: 1, speed: 16, colour: 0x2e2c26 },
   // Single-track, between hedges: Haldon Vale's lanes and farm tracks.
   track:    { width: 6,  lanes: 1, speed: 14, colour: 0x32302a },
+  // Bare earth and stones: Saltmouth's Gap Road up the Black Carn's face, "a little dirt track".
+  dirt:     { width: 4.5, lanes: 1, speed: 10, colour: 0x7a6650 },
   // Not a road: a way through between buildings, found after the map is built --
   // see world/cutgraph.js. Deliberately slow, because the router costs edges by
   // time and a cut should only win when it genuinely saves some. Never drawn and

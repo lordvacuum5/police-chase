@@ -24,8 +24,10 @@ const VIEWS = {
   city: { from: [-0.42, 330, 0.55], at: [0.02, 0, -0.05] },
   wexbury: { from: [-0.3, 230, 0.42], at: [0.02, 0, -0.06] },
   haldon: { from: [-0.55, 260, 0.6], at: [0.05, 0, -0.1] },
-  // Saltmouth: from out over the bay, the harbour and the old town, the Carn Road's hairpins up the mountain behind.
-  seaside: { from: [-0.5, 170, 0.56], at: [-0.3, 0, 0.02] },
+  // Saltmouth: from high off the south end of the Black Carn, both sides of it -- the town and the Carn Road's hairpins left, the
+  // reservoir, the cooling towers and the steelworks right. Any higher and the top of the frame was below the horizon, past the
+  // ground's far edge: grey, no sky.
+  seaside: { from: [-0.2, 620, 1.15], at: [0.22, 0, -0.5] },
 };
 const DEFAULT_VIEW = { from: [-0.4, 280, 0.5], at: [0, 0, 0] };
 
@@ -59,7 +61,11 @@ export function takeMapShot(game) {
     cam.updateMatrixWorld(true);
     if (fog) { fog.near = half * 2.2; fog.far = half * 6; }
     for (const f of hidden) f.o.visible = true;
+    // The sky round this camera: it follows the player's (game/sky.js), and from Saltmouth's 820 m up the shot looked out past it.
+    const sky = game.weather && game.weather.sky;
+    if (sky) sky.update(cam, 0);
     r.render(scene, cam);
+    if (sky) sky.update(game.camera, 0);
     // Read in the same task as the render: the drawing buffer is not kept past it.
     const c = document.createElement('canvas');
     c.width = W; c.height = H;

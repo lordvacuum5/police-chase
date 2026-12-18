@@ -126,9 +126,12 @@ export class Garage {
     const from = this.game.garageFrom || this.game.startPlace;
     // Not on the hospital's block (maps.js hospitalAt): Ashfield's car park stood there, and with it gone the first garage moved
     // onto it from where it had always been.
-    const h = this.game.mapDef && !sessionStorage.getItem('pc.carpark') && this.game.mapDef.hospitalAt;
+    const md = this.game.mapDef, h = md && !sessionStorage.getItem('pc.carpark') && md.hospitalAt;
+    const keepOut = h ? [{ x: h.x, z: h.z, r: 60 }] : [];
+    // Nor on a fire or police station's (maps.js fireAt, policeAt: Saltmouth's, on Moor Road, the first garage took).
+    for (const f of md ? [md.fireAt, md.policeAt] : []) if (f) keepOut.push({ x: f.x, z: f.z, r: 60 });
     return searchLot(this.game, { L: LOT_L, D: LOT_D, maxD, anyFall, farMin, far: this.far, start: from ? from.position : { x: 0, z: 0 },
-      keepOut: h ? [{ x: h.x, z: h.z, r: 60 }] : null });
+      keepOut: keepOut.length ? keepOut : null });
   }
 
   // ------------------------------------------------------------ building it
