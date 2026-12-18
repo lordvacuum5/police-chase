@@ -295,7 +295,8 @@ function part(id, s) {
  */
 export function visibleKey() {
   const s = load();
-  return SLOTS.filter((sl) => sl.id !== 'glow').map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id)).sort().join(',');
+  // The underglow too now: "If it's underglow, if you change any customizations, they should no longer recognize your car."
+  return SLOTS.filter((sl) => sl.id !== 'glow' || !window.__oldGlow).map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id)).sort().join(',');
 }
 
 /** What you own, in shop order. */
@@ -325,6 +326,7 @@ export function dressCar(v, mask = null) {
   if (mask === null) v.looksKey = canDress(v) ? visibleKey() : '';
   // The wheels fitted, drawn by Game._render in place of the car's own style.
   v.wheelLook = null;
+  v.bullBar = false;
   if (!OWN_CARS.has(v.specKey) || v.isPolice || (v.spec && v.spec.stolen)) return;
   let on;
   if (mask !== null) {
@@ -336,6 +338,8 @@ export function dressCar(v, mask = null) {
     const s = load();
     on = SLOTS.map((sl) => s.on[sl.id]).filter((id) => id && s.owned.includes(id));
   }
+  // A bull bar on the nose saves you damage ramming (physics/vehicle.js takeImpact, BULL_SAVE). The one cosmetic that does anything.
+  v.bullBar = on.includes('bullbar');
   const wh = on.map((id) => byId.get(id)).find((t) => t && t.wheel);
   if (wh) v.wheelLook = wh.wheel;
   if (!on.length) return;
@@ -367,7 +371,7 @@ function groundOf(spec) {
  * the cosmetics." Its own small renderer, made when the shop opens and thrown away when it shuts. The car is your own (the one you
  * last drove, or the Runner), cloned from the game's model.
  */
-export function makePreview(canvas) {
+export function makePreview(canvas, opts = {}) {
   const g = window.__game;
   if (!g || !canvas) return null;
   // The car picked on the menu (menu.js chosenCar, 'pc.car'), not the one last driven: "when you're in your menu ... and you press
@@ -376,7 +380,7 @@ export function makePreview(canvas) {
   try { picked = localStorage.getItem('pc.car'); } catch (e) { /* storage blocked */ }
   if (!OWN_CARS.has(picked)) picked = 'runner';
   const mine = g.player && OWN_CARS.has(g.player.specKey) && !(g.player.spec && g.player.spec.stolen)
-    && (window.__oldShopCar || g.player.specKey === picked);
+    && (window.__oldShopCar || g.player.specKey === picked || opts.player);
   let src = mine ? g.player.view : null, kind = mine ? g.player.specKey : window.__oldShopCar ? 'runner' : picked;
   if (!src) {
     const m = g.carModels && (g.carModels[kind] || g.carModels.runner);
@@ -512,7 +516,13 @@ export function makePreview(canvas) {
  * the car above; the one big button under it buys it, fits it or takes it off. Outside the app (coins.js inApp) everything can be
  * looked at and nothing bought.
  */
-export function openShop(onClose) {
+/**
+ * `opts` from a garage's bay (Hud, the CUSTOMIZATION button): `player` -- the car you are in on the turntable, not the menu's pick;
+ * `fit(slot, id)` -- fitting through the game (Game.restyle), so the police's knowing the car follows; `known()` -- the parts they
+ * have on file, each marked. "The customization menu ... it should be your car almost on a turntable ... That doesn't work." It was
+ * a row of buttons in the bay; this screen was the menu's only.
+ */
+export function openShop(onClose, opts = {}) {
   let el = document.getElementById('shop');
   if (!el) {
     el = document.createElement('div');
@@ -529,12 +539,12 @@ export function openShop(onClose) {
   // One picture for the whole visit, so the camera can move from place to place rather than start again at every press.
   el.innerHTML = '<div class="shoptop"></div><canvas class="shopview"></canvas><div class="shopbody"></div>';
   const top = el.querySelector('.shoptop'), body = el.querySelector('.shopbody');
-  const note = app ? 'Coins come from getaway jobs and from getting away. For show only: nothing here makes a car faster.'
+  const note = app ? 'Coins come from getaway jobs and from getting away. For show, except the bull bar: it takes the hit when you ram.'
     : 'Coins and looks are for the app. Install First Responders to earn coins and buy these; here you can see how each one looks.';
   const view = () => {
     if (pv) return;
     const c = el.querySelector('canvas.shopview');
-    pv = makePreview(c);
+    pv = makePreview(c, opts);
     if (!pv && c) c.hidden = true;
   };
   const worn = () => SLOTS.map((sl) => fitted(sl.id));
@@ -543,7 +553,8 @@ export function openShop(onClose) {
     body.innerHTML = `<div class="shopnote">${note}</div>
       <div class="shopgrid">${SLOTS.map((sl) => {
         const f = fitted(sl.id);
-        return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}` : 'NOTHING FITTED'}</small></button>`;
+        const kn = f && opts.known && opts.known().includes(f) ? ' · POLICE KNOW IT' : '';
+        return `<button class="shopbig" data-slot="${sl.id}">${sl.name}<small>${f ? `FITTED · ${byId.get(f).name}${kn}` : 'NOTHING FITTED'}</small></button>`;
       }).join('')}</div>
       <button class="shopback" data-back>BACK</button>`;
     view();
@@ -562,7 +573,7 @@ export function openShop(onClose) {
     body.innerHTML = `<button class="shopact${on ? ' on' : ''}" data-act ${can ? '' : 'disabled'}>${t.name}<small>${act}</small></button>
       <div class="shopgrid">${ITEMS.filter((x) => x.slot === id).map((x) => {
         const xm = owns(x.id), xon = f === x.id;
-        const tag = xon ? 'FITTED' : xm ? 'YOURS' : `${x.price.toLocaleString()} COINS`;
+        const tag = xon ? (opts.known && opts.known().includes(x.id) ? 'FITTED · POLICE KNOW IT' : 'FITTED') : xm ? 'YOURS' : `${x.price.toLocaleString()} COINS`;
         const sw = x.colour ? `<i style="background:#${x.colour.toString(16).padStart(6, '0')}"></i>` : '';
         return `<button class="shopbig${x.id === sel ? ' pick' : ''}${xon ? ' on' : ''}" data-item="${x.id}">${sw}${x.name}<small>${tag}</small></button>`;
       }).join('')}</div>
@@ -571,8 +582,9 @@ export function openShop(onClose) {
     if (pv) { pv.show(SLOTS.map((s2) => (s2.id === id ? sel : fitted(s2.id)))); pv.focus(id); }
     el.querySelectorAll('[data-item]').forEach((b) => { b.onclick = () => slot(id, b.dataset.item); });
     el.querySelector('[data-act]').onclick = () => {
-      if (on) fit(id, null);
-      else if (mine) fit(id, t.id);
+      const put = opts.fit || fit;
+      if (on) put(id, null);
+      else if (mine) put(id, t.id);
       else if (!buy(t.id)) return;
       slot(id, sel);
     };

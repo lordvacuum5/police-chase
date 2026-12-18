@@ -212,6 +212,10 @@ const CUT_CORNER = 30;
 const BY_ROAD = 320;
 const STREET_PACE = 19;
 const DIRECT_PACE = 28;
+/** Officer._steepTo: a grade over any STEEP_EVERY m, or end to end; nearer than STEEP_NEAR or further than STEEP_FAR m not asked. */
+/** Officer._shoveClear. */
+const JAM_FOR = 4, JAM_NEAR = 8, JAM_PUSH = 3;
+const STEEP_STEP = 0.6, STEEP_ALL = 0.35, STEEP_EVERY = 5, STEEP_NEAR = 12, STEEP_FAR = 400;
 const TURN_NEAR = 70;
 const TURN_CLOSE = 4;
 const TURN_ROOM = 8;
@@ -792,6 +796,7 @@ export class Officer {
     // A "move along" blip of lights and siren runs down whatever else happens
     // (see _warnIfBlocked).
     if (v.blipFor > 0) v.blipFor = Math.max(0, v.blipFor - dt);
+    this._shoveClear(dt);
 
     // A unit running a manoeuvre has right of way over the rest of the pack.
     // The flag lives on the vehicle because that is all the Driver can see of
@@ -1567,7 +1572,7 @@ export class Officer {
         : this.driver.driveTo(point, 0, dt, { holdStill: true });
     }
     // Not up at it from under it, nor down at it from over it: the road it is on goes there.
-    if (this.driver.remaining(22) < 22 && !(point.y !== undefined && this._otherLevel(point))) {
+    if (this.driver.remaining(22) < 22 && !(point.y !== undefined && this._otherLevel(point)) && !(this._mode === 'steep' && this._steep)) {
       // Close enough to drive at it directly -- no faster than the caller
       // asked for the rest of the way.
       return this.driver.driveTo(point, this._chaseSpeed() * Math.min(0.8, speedFactor), dt);
@@ -1577,7 +1582,7 @@ export class Officer {
     // and then it could literally have just gone across the grass to the last
     // known location ... but instead it just went all the way around."
     const otherLevel = point.y !== undefined && this._otherLevel(point);
-    if (!otherLevel && this._crossCountry(dt, point)) {
+    if (!otherLevel && !(this._mode === 'steep' && this._steep) && this._crossCountry(dt, point)) {
       this._mode = 'across';
       return this.driver.driveTo(point, this._chaseSpeed() * speedFactor, dt);
     }
@@ -2179,6 +2184,49 @@ export class Officer {
   }
 
   /** Is `p` up on a raised road and this unit not, or the other way about, or on one above or below this one's? */
+  /**
+   * Jammed in a lane by traffic: a pursuing unit that has not moved for JAM_FOR s with a traffic car within JAM_NEAR m pushes that car
+   * along its lane, away (JAM_PUSH m/s), as a driver with blue lights behind them would edge out of the way. Saltmouth's terraces are
+   * one car wide: turning round in one, a unit ended across the lane with its nose on a house and a hatchback behind it, and sat there
+   * reversing into the hatchback for the rest of the chase (tests/carnchase.js, tag 'town'). `window.__noShove` for before.
+   */
+  _shoveClear(dt) {
+    const v = this.vehicle;
+    if (window.__noShove || this.role === ROLE.PATROL || v.disabled) { this._jam = 0; return; }
+    this._jam = v.speed < 0.6 ? (this._jam || 0) + dt : 0;
+    if (this._jam < JAM_FOR) return;
+    this._jam = JAM_FOR - 1.5;
+    for (const o of this.game.vehicles) {
+      if (!o.isTraffic || o.removed || o === v) continue;
+      const dx = o.position.x - v.position.x, dz = o.position.z - v.position.z;
+      if (dx * dx + dz * dz > JAM_NEAR * JAM_NEAR) continue;
+      // Along its own length, the way that takes it further from the unit.
+      const s = Math.sign(dx * o.forward.x + dz * o.forward.z) || 1, m = o.body.mass();
+      o.body.applyImpulse({ x: o.forward.x * s * JAM_PUSH * m, y: 0, z: o.forward.z * s * JAM_PUSH * m }, true);
+    }
+  }
+
+  /**
+   * Is the ground between here and `p` a slope no car drives: a STEEP_STEP grade over any STEEP_EVERY m of it, or STEEP_ALL from end to
+   * end? Asked twice a second. Not within STEEP_NEAR m, where it is contact. `window.__noSteep` for before.
+   */
+  _steepTo(dt, p, d) {
+    if (window.__noSteep || d < STEEP_NEAR || d > STEEP_FAR) { this._steep = false; return false; }
+    this._steepFor = (this._steepFor || 0) - dt;
+    if (this._steepFor > 0) return this._steep;
+    this._steepFor = 0.5;
+    const at = this.game.sim.terrainAt || this.game.sim.heightAt, v = this.vehicle.position;
+    if (!at) return (this._steep = false);
+    const n = Math.max(2, Math.ceil(d / STEEP_EVERY));
+    let was = at(v.x, v.z), steep = Math.abs(at(p.x, p.z) - was) > d * STEEP_ALL;
+    for (let k = 1; k <= n && !steep; k++) {
+      const t = k / n, h = at(v.x + (p.x - v.x) * t, v.z + (p.z - v.z) * t);
+      if (Math.abs(h - was) > (d / n) * STEEP_STEP) steep = true;
+      was = h;
+    }
+    return (this._steep = steep);
+  }
+
   _otherLevel(p) {
     const g = this.game.graph, v = this.vehicle.position, at = this.game.sim.terrainAt;
     if (!g || !g.levelGround || !at) return false;
@@ -2265,6 +2313,15 @@ export class Officer {
     // On the motorway, and the target further along it: down the road, flat out.
     const mw = this._motorwayChase(dt, target, d, ramRange + 14);
     if (mw) return mw;
+
+    // Up or down a mountainside from it: by the road, not straight at it up the face. On the Carn Road's hairpins a unit a leg below
+    // you went for you across the slope, climbed the crags, fell back and bounced: "when police cars ... were kind of on in between
+    // kind of flat ground and then kind of the sheer cliffs of the windy road ... it's a bit glitchy and kind of jumped around".
+    if (this._steepTo(dt, target.position, d)) {
+      this._mode = 'steep';
+      this._hasLos = false;
+      return this._goTo(dt, target.position, 1.0);
+    }
 
     // A long way off, by the motorway where that is quicker: up a slip road, flat out, and down one or off the edge.
     if (d > BY_ROAD && this._byMotorway(dt, target, d)) {

@@ -19,7 +19,7 @@ import { GROUP, addStaticBox } from '../physics/world.js';
 import { WORLD_HALF, CELL, GRID_N, KERB_H, SURF_PAVED } from '../world/common.js';
 import { groundDetail } from '../world/groundtex.js';
 import { buildingDetail } from '../world/buildtex.js';
-import { searchLot } from './garage.js';
+import { searchLot, helipadCanvas } from './garage.js';
 
 /** Footway between the road and a lot, m: the garage's. */
 const GAP = 3;
@@ -28,6 +28,8 @@ const FROM_GARAGE = 300;
 const FROM_HOSPITAL = 350;
 /** The hospital's ground-level helipad, in the lot's frame, and its radius: where Air Rescue lands (game/airrescue.js). */
 const H_PAD = { u: -15, v: -10, r: 7 };
+/** The police station's roof pad, in its frame: on the main block (u -16..8, v 2..14), its top 8.1 m up. */
+const P_PAD = { u: -4, v: 8, y: 8.1, r: 5.2 };
 
 /** Where the landmarks are measured from: the map's middle, or its town's (Saltmouth). */
 function centre(game) {
@@ -378,6 +380,14 @@ export class PoliceStation extends Landmark {
     b.addBox(0.05, 1.2, 2, FU, y0 + 8.3, FV + 1.1, BLUE);
     this._sign(group, wordCanvas('POLICE', '#1d3f8a', '#ffffff'), 9, 1.5, -4, y0 + 6.2, 1.85);
     this._sign(group, badgeShieldCanvas(), 2.4, 2.4, -13, y0 + 6.1, 1.85);
+    // The helipad on its roof: "put a helipad on top of the police station ... and remove the helipad on the repair station, and make
+    // the helicopter spawn on top of the police station." Where air support starts and refuels (game/garage.js Garages.helipad).
+    const padTex = new THREE.CanvasTexture(helipadCanvas());
+    padTex.colorSpace = THREE.SRGBColorSpace;
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(P_PAD.r, 40), new THREE.MeshBasicMaterial({ map: padTex, transparent: true, depthWrite: false }));
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(P_PAD.u, y0 + P_PAD.y + 0.02, P_PAD.v);
+    group.add(pad);
 
     this._finish(parts);
     // A box a storey high for each floor: the fires' list of buildings (game/emergency.js _buildingList) takes boxes over 6 m tall
@@ -387,6 +397,13 @@ export class PoliceStation extends Landmark {
     this._solid(12.5, 9, y0 + 2, 9, 4, 10);
     this._solid(FU, FV, y0 + 4.5, 0.2, 9, 0.2, GROUP.PROP);
     this.lamp = lamp;
+  }
+
+  /** The pad on the roof: a height and a radius, as the garage's was (FlyingHelicopter lands by asking the height under it). */
+  get helipad() {
+    if (!this.site) return null;
+    const p = this.toWorld(P_PAD.u, P_PAD.v);
+    return { x: p.x, z: p.z, y: (this.gy || 0) + KERB_H + P_PAD.y, r: P_PAD.r };
   }
 }
 

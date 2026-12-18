@@ -31,6 +31,9 @@ export const STEAL_SLOW = 1.5;
 /** How long it takes, s; getting back into a car of your own. */
 export const STEAL_FOR = 6;
 export const OWN_FOR = 1.5;
+/** A boat lies further out from the quay than a car parks: this much further, m (game/boats.js). */
+const BOARD_REACH = 13;
+const reach = (a, b) => STEAL_NEAR + ((a && a.spec && a.spec.boat) || (b && b.spec && b.spec.boat) ? BOARD_REACH : 0);
 /** You may roll this far, m, in that time; further and you have driven off. */
 const STEAL_DRIFT = 2.5;
 /** A car you took and left stays while you are this near it, m, or somebody can see it; at most this many. Your own always stays. */
@@ -90,11 +93,11 @@ export class Steal {
   /** One of the cars you left, beside you: yours first. */
   _mine() {
     const p = this.game.player;
-    let best = null, bd = STEAL_NEAR + 1;
+    let best = null, bd = Infinity;
     for (const v of this.left) {
       if (v === p || v.removed || v.disabled) continue;
       const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v === this.own ? 1 : 0);
-      if (d < bd) { bd = d; best = v; }
+      if (d < reach(p, v) + 1 && d < bd) { bd = d; best = v; }
     }
     return best;
   }
@@ -145,7 +148,7 @@ export class Steal {
     const v = j.c ? j.c.v : j.v;
     if (!this._allowed() || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
     if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('you moved off'); return; }
-    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > STEAL_NEAR + 2) { this._cancel('the car has gone'); return; }
+    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > reach(p, v) + 2) { this._cancel('the car has gone'); return; }
     // Watched at any time while you are at it. In a car they have not worked out yet, `seen` never comes (Dispatcher: disguised),
     // so one with you in sight counts: "you take a second car right in front of a police car, it never counts as them seeing it".
     // Air support overhead sees a driver get out and into another car whatever it has made of the car.
@@ -206,7 +209,7 @@ export class Steal {
     g.player = v;
     if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(v);
     if (j.seen && g.known) g.known.seenAs();
-    g.hud.toast(v === this.own ? 'Back in your own car' : 'Back in the car');
+    g.hud.toast(v.spec && v.spec.boat ? `Into the ${v.spec.name.toLowerCase()}` : v === this.own ? 'Back in your own car' : 'Back in the car');
   }
 
   /** The owners ringing in. */
@@ -232,8 +235,9 @@ export class Steal {
     for (const v of this.left.slice()) {
       if (v === p) { this.left.splice(this.left.indexOf(v), 1); continue; }
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
-      if (v === this.own) continue;
-      const others = this.left.filter((x) => x !== this.own);
+      // The boats stay on their moorings, wherever you are (game/boats.js).
+      if (v === this.own || v.isBoat) continue;
+      const others = this.left.filter((x) => x !== this.own && !x.isBoat);
       const far = dist2(v.position.x, v.position.z, p.position.x, p.position.z) > LEFT_FAR;
       const many = others.length > LEFT_MAX && v === others[0];
       if ((far || many) && !(g.seenByAnyone && g.seenByAnyone(v.position))) {

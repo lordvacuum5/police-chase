@@ -65,6 +65,8 @@ import { TrafficLights, SIGNAL } from './game/trafficlights.js';
 import { StreetProps } from './game/streetprops.js';
 import { Garages } from './game/garage.js';
 import { Landmarks } from './game/landmarks.js';
+import { StationCars } from './game/stationcars.js';
+import { Boats } from './game/boats.js';
 import { Emergency, addCannon } from './game/emergency.js';
 import { WheelPool, wheelStyleOf } from './game/wheels.js';
 import { Honks } from './game/honks.js';
@@ -630,6 +632,12 @@ class Game {
     this.landmarks = new Landmarks(this);
     // The ambulance and the fire engine parked outside them, and what calls them out (game/emergency.js).
     this.emergency = new Emergency(this);
+    // Patrol cars parked outside the police station: ram one and they have your description (game/stationcars.js).
+    this.stationCars = new StationCars(this);
+    // A police player starts in a bay outside the police station: "if you're a police car, you should always spawn in a parking space".
+    this._policeBay();
+    // The pad on the police station's roof now, not the garage's (game/garage.js Garages.helipad hides the garage's).
+    void this.garage.helipad;
     this.carSmoke = new CarSmoke(this);
     // The fire engine or the ambulance as yours (game/servicemode.js): after the emergency services, whose station and hospital it uses.
     this.service = this.serviceMode ? new ServiceMode(this, this.serviceMode) : null;
@@ -653,6 +661,8 @@ class Game {
     // Crashes with the public: details exchanged, or a ticket, or failing to stop (game/crashes.js).
     this.crashes = new Crashes(this);
     this.steal = new Steal(this);
+    // Boats on a map with a sea, after the steal (F takes one as a car you left): game/boats.js.
+    this.boats = new Boats(this);
     this.jobs = new Jobs(this);
     this.lockdown = new Lockdown(this);
     // The pad only exists once the garage does, and the player is built
@@ -1268,7 +1278,10 @@ class Game {
     // eighteen of them cost one upload of the mesh.
     const model = this.carModels && this.carModels[specKey];
     let mesh;
-    if (model) {
+    // A body made for it (game/boats.js).
+    if (opts.mesh) {
+      mesh = opts.mesh;
+    } else if (model) {
       mesh = model.scene.clone(true);
       mesh.userData.lamps = model.lamps;
       // A colour of its own, on a model that has a "paint" material (the
@@ -1305,6 +1318,26 @@ class Game {
 
     this.vehicles.push(v);
     return v;
+  }
+
+  /**
+   * The police player's car into one of the police station's plain bays (game/landmarks.js marks nine; the first two have the parked
+   * patrol cars, game/stationcars.js), nose out to the road, and that is where a restart puts it too (startPlace). Which bay by this
+   * machine's id, so two police players are not given the same one. `window.__oldPoliceStart` for the road start.
+   */
+  _policeBay() {
+    const p = this.player, st = this.landmarks && this.landmarks.police;
+    if (!p || !p.isPolice || !p.humanDriven || p.isAircraft || !st || !st.site || this.daily || window.__oldPoliceStart) return;
+    const bays = [-8.5, -5.5, -2.5, 0.5, 3.5, 6.5];
+    let h = 0;
+    for (const ch of String((session.active && session.id) || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const s = st.site, w = st.toWorld(bays[h % bays.length], -st.D * 0.5 + 3.6);
+    const y = (this.groundAt ? this.groundAt(w.x, w.z) : 0) + 0.95;
+    const heading = Math.atan2(-s.nx, -s.nz);
+    this.startPlace = { position: { x: w.x, y, z: w.z }, heading };
+    p.teleport(this.startPlace.position, heading);
+    p.setVelocity({ x: 0, y: 0, z: 0 });
+    if (this.camera3 && this.camera3.snapTo) this.camera3.snapTo(p);
   }
 
   /**
@@ -3155,6 +3188,8 @@ class Game {
       this.player.lampPhase = was.lampPhase;
       this.removeVehicle(was);
     }
+    // The boats back on their moorings (game/boats.js).
+    if (this.boats) this.boats.reset();
     this.lockdown.reset();
     // The fire and whoever was trapped gone, everybody home: a run lost to the TRAPPED or PATIENT gauge (game/servicemode.js) starts clean.
     if (this.emergency && this.emergency.reset && !this.emergency.mirror) this.emergency.reset();
@@ -3896,7 +3931,8 @@ class Game {
     const map = this.world.__map, at = map && map.waterAt;
     if (!at) return;
     for (const v of this.vehicles.slice()) {
-      if (v.remote || v.isAircraft || v.dormant) continue;
+      // A boat floats (game/boats.js).
+      if (v.remote || v.isAircraft || v.dormant || v.spec.boat) continue;
       const level = at(v.position.x, v.position.z);
       const under = level === null || v.position.y > level + 2.5 ? 0 : this.submerged(v, level);
       v.flooded = under;
@@ -3906,7 +3942,8 @@ class Game {
       // more friction in the water". Wexbury's river was the way out of five stars: "you just jump over ... wait for the
       // helicopter to land, and yeah, it's pretty easy." Not slowed, and its engine never floods. Yours (and a police player's) as
       // before.
-      if (v.isPolice && v !== this.player) {
+      // Except after you on a boat: into the sea after you, a police car floods as yours would (game/boats.js).
+      if (v.isPolice && v !== this.player && !(this.player && this.player.spec.boat && !window.__oldBoatFlood)) {
         if (v.flood > 0) v.flood = 0;
         continue;
       }
@@ -4483,6 +4520,8 @@ class Game {
         this.known.update(dt);
         this.blocking.update(dt);
         this.crashes.update(dt);
+        if (this.stationCars) this.stationCars.update(dt);
+        if (this.boats) this.boats.update(dt);
         if (this.emergency) this.emergency.update(dt);
         // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
         if (this.service) this.service.update(dt);
@@ -5009,7 +5048,7 @@ class Game {
       // over the wheels. "Sometimes when I go on my side, my wheels fade through
       // the floor." Drawn up by however far its lowest wheel or corner is under.
       if (_up.y < TIPPED_FROM) v.view.position.y += this._tippedLift(v, _up);
-      else if (!v.dormant && (v.view.visible || v._far || !v.isTraffic)) v.view.position.y += this._landedLift(v, _wheelQ);
+      else if (!v.dormant && !v.spec.boat && (v.view.visible || v._far || !v.isTraffic)) v.view.position.y += this._landedLift(v, _wheelQ);
 
       // Every wheel is one instance of the same 0.34 m by 0.26 m tyre, scaled
       // to whatever this car actually runs on -- wider still at the rear if
@@ -5017,7 +5056,7 @@ class Game {
       const s = v.spec;
       const rs = s.wheelRadius / 0.34;
       _wheelUp.copy(AXIS_Y).applyQuaternion(_wheelQ);
-      for (let i = 0; i < 4 && (v.view.visible || !v.isTraffic); i++) {
+      for (let i = 0; i < 4 && !s.boat && (v.view.visible || !v.isTraffic); i++) {
         const w = v.wheels[i];
         _wheelPose.position = v.view.position;
         _wheelPose.quaternion = _wheelQ;

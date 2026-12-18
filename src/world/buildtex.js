@@ -295,3 +295,24 @@ export function rockDetail(mesh) {
   mesh.material.needsUpdate = true;
   return mesh;
 }
+
+/** A tunnel's lining: square tiles in a grout grid, grimed toward the bottom of the repeat. Mean about 0.9. */
+export function tunnelTexture() {
+  if (cache.tunnel) return cache.tunnel;
+  const r = rng(83);
+  const { c, x } = canvas(236);
+  const n = 8, t = SIZE / n;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const v = 222 + Math.floor(r() * 26);
+      x.fillStyle = `rgb(${v},${v},${v - 4})`;
+      x.fillRect(i * t + 2, j * t + 2, t - 4, t - 4);
+    }
+  }
+  x.fillStyle = '#000000';
+  for (let k = 0; k < 220; k++) { x.globalAlpha = 0.03 + r() * 0.05; x.fillRect(r() * SIZE, r() * SIZE, 4 + r() * 50, 2 + r() * 12); }
+  x.globalAlpha = 1;
+  speckle(x, r, 20000, 0.16);
+  cache.tunnel = toTexture(c);
+  return cache.tunnel;
+}

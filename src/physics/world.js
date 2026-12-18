@@ -314,10 +314,31 @@ export function addStaticBox(
  * between me ... and the tree" (world/trees.js trunkRadius).
  */
 export function addTrunk(world, x, y, z, r) {
+  // Kept by 10 m cell, for treeCover.
+  if (!world.__trunks) world.__trunks = new Map();
+  const key = Math.floor(x / 10) * 100003 + Math.floor(z / 10);
+  let cell = world.__trunks.get(key);
+  if (!cell) world.__trunks.set(key, (cell = []));
+  cell.push(x, z);
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + 2.6, z));
   world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, r).setFriction(0.9).setRestitution(0.05)
     .setCollisionGroups(groups(GROUP.PROP, 0xFFFF)), body);
   return body;
+}
+
+/** How many tree trunks stand within `r` m of (x, z). */
+export function treeCount(world, x, z, r = 9) {
+  const T = world && world.__trunks;
+  if (!T) return 0;
+  let n = 0;
+  for (let i = Math.floor((x - r) / 10); i <= Math.floor((x + r) / 10); i++) {
+    for (let j = Math.floor((z - r) / 10); j <= Math.floor((z + r) / 10); j++) {
+      const c = T.get(i * 100003 + j);
+      if (!c) continue;
+      for (let k = 0; k < c.length; k += 2) if ((c[k] - x) ** 2 + (c[k + 1] - z) ** 2 < r * r) n++;
+    }
+  }
+  return n;
 }
 
 export { RAPIER };

@@ -1720,3 +1720,21 @@ function oldWheelGeometry(radius, width, rimColour) {
 export function buildLampGeometry() {
   return new THREE.BoxGeometry(0.30, 0.11, 0.20);
 }
+
+/**
+ * A boat: "let's chuck in the boats" -- "fire boats, police boats". The Badger's spec for everything the game asks of a car, with a
+ * hull's size and weight, and `boat`: physics/vehicle.js floats and drives it (Vehicle._boatPass) rather than its wheels, which are
+ * not drawn. `kind` 'launch' (yours to take), 'police' or 'fire'. game/boats.js builds and moors them.
+ */
+export function boatSpec(kind = 'launch') {
+  const b = SPECS.offroad, r = SPECS.runner;
+  return Object.assign({}, b, {
+    name: kind === 'police' ? 'Police boat' : kind === 'fire' ? 'Fire boat' : 'Harbour launch',
+    boat: kind,
+    dims: { w: 2.5, h: 1.5, l: 7.2 },
+    colliderY: 0.75,
+    mass: kind === 'police' ? 1900 : 1700,
+    durability: kind === 'police' ? 2.2 : r.durability,
+    wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, traffic: false, stolen: kind !== 'police',
+  });
+}

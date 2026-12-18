@@ -255,6 +255,8 @@ export class Garage {
     // carries the site's heading, so this is placed in u and v like the bay.
     pad.position.set(PAD_U, PAD_Y + 0.02, PAD_V);
     group.add(pad);
+    // Hidden where the map has a police station, whose roof has the pad now (Garages.helipad).
+    this.padMesh = pad;
 
     // Parking lines along the front of the shop, a little life on the forecourt.
     for (let u = -15.5; u <= -4.5; u += 2.75) {
@@ -524,11 +526,24 @@ export class Garages {
 
   get marker() { return this.list[0].marker; }
 
-  /** Where a helicopter starts: the first's pad. */
-  get helipad() { return this.list[0].helipad; }
+  /**
+   * Where a helicopter starts and refuels: the police station's roof (game/landmarks.js), on every map that has one; the first garage's
+   * roof where none ("remove the helipad on the repair station"). `window.__oldPad` for the garage's.
+   */
+  get helipad() {
+    const ps = !window.__oldPad && this.game.landmarks && this.game.landmarks.police;
+    const pp = ps && ps.site ? ps.helipad : null;
+    for (const g of this.list) if (g.padMesh) g.padMesh.visible = !pp;
+    return pp || this.list[0].helipad;
+  }
 
   /** The pad over (x, z), if there is one. */
   padAt(x, z) {
+    const ps = !window.__oldPad && this.game.landmarks && this.game.landmarks.police;
+    if (ps && ps.site) {
+      const p = ps.helipad;
+      return (x - p.x) ** 2 + (z - p.z) ** 2 <= p.r * p.r ? p : null;
+    }
     for (const g of this.list) {
       const p = g.helipad;
       if (p && (x - p.x) ** 2 + (z - p.z) ** 2 <= p.r * p.r) return p;
@@ -540,7 +555,7 @@ export class Garages {
 // ---------------------------------------------------------------- textures
 
 /** A landing pad: a ring, an H, and a touch of wear. */
-function helipadCanvas() {
+export function helipadCanvas() {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');

@@ -51,6 +51,17 @@ const BEND_PULL = 0.03, BEND_PULL_WRECK = 0.045;
 const BEND_LOCK = 0.55, BEND_LOCK_WRECK = 0.7;
 const WRECK_PLAY = 0.008;
 const WRECK_TOP_BENT = 0.33;
+/**
+ * And not before the bar goes orange: "your car starts to lean when you have like no orange damage. It should start to steer slightly
+ * weird when you have orange damage ... at 100% damage ... it's a good leaning at the moment ... but it should go even slower at 100%
+ * damage, and also be a slightly less fast acceleration." Bent from BEND_ORANGE (the HUD's orange, hud.js) only, a side counting
+ * from there too; at the end of the red, top speed WRECK_TOP_LAST of top gear's and WRECK_TORQUE of the engine's pull.
+ * `window.__oldBend` for before.
+ */
+const BULL_SAVE = 0.7;
+/** Vehicle._boatPass: how deep the hull sits, m; its bob's damping; push, m/s^2 at full throttle; drag along and sideways; rudder. */
+const BOAT_SINK = 0.35, BOAT_DAMP = 3.2, BOAT_THRUST = 6.5, BOAT_DRAG = 0.012, BOAT_KEEL = 1.6, BOAT_TURN = 1.1, BOAT_YAW_DAMP = 1.4;
+const BEND_ORANGE = 0.35, WRECK_TOP_LAST = 0.24, WRECK_TORQUE = 0.6;
 const WRECK_SPLUTTER_BENT = 1.4;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
 const LIFT_FREE_GRADE = 0.06;
@@ -659,6 +670,7 @@ export class Vehicle {
 
   /** Called once per physics substep, before world.step(). */
   prepare(dt) {
+    if (this.spec.boat) { this._readState(); this.body.resetForces(false); this.body.resetTorques(false); this._boatPass(dt); return; }
     this._readState();
     if (this.assist.noSpin > 0) this._guardSpin(dt);
     if (this.assist.noFlip) this._guardFlip();
@@ -676,6 +688,49 @@ export class Vehicle {
     this._antiRollPass();
     this._tyrePass(dt, driveTorque);
     this._aeroPass();
+  }
+
+  /**
+   * A boat (game/vehicles.js boatSpec): held up at BOAT_POINTS round the hull by springs to the water's level (Vehicle.waterAt, the
+   * map's), damped; pushed along by the throttle and back by the brake while its stern is in the water; dragged hard sideways (the
+   * keel) and less along; turned by the wheel at speed (the rudder). Aground, it sits on its collider and is dragged to a stop.
+   */
+  _boatPass(dt) {
+    const at = Vehicle.waterAt, b = this.body, m = b.mass(), c = this.controls || {};
+    const t = b.translation(), lv = b.linvel(), av = b.angvel();
+    const f = this.forward, l = this.left, u = this.up;
+    const hw = this.spec.dims.w * 0.4, hl = this.spec.dims.l * 0.4, low = this.spec.dims.h * 0.5;
+    const k = m * 9.81 / (4 * BOAT_SINK);
+    let wet = 0;
+    for (const [a, s] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]]) {
+      const px = t.x + f.x * a + l.x * s - u.x * low, py = t.y + f.y * a + l.y * s - u.y * low, pz = t.z + f.z * a + l.z * s - u.z * low;
+      const level = at ? at(px, pz) : null;
+      if (level === null) continue;
+      const depth = level - py;
+      if (depth <= 0) continue;
+      wet++;
+      // The point's own upward speed: the body's plus the spin's.
+      const rx = px - t.x, ry = py - t.y, rz = pz - t.z;
+      const vy = lv.y + (av.z * rx - av.x * rz);
+      const up = k * Math.min(depth, BOAT_SINK * 4) - BOAT_DAMP * m * 0.25 * vy;
+      b.addForceAtPoint({ x: 0, y: Math.max(0, up), z: 0 }, { x: px, y: py, z: pz }, true);
+      void ry;
+    }
+    const along = lv.x * f.x + lv.z * f.z, side = lv.x * l.x + lv.z * l.z;
+    this.boatWet = wet;
+    if (wet) {
+      const push = (c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45);
+      const dragF = BOAT_DRAG * along * Math.abs(along), dragS = BOAT_KEEL * side;
+      const fx = f.x * (push - dragF) - l.x * dragS, fz = f.z * (push - dragF) - l.z * dragS;
+      b.addForce({ x: fx * m, y: 0, z: fz * m }, true);
+      // The rudder: more with way on, reversed going astern. And the yaw it has, damped, and the roll and pitch.
+      const way = Math.max(-1, Math.min(1, along / 5));
+      const turn = (c.steer || 0) * BOAT_TURN * way - av.y * BOAT_YAW_DAMP;
+      b.addTorque({ x: -av.x * m * 2, y: turn * m * 3, z: -av.z * m * 2 }, true);
+    } else {
+      // Aground, or out of the water altogether: dragged to a stop on its keel.
+      b.addForce({ x: -lv.x * m * 2.5, y: 0, z: -lv.z * m * 2.5 }, true);
+    }
   }
 
   /**
@@ -894,6 +949,13 @@ export class Vehicle {
       }
       if (!quarry && !(dv > 2.6)) { this.lastImpact = dv; this.lastImpactAt = performance.now(); return; }
       const before = this.damage;
+      // A bull bar takes a blow on the nose: "if there are bull bars ... it increases ramming power, so you can like ram a police
+      // car ... it doesn't do much damage to you". BULL_SAVE of a square-on hit to the front kept off, less the more from the side.
+      if (this.bullBar && this._hitDir && !window.__noBullBar) {
+        const h = this._hitDir, f = -(h.x * this.forward.x + h.z * this.forward.z), l = -(h.x * this.left.x + h.z * this.left.z);
+        const nose = Math.max(0, f) / (Math.abs(f) + Math.abs(l) || 1);
+        share *= 1 - BULL_SAVE * nose;
+      }
       this.damage = clamp01(
         this.damage
           + ((dv - (quarry ? QUARRY_FREE : 2.6)) * 0.042 * friendly * share
@@ -1020,9 +1082,11 @@ export class Vehicle {
   }
 
   postStep(dt) {
-    this._rideUpHill();
-    this._keelKick();
-    this._keepLanding(dt);
+    if (!this.spec.boat) {
+      this._rideUpHill();
+      this._keelKick();
+      this._keepLanding(dt);
+    }
     const lv = this.body.linvel();
     _v1.set(lv.x, lv.y, lv.z);
     // A large velocity change in a single substep can only be a collision.
@@ -1295,7 +1359,9 @@ export class Vehicle {
    */
   get bend() {
     if (!this.zoned || !(this.damage > 0)) return 0;
-    return clamp01(smoothstep(BEND_FROM, BEND_FULL, this.damage) + Math.abs(this.sideDamage) * BEND_SIDE);
+    if (window.__oldBend) return clamp01(smoothstep(BEND_FROM, BEND_FULL, this.damage) + Math.abs(this.sideDamage) * BEND_SIDE);
+    if (this.damage < BEND_ORANGE) return 0;
+    return clamp01(0.12 + smoothstep(BEND_ORANGE, BEND_FULL + 0.05, this.damage) * 0.88 + Math.abs(this.sideDamage) * BEND_SIDE);
   }
 
   /**
@@ -1614,8 +1680,10 @@ export class Vehicle {
       if (front > 0.03 || wreck > 0) {
         const sp = this.spec, vTop = eng.redline * TAU / 60 / (sp.gears[sp.gears.length - 1] * sp.finalDrive) * sp.wheelRadius;
         const ft = window.__frontTop || FRONT_TOP;
-        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, window.__oldPull ? WRECK_TOP : WRECK_TOP_BENT, wreck));
+        const last = window.__oldPull ? WRECK_TOP : window.__oldBend ? WRECK_TOP_BENT : WRECK_TOP_LAST;
+        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, last, wreck));
         if (this.speed > vTop * share) engineTorque = Math.min(engineTorque, 0);
+        if (wreck > 0 && engineTorque > 0 && !window.__oldBend) engineTorque *= lerp(1, WRECK_TORQUE, wreck);
       }
       if (this._splutterFor > 0 && engineTorque > 0) engineTorque = 0;
     } else engineTorque *= lerp(1, this.spec.wreckPower ?? 0.10, smoothstep(0.28, 1.0, this.damage));

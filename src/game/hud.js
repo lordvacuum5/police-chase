@@ -12,7 +12,10 @@ import { TRACK_SECONDS } from '../ai/dispatcher.js';
 import { ENDURANCE as AIR_TANK } from './flyheli.js';
 import { AI_ID, session } from '../net/session.js';
 import { SPRAY_COLOURS } from './garage.js';
-import { canDress, ownedItems, fitted, looksVersion } from './cosmetics.js';
+import { canDress, ownedItems, fitted, looksVersion, openShop } from './cosmetics.js';
+import { partsIn } from './known.js';
+/** The little car by a part the police know (the one by the stars, index.html #knownkind, smaller). */
+const KNOWN_CAR_SVG = '<svg viewBox="0 0 24 20"><path fill="#fff" d="M4.2 8.6 L6.6 3.2 Q7.1 2 8.4 2 L15.6 2 Q16.9 2 17.4 3.2 L19.8 8.6 Q22.5 9.2 22.5 11.6 L22.5 15.2 Q22.5 16 21.7 16 L2.3 16 Q1.5 16 1.5 15.2 L1.5 11.6 Q1.5 9.2 4.2 8.6 Z M3 14 h4 v4.5 h-4 Z M17 14 h4 v4.5 h-4 Z"/></svg>';
 
 const MAP_PX = 1200;          // offscreen map resolution
 const MAP_SPAN = 470;
@@ -448,8 +451,23 @@ export class Hud {
     if (grp.hidden === show) grp.hidden = !show;
     const row = grp.querySelector('#looksrow'), btn = grp.querySelector('#looksbtn');
     if (!show) { if (!row.hidden) row.hidden = true; return; }
-    if (!btn._wired) { btn._wired = true; btn.addEventListener('click', (e) => { e.stopPropagation(); row.hidden = !row.hidden; }); }
-    const ver = looksVersion();
+    if (!btn._wired) {
+      btn._wired = true;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // The turntable (cosmetics.js openShop), your own car on it, the game held while it is up. `window.__oldLooksRow`: the row.
+        if (window.__oldLooksRow) { row.hidden = !row.hidden; return; }
+        const g = this.game, was = g.paused;
+        g.paused = true;
+        g._shopOpen = true;
+        const known = () => { const k = g.known, b0 = k && k.belief; return b0 && g.player && b0.kind === g.player.specKey ? partsIn(b0.colour).split(',').filter(Boolean) : []; };
+        openShop(() => { g._shopOpen = false; g.paused = was; }, { player: true, fit: (slot, id) => g.restyle(slot, id), known });
+      });
+    }
+    // The parts the police have on file for this car, fitted now: each marked with a little car -- "a tiny symbol with a little car
+    // symbol next to ... the customized part that they recognize". Change any of them and they no longer know it.
+    const k = this.game.known, b0 = k && k.belief, knownParts = b0 && b0.kind === player.specKey ? partsIn(b0.colour).split(',').filter(Boolean) : [];
+    const ver = looksVersion() + '|' + knownParts.join(',');
     if (row._ver === ver && row.children.length === items.length) return;
     row._ver = ver;
     row.textContent = '';
@@ -457,6 +475,13 @@ export class Hud {
       const b = document.createElement('button');
       const on = fitted(t.slot) === t.id;
       b.textContent = t.name;
+      if (on && knownParts.includes(t.id)) {
+        const i = document.createElement('i');
+        i.className = 'kn';
+        i.title = 'The police know this part';
+        i.innerHTML = KNOWN_CAR_SVG;
+        b.appendChild(i);
+      }
       if (on) b.className = 'on';
       b.addEventListener('click', (e) => { e.stopPropagation(); this.game.restyle(t.slot, on ? null : t.id); });
       row.appendChild(b);

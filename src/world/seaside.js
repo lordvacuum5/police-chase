@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { chunkMesh } from './chunks.js';
 import { groundDetail } from './groundtex.js';
+import { tunnelTexture } from './buildtex.js';
 import { RoadGraph } from './roadgraph.js';
 import { approachesAt, addNodeWedges } from './junctions.js';
 import { GROUP, addStaticBox, RAPIER, groups } from '../physics/world.js';
@@ -347,6 +348,19 @@ export function buildSeaside(sim, scene, seed = 61724) {
     props: ctx.props,
     inWater: (x, z, y) => { const lv = waterAt(x, z); return lv !== null && y < lv + 0.4; },
     waterAt,
+    // Where the boats lie (game/boats.js): just off the beach, where it is deep enough, so a car on the sand at the water's edge is beside
+    // one. Two launches in front of the harbour's beach, the fire boat off the lifeboat station's slipway. Facing out to sea.
+    boatSpots: [[-668, 'launch'], [-632, 'launch'], [-575, 'fire']].map(([x, kind]) => {
+      let z = coastZ(x);
+      while (z < coastZ(x) + 140 && hgrid.at(x, z) > SEA - 1.4) z += 1;
+      return { x, z: z + 2, heading: 0, kind };
+    }),
+    harbourMouth: { x: -650, z: coastZ(-650) + 150 },
+    // Under a roof the air cannot see through: in a tunnel, below its roof (game/helicopter.js canSee).
+    roofedAt: (x, z, y) => bores.some((b) => {
+      if (!b.contains(x, z, b.half + 1)) return false;
+      return y < b.near(x, z).y + b.roof;
+    }),
     // For the rigs (tests/seaside.js).
     bores: bores.map((b) => ({ kind: b.kind, a: [Math.round(b.pts[0].x), Math.round(b.pts[0].z)], b: [Math.round(b.pts[b.pts.length - 1].x), Math.round(b.pts[b.pts.length - 1].z)], len: Math.round(b.len), y: [Math.round(b.ys[0]), Math.round(b.ys[b.ys.length - 1])] })),
     stats: {
@@ -674,7 +688,7 @@ class Bore {
   /** The tube, the lamps and the portals; their walls solid. */
   build(world, visual) {
     const P = this.pts, n = P.length, half = this.half, roof = this.roof;
-    const pos = [], col = [];
+    const pos = [], col = [], uvs = [];
     const c = new THREE.Color();
     // The line, each end out to the portal's outer face where it is open.
     const dir = (k) => {
@@ -692,6 +706,10 @@ class Bore {
       [half * 0.42, roof - 0.2], [half * 0.78, roof - 0.9], [half, wallTop], [half, 0.3], [half - 1.2, 0.3], [half - 1.2, 0.03],
     ];
     // Which bit of the section each span is: walkway edge, walkway, tiles, roof.
+    // Round the section, m from its first point: the texture's u; along the line its v. TILE m to a repeat of the lining's tiles.
+    const secAt = [0];
+    for (let j = 1; j < SEC.length; j++) secAt.push(secAt[j - 1] + Math.hypot(SEC[j][0] - SEC[j - 1][0], SEC[j][1] - SEC[j - 1][1]));
+    const TILE = 2.4;
     const tone = (j) => (j === 0 || j === 11 ? 0x4a4845 : j === 1 || j === 10 ? 0x5a5650 : j === 2 || j === 9 ? 0xb9b4a6 : 0x55524d);
     // Lamps every LAMP_GAP m, the light pooled round them, dark between: baked into the colours, which nothing else lights.
     const LAMP_GAP = this.kind === 'road' ? 16 : 30;
@@ -718,6 +736,8 @@ class Bore {
           const a0 = ptAt(A, o0, h0), a1 = ptAt(A, o1, h1), b0 = ptAt(B, o0, h0), b1 = ptAt(B, o1, h1);
           pos.push(...a0, ...b0, ...a1, ...a1, ...b0, ...b1);
           for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
+          const u0 = secAt[j] / TILE, u1 = secAt[j + 1] / TILE, v0 = lerp(q0.s, q1.s, t0) / TILE, v1 = lerp(q0.s, q1.s, t1) / TILE;
+          uvs.push(u0, v0, u0, v1, u1, v0, u1, v0, u0, v1, u1, v1);
         }
       }
     }
@@ -727,7 +747,7 @@ class Bore {
       g.rotateY(rot); g.translate(x, y, z);
       const p = g.attributes.position.array;
       c.setHex(hex);
-      for (let v = 0; v < p.length; v += 3) { pos.push(p[v], p[v + 1], p[v + 2]); col.push(c.r, c.g, c.b); }
+      for (let v = 0; v < p.length; v += 3) { pos.push(p[v], p[v + 1], p[v + 2]); col.push(c.r, c.g, c.b); uvs.push(0.5, 0.5); }
     };
     let side = 1;
     for (let s = LAMP_GAP / 2; s < this.len; s += LAMP_GAP) {
@@ -739,8 +759,10 @@ class Bore {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.computeBoundingSphere();
-    const tube = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    // Tiled: "make the inside of the tunnel textured". The lamps' boxes sample one plain tile.
+    const tube = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, map: window.__flatTunnel ? null : tunnelTexture() }));
     tube.name = 'tunnel';
     tube.castShadow = true;
     // The walls, solid: long boxes along the straight stretches.

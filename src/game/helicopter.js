@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { clamp, clamp01, lerp, damp } from '../util/math.js';
 import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
 import { loadHelicopterModel, buildImportedHelicopter } from './helimodel.js';
-import { raycast, groups, GROUP } from '../physics/world.js';
+import { raycast, groups, GROUP, treeCount } from '../physics/world.js';
 
 /** Sent over a crash (survey): this long getting up, s, and then in from this far off, m (at up to 78 m/s, about 20 s more). */
 const SURVEY_LIFT = 40, SURVEY_FROM = 1500;
@@ -45,6 +45,12 @@ const BEAM_RADIUS = 26;          // radius of the pool on the ground
  * "underneath us", not "in view".
  */
 const CREW_EYES = 55;
+/**
+ * Trees in the way: with this many trunks within TREE_R m of the car it is under full cover, and the crew must have it in view for
+ * TREE_HOLD s before they make it out (less, under fewer). "When the helicopter is searching for you, make it so it's less likely to
+ * see you when you're in the trees."
+ */
+const TREE_FULL = 5, TREE_R = 8, TREE_HOLD = 3;
 const BEAM_TRACK = 2.6;          // how fast the light follows a target it holds
 const BEAM_SWEEP = 1.1;          // how fast it hunts when it has lost you
 const BEAM_MAX_OFFSET = 210;     // how far from the aircraft the light reaches
@@ -191,6 +197,11 @@ export class Helicopter {
       ALTITUDE + 30,
       target.position.z + Math.sin(a) * from,
     );
+    // Up off the police station's roof (game/garage.js Garages.helipad), "make the helicopter spawn on top of the police station" --
+    // when that is no further from you than where it would have come in from, so it is never later over you for it: "don't make wanted
+    // level 5 any easier". `window.__oldPad` for before.
+    const pad = !window.__oldPad && this.game.garage && this.game.garage.helipad;
+    if (pad && Math.hypot(pad.x - target.position.x, pad.z - target.position.z) <= from) this.pos.set(pad.x, pad.y + 1.5, pad.z);
     this.vel.set(0, 0, 0);
     this.game.say('heli-up', [
       'India 99, airborne, en route.',
@@ -497,8 +508,16 @@ export class Helicopter {
    */
   canSee(target) {
     if (!this.active) return false;
-    if (this.spotlight > 0.4 && this._lit(target)) return true;
-    return this.distanceTo(target.position) < CREW_EYES;
+    const p = target.position, g = this.game, map = g.world && g.world.__map;
+    // Not through a mountain: "make it so the helicopter can't see you in the tunnel".
+    if (map && map.roofedAt && map.roofedAt(p.x, p.z, p.y)) { this._inView = null; return false; }
+    const raw = (this.spotlight > 0.4 && this._lit(target)) || this.distanceTo(p) < CREW_EYES;
+    if (!raw || window.__oldTreeCover) { this._inView = null; return raw; }
+    const cover = clamp01(treeCount(g.sim && g.sim.world, p.x, p.z, TREE_R) / TREE_FULL);
+    if (cover < 0.2) return true;
+    const now = g.clock || 0;
+    if (!this._inView || this._inView.target !== target) this._inView = { target, since: now };
+    return now - this._inView.since >= cover * TREE_HOLD;
   }
 
   _syncMesh() {

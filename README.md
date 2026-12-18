@@ -13269,3 +13269,44 @@ steep. So it should wind really steeply up the mountain ... Otherwise it doesn't
   hairpins left, Kilnworth right.
 - Voice pack 26: the road names (48) and area names (19) as they are now; the old ones (Cliff Road, Gull Cove, Carn Tarn) dropped.
 - Builds in about 6 s; 214 roads.
+
+## Boats, a helipad on the police station, cars parked outside it, bull bars, the tunnel, damage and police routing (2026-12-18)
+
+**Boats.** *"Let's chuck in the boats ... fire boats, police boats."* Saltmouth has two harbour launches and a fire boat lying just off
+the beach (`map.boatSpots`); stopped on the sand beside one, F takes it, as a car you left (`steal.js`, `BOARD_REACH` 13 m further than a
+car). They are vehicles with `spec.boat` (`vehicles.js boatSpec`): `Vehicle._boatPass` floats them on four springs to the water's level
+and drives them with thrust, keel drag and a rudder; no wheels drawn, no flooding. Afloat with stars for 4 s, the police boat
+(`game/boats.js`) launches out of sight towards the harbour mouth and comes for you; alongside (12 m) with you under 2 m/s for 3 s you
+are busted. Police cars that drive into the sea after you flood now (`window.__oldBoatFlood`). Not in the daily, multiplayer or as the
+police. Measured: launch top speed 81 km/h; police boat first at 66 km/h, flat out you pulled away to 148 m, so its pace went 21 → 25 m/s
+and it held 79-98 m behind over 40 s. First version rammed you along at 26 km/h and never caught you; now it coasts inside 9 m and a
+drifting boat was busted at 39 s. The fire boat is only something to drive: it puts out nothing yet.
+
+**Helipad.** *"Put a helipad on top of the police station ... remove the helipad on the repair station, and make the helicopter spawn on
+top of the police station."* The pad is on the station roof (`landmarks.js`), `Garages.helipad` returns it and hides the garage pads
+(`window.__oldPad`). The AI helicopter lifts off from it only when it is no further from you than where it used to come in from, so 5
+stars is no easier.
+
+**Police players start in a bay.** *"If you're a police car, you should always spawn in a parking space."* `Game._policeBay`: one of six
+plain station bays, nose to the road, picked by your session id so two players differ (`window.__oldPoliceStart`).
+
+**Parked police cars.** *"Police cars just parked outside ... if you do ram one ... they should know your car ... and they send a police
+car over, just like a car crash."* Two patrol cars in the station bays (`stationcars.js`); hitting one files your description at once
+(known.js reason `policecar`) and calls a unit out as a crash scene with its own radio lines. Measured: you 6% damage, the police car 22%.
+
+**Bull bars.** *"Doesn't do much damage to you ... [not] more damage to the police car."* `BULL_SAVE` 0.7 off your share for a nose hit.
+60 km/h ram: you 3.7% (12.1% without); the police car 30.8% both ways.
+
+**Damage.** *"It should steer weird at orange ... slower and less acceleration at 100%."* No pull below 35% now: drift at 5 s, old 0.2 →
+-0.33 m, 0.34 → -2.19 m, 0.5 → -4.43 m; new 0, 0, -2.91 m. Wrecked: top ~71 → 47-54 km/h, 0-50 5.1-5.6 s → 6.8 s or never.
+
+**Recognition.** *"Customising clears recognition ... a tiny car symbol by the [part] they recognise."* Any looks change, underglow too,
+clears the car match; the bay's CUSTOMIZATION opens the turntable shop with your own car, game paused, known parts marked.
+
+**Helicopter.** *"Can't see you in the tunnel ... less likely to see you when you're in the trees."* `map.roofedAt` blinds it in the
+tunnel; under trees it must keep you in view trunks/5 × 3 s first (`window.__oldTreeCover`). The tunnel is tiled inside now.
+
+**Police routing.** *"Weird glitches on the windy road ... between flat ground and sheer cliffs ... jumped around."* Units on steep
+ground keep to the road (`_steepTo`, `__noSteep`); a stuck pursuer shoves traffic clear (`_shoveClear`, `__noShove`). Hairpin chase:
+before 0 units reached you in 75 s, 8 jumps, 11 airborne; after 0 jumps, 0 airborne, busted ~85 s. Town chase spotted at 0.7: before 1
+reached, 2 stuck, no bust; after 3 reached, 0 stuck, busted. At 0.3 it was worse: old 2 reached (18, 24.5 s), new 1 at 50 s; both busted.

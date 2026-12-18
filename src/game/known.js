@@ -26,6 +26,10 @@ import { dist2 } from '../util/math.js';
  * A car's colour as the police would tell it apart: a respray (Game.paintCar), or the colour it came in -- a taken traffic car's own
  * (game/steal.js), or the kind's, which every getaway car of one kind shares.
  */
+/** The parts in a colourOf string, and the paint. */
+export const partsIn = (c) => (c || '').split('+')[1] || '';
+export const paintIn = (c) => (c || '').split('+')[0];
+
 export function colourOf(v) {
   if (!v) return null;
   // With what is fitted that they would see (cosmetics.js visibleKey): different parts, a different car to them, as a respray.
@@ -165,6 +169,8 @@ export class KnownCar {
     const f = this.file, p = this.game.player;
     if (!f || !p || p.specKey !== f.kind || this.recognisable) return false;
     const [paint, parts = ''] = colourOf(p).split('+'), [paintWas, partsWas = ''] = f.colour.split('+');
+    // The parts changed and they do not know it at all: "if you change any customizations, they should no longer recognize your car".
+    if (!window.__oldParts && parts !== partsWas) return !!window.__oldHalfKnown;
     return paint === paintWas || parts === partsWas || !!window.__oldHalfKnown;
   }
 
@@ -175,14 +181,20 @@ export class KnownCar {
   }
 
   /** Do they know the kind of car you are in / its colour? The car and brush icons by the stars (Hud). */
+  /**
+   * The car: its kind and the parts on it that show. "If you change a roof rack or the lights or whatever, that little symbol should
+   * vanish and they should no longer recognise your car." The colour: its paint. (`window.__oldParts`: parts were the colour's.)
+   */
   get carKnown() {
     const b = this.belief, p = this.game.player;
-    return !!(b && p && b.kind === p.specKey);
+    if (window.__oldParts) return !!(b && p && b.kind === p.specKey);
+    return !!(b && p && b.kind === p.specKey && partsIn(b.colour) === partsIn(colourOf(p)));
   }
 
   get colourKnown() {
     const b = this.belief, p = this.game.player;
-    return !!(b && p && b.colour === colourOf(p));
+    if (window.__oldParts) return !!(b && p && b.colour === colourOf(p));
+    return !!(b && p && paintIn(b.colour) === paintIn(colourOf(p)));
   }
 
   /** In a chase, in a car they have not seen you in: a unit has to have a proper look before it is you (Dispatcher). */
@@ -334,6 +346,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the one that hit a parked car. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think that's the car that hit the parked car. Checking it out.`,
+    ] : why === 'policecar' ? [
+      (x) => `Control, ${x.cs}. Vehicle matching the one that rammed our car at the station. Going to have a look.`,
+      (x) => `Control, ${x.cs}. Think that's the car that hit the patrol car outside the station. Pulling it over.`,
     ] : why === 'stolen' ? [
       (x) => `Control, ${x.cs}. Vehicle matching the stolen car. Going to have a look.`,
       (x) => `Control, ${x.cs}. Think I've got the stolen vehicle. Pulling it over.`,
@@ -417,7 +432,7 @@ export class KnownCar {
     this.look = 0;
     const why = this.file.reason;
     if (h.value <= 0) {
-      h.bump(1, why === 'hitrun' || why === 'hits' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'redlight' ? 'running a red light'
+      h.bump(1, why === 'hitrun' || why === 'hits' ? 'a hit and run' : why === 'parked' ? 'damaging a parked car' : why === 'policecar' ? 'ramming a police car' : why === 'redlight' ? 'running a red light'
         : why === 'dangerous' ? 'driving dangerously' : why === 'stolen' ? 'stealing a car' : 'matching an earlier suspect');
     }
     if (h.value < tier) h.value = tier;
@@ -431,6 +446,9 @@ export class KnownCar {
     ] : why === 'parked' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the car that damaged the parked vehicle.`,
       (x) => `Control, ${x.cs}. Positive match on the car that hit the parked car.`,
+    ] : why === 'policecar' ? [
+      (x) => `Control, ${x.cs}. Confirmed, that's the car that rammed our patrol car at the station. All units.`,
+      (x) => `Control, ${x.cs}. Positive match on the car that hit the police car outside the station. Requesting backup.`,
     ] : why === 'stolen' ? [
       (x) => `Control, ${x.cs}. Confirmed, that's the stolen vehicle. All units.`,
       (x) => `Control, ${x.cs}. Positive match on the stolen car. Requesting backup.`,
