@@ -13356,3 +13356,16 @@ height, dead level: now deeper (`BOAT_SINK` 0.35 to 0.6) and riding a slow swell
 tiles; drawn, about 100 k more than before at a time.
 
 Prompts for another Claude to make the police boat and the fire boat properly: `docs/boat-prompts.md`.
+
+## Saltmouth's edge wall charged for hitting it; slits of sky in the far ground (2026-12-18)
+
+*"There is an invisible wall that does damage ... Is that the edge of the map? ... it shouldn't do damage to me if it is the edge of the
+map."* It is: Saltmouth's own wall at the heightfield's edge (1.5 km out, high enough for the hills), inside the general plate's at
+1.7 km, and only the plate's was free to hit. Driven into at 90 km/h: 34% damage, now 0 (`setEdgeFace`, `window.__oldSeaEdge`). The
+ground is drawn on past it, so the hills and sea go on to the horizon rather than ending in white: that part is deliberate.
+
+*"Sometimes ... far away ... a bit of ground has vanished, and you just see like the sky or underneath the map almost. And then when
+you get closer, it fixes itself."* Ground tiles side by side at different detail: along their shared edge the coarse one runs straight
+across crags the fine one follows. The gap, measured along the tiles' edges between the 4 m and 12 m levels: up to 25.7 m, over 10 m at
+9 of 7600 points. Every tile now hangs a 40 m skirt from its edges, coloured and lit as the edge, that stands in the gap
+(terrain.js `addSkirt`, `window.__oldSkirt`).

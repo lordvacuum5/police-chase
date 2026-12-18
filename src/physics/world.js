@@ -58,6 +58,14 @@ export function setPlateHalf(half) {
   PLATE_HALF = half;
   EDGE_FACE = half - 4;
 }
+/**
+ * A map with its own wall nearer in than the plate's (Saltmouth's, at the heightfield's edge): where a car touches it, so hitting it
+ * costs nothing either. "There is an invisible wall that does damage ... Is that the edge of the map? ... it shouldn't do damage to
+ * me if it is the edge of the map." Reset by setPlateHalf, which every map's load calls first.
+ */
+export function setEdgeFace(face) {
+  EDGE_FACE = face;
+}
 
 /** What a suspension ray is allowed to see -- deliberately not other vehicles. */
 export const RAY_GROUNDS = groups(0xFFFF, GROUP.TERRAIN | GROUP.BUILDING | GROUP.PROP);

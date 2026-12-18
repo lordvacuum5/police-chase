@@ -14,7 +14,7 @@ import { groundDetail } from './groundtex.js';
 import { tunnelTexture } from './buildtex.js';
 import { RoadGraph } from './roadgraph.js';
 import { approachesAt, addNodeWedges } from './junctions.js';
-import { GROUP, addStaticBox, RAPIER, groups } from '../physics/world.js';
+import { GROUP, addStaticBox, RAPIER, groups, setEdgeFace } from '../physics/world.js';
 import { makeRng, clamp, lerp, TAU, smoothstep } from '../util/math.js';
 import {
   WORLD_HALF, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE, paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, DRAW_ORDER,
@@ -42,6 +42,8 @@ const RAIL_WALL = 3.6, RAIL_ROOF = 6.4, RAIL_SLOT = 7;
 const RAIL_W = 6;
 /** Off the map's edge the ground is drawn this far, from the plan, so the hills and the sea go on. */
 const BEYOND = 2600;
+/** How far each ground tile's skirt hangs, m: past the worst a 12 m tile's straight edge misses a 4 m tile's crag by (25.7 m, measured). */
+const SKIRT = 40;
 
 export function buildSeaside(sim, scene, seed = 61724) {
   const T0 = performance.now(), TM = {};
@@ -253,6 +255,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   for (const [cx, cz, hx, hz] of [[0, H + 2, H + 4, 2], [0, -H - 2, H + 4, 2], [H + 2, 0, 2, H + 4], [-H - 2, 0, 2, H + 4]]) {
     addStaticBox(sim.world, cx, 300, cz, hx, 320, hz, GROUP.BUILDING);
   }
+  // That wall is the end of the map: hitting it is free, as the plate's is (Vehicle.takeImpact). `window.__oldSeaEdge`: charged.
+  if (!window.__oldSeaEdge) setEdgeFace(H);
   const meshes = [];
   TM.terrain = performance.now();
   meshes.push(...buildTerrain(ctx, visual, mark));
@@ -527,7 +531,9 @@ function buildTerrain(ctx, visual, mark) {
       // when they ... get more detailed. You go closer." `window.__oldTerrainLod` for the two levels.
       const levels = window.__oldTerrainLod ? [[4, 0], [12, TILE_FAR]] : [[4, 0], [8, TILE_MID], [12, TILE_FAR2]];
       for (const [st, dist] of levels) {
-        const m = buildTerrainMesh(visual, colour, st, st > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, st === 4 ? skip : null);
+        // Skirted (terrain.js addSkirt), so a fine tile beside a coarse one leaves no slit of sky between. `window.__oldSkirt`: none.
+        const m = buildTerrainMesh(visual, colour, st, st > 4 ? (x, z) => nearRoad(x, z) * 1.8 : nearRoad, 0, patch, st === 4 ? skip : null,
+          window.__oldSkirt ? 0 : SKIRT);
         m.renderOrder = DRAW_ORDER.ground;
         m.position.set(-cx, 0, -cz);
         lod.addLevel(m, dist);

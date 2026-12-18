@@ -566,7 +566,7 @@ export function addHeightfield(world, grid, sink = HILL_SINK) {
  * The visible ground: a grid mesh `step` metres apart, coloured by `colourAt`
  * (which gets the height too, so slopes and tops can be shaded).
  */
-export function buildTerrainMesh(grid, colourAt, step = 8, dropAt = null, hole = 0, patch = null, skip = null) {
+export function buildTerrainMesh(grid, colourAt, step = 8, dropAt = null, hole = 0, patch = null, skip = null, skirt = 0) {
   const { at } = grid;
   // `patch`: only the square { x0, z0, size } of it, at its own step -- finer
   // ground where the coarse mesh cannot follow the shape (the quarry's cliff).
@@ -623,11 +623,49 @@ export function buildTerrainMesh(grid, colourAt, step = 8, dropAt = null, hole =
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setIndex(new THREE.BufferAttribute(q < index.length ? index.slice(0, q) : index, 1));
   vertexNormals(g);
+  if (patch && skirt > 0) addSkirt(g, m, skirt);
   const mesh = new THREE.Mesh(g, vertexColorMaterial());
   groundDetail(mesh, 'grass');
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
   return mesh;
+}
+
+/**
+ * A strip hung `drop` m straight down from a tile's four edges, coloured and lit as the edge it hangs from, facing both ways.
+ * Tiles side by side at different steps (seaside.js's LOD levels) do not meet: along their shared edge the coarse one runs
+ * straight across ridges the fine one follows, and the slit between shows the sky under the world. "Sometimes ... far away ...
+ * a bit of ground has vanished, and you just see like the sky or underneath the map almost. And then when you get closer, it
+ * fixes itself." The strip stands in the slit; anywhere else it is under the ground.
+ */
+function addSkirt(g, m, drop) {
+  const P = g.attributes.position.array, C = g.attributes.color.array, N = g.attributes.normal.array, I = g.index.array;
+  const ring = [];
+  for (let i = 0; i < m - 1; i++) ring.push(i);                       // j = 0
+  for (let j = 0; j < m - 1; j++) ring.push(j * m + m - 1);           // i = m - 1
+  for (let i = m - 1; i > 0; i--) ring.push((m - 1) * m + i);         // j = m - 1
+  for (let j = m - 1; j > 0; j--) ring.push(j * m);                   // i = 0
+  const n0 = P.length / 3, r = ring.length;
+  const pos = new Float32Array(P.length + r * 3), col = new Float32Array(C.length + r * 3), nor = new Float32Array(N.length + r * 3);
+  pos.set(P); col.set(C); nor.set(N);
+  for (let k = 0; k < r; k++) {
+    const a = ring[k] * 3, b = (n0 + k) * 3;
+    pos[b] = P[a]; pos[b + 1] = P[a + 1] - drop; pos[b + 2] = P[a + 2];
+    col[b] = C[a]; col[b + 1] = C[a + 1]; col[b + 2] = C[a + 2];
+    nor[b] = N[a]; nor[b + 1] = N[a + 1]; nor[b + 2] = N[a + 2];
+  }
+  const idx = new Uint32Array(I.length + r * 12);
+  idx.set(I);
+  let q = I.length;
+  for (let k = 0; k < r; k++) {
+    const t0 = ring[k], t1 = ring[(k + 1) % r], b0 = n0 + k, b1 = n0 + (k + 1) % r;
+    idx[q++] = t0; idx[q++] = b0; idx[q++] = t1;  idx[q++] = t1; idx[q++] = b0; idx[q++] = b1;
+    idx[q++] = t0; idx[q++] = t1; idx[q++] = b0;  idx[q++] = t1; idx[q++] = b1; idx[q++] = b0;
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
 }
 
 /**
