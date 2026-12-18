@@ -13405,3 +13405,50 @@ you're arrested", and "You can't be up there"). Both are gone there (`window.__o
 the floor all count; the floor and the track in do not. A police car under you, more than 5 m below, no longer counts as reaching you
 (on the mountain too). And *"textured the quarry and all the stuff in the quarry"*: its faces, boulders and jumps in stone
 (`rockDetail`), the track in grit.
+
+## Boats you can take at the jetty; the police and fire boats; aground; the fire crew afloat; the boats' models (2026-12-18)
+
+**At the jetty.** *"There should be 3 or 4 boats, and you should be able to get in those boats, like getting in another car
+almost."* Saltmouth's west harbour arm has four boats moored along its harbour side, a launch, a speedboat, a launch, a speedboat, 12
+m apart from 40 m out (`seasidetown.js planMoorings`, `window.__oldMoorings`); the police boat lies on the east arm, the fire boat off
+the lifeboat slipway. A car drives from the promenade up onto the arm and along it to beside the first launch (`tests/boats.js
+jetty`); F there, 3 s "CASTING OFF", and you are in it. The car you came in is left on the arm, as any car you swap out of is. No
+sea-wall section stands within 9 m of either arm's root, or of the slipway.
+
+**Whose boat.** *"Make sure you can't get in police or fire engine boats ... but if you are the fire crew, then yeah, you can."* The
+getaway driver: "That is the police boat", "That is the fire boat". The police: "Yours is the police boat" at a launch, and in the police
+boat it is a police car, its lights with the siren. The fire crew: the fire boat only. An ambulance: "No boat for the ambulance"
+(`boats.js boardRefusal`). The police and crews can now take a boat at all: the boats and the swapping (`game/steal.js`) were only run
+in the getaway driver's game.
+
+**Aground.** *"People will beach their boats ... if you're like police boat or fireboat and you are literally just on the land and
+you're stuck there for like 20 seconds, then a thing pops up saying respawn ... if you're a criminal boat, then you just basically have
+to sit there until the police get to you, and you'll get busted."* The propeller is at the stern now: with the stern out of the water
+there is no push, and a corner on the ground drags. Run up the beach at 76 km/h a launch went 8.9 m up it before
+(`window.__oldBoatGround`), 3.6 m now, all four corners on the ground and going astern does nothing; nosed in slowly it stops 2.2 m
+short, two corners wet, and backs off at 23 km/h. On the ground 20 s, barely moving: the police's or the fire crew's boat gets "RESPAWN
+AT THE BOAT STATION · R", a boat you took with no stars "BACK TO THE JETTY · R"; either puts it afloat at its mooring, repaired. Wanted,
+nothing: in the test the police drove onto the beach and arrested at 33 s. And one found on the way: when a game ended afloat (busted,
+or the fire crew out of time) the game holds you with the brake and handbrake, and a boat's brake is astern: it went off backwards at
+10 m/s, 20 m in 4 s. Brake and handbrake together now stop a boat, 0 m (`Vehicle._boatPass`, `window.__oldBoatPark`).
+
+**The fire crew afloat.** *"When you're the fire crew, you should choose between fire engine and boat."* The choice is a setting
+for now (`pc.fireVehicle` = `boat`; the menu comes with the menu's redo): you start in the fire boat, the engine parked by the lifeboat
+station; or F at the fire boat from the engine. Your hose goes with you, from the boat's monitor, aimed the same way, 80 m of reach
+against the engine's 46 (`ServiceMode.reach`, `window.__oldBoatReach`). Q, its siren and blue lamps. Afloat, your calls are to the
+buildings whose burning side faces water the boat can get to (39 of Saltmouth's 362), and the route is a straight line to the water in
+front of it (`boats.js _fireCalls`, `shoreFor`, `window.__oldBoatCalls`). A building burns on its side to the road: picked by being
+near the water only, a fire was on the side away from it and from the water 1 window of 4 could be reached. Picked by its side, 4 of 6
+fires could be reached all over from the nearest water in front; the sea wall or the houses beside took 5 or 6 windows of 8 on the
+other 2. So the water the route goes to is the one, of the 10 nearest in front, from which the monitor's arc (ServiceMode._landing)
+reaches most windows: 10 fires of 10 reached all over, 48-55 m off. A building fire on Saltmouth's front, called, accepted, left 20 s,
+then the route followed and the hose on it: out in 6 s.
+
+**The models.** *"Generate prompts for the police and fireboats ... two different variants of like civilian boats."* Written by chat
+Claude from `docs/boat-prompts.md` and dropped in as they came (`game/boatmodels.js`): a police RIB in navy and blue-and-yellow
+checks, a red fire boat with FIRE RESCUE down its sides and a monitor on its foredeck, a wooden-decked harbour launch and an open
+speedboat, the civilian two in five paints each. 6,500-7,900 triangles each, 42-77 pieces and 30-50 ms to make. Each kind is made once
+and copied, its pieces merged one to a material: 11-16 draws a boat, the six at the harbour 92 pieces against about 370 (`boats.js
+boatModel`, `window.__rawBoats`). The chase camera sits further back and higher in a boat (`chaseFit`).
+
+Still to do: the police boat chases in a straight line, and when you are across the harbour arm from it it stays against the arm.

@@ -76,7 +76,8 @@ export class Cornered {
   update(dt) {
     const g = this.game, p = g.player;
     const on = !window.__noCornered && p && !g.outcome && !g.daily && !session.active && !p.isPolice
-      && !p.isAircraft && !(p.spec && p.spec.boat) && g.heat
+      // A boat afloat is the police boat's (game/boats.js); one run aground out of their reach, theirs.
+      && !p.isAircraft && !(p.spec && p.spec.boat && (p.boatWet || 0) >= 2) && g.heat
       && (g.heat.tier >= 2 || (g.heat.value > 0 && this._benched(p.position.x, p.position.y, p.position.z)));
     if (!on) {
       if (this.out || this.called) this.reset();

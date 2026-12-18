@@ -1,19 +1,34 @@
 // Boats, on a map with a sea (Saltmouth): "let's chuck in the boats ... fire boats, police boats".
 //
-// Two harbour launches and the fire boat lie off the Esplanade and the lifeboat station. Stopped on the front beside one, F takes it,
-// as any car you have left (game/steal.js, BOARD_REACH: a boat lies further out than a car parks); your car stays on the quay, and F
-// by it gets you back. Afloat with the police after you, the police boat puts out from the harbour mouth and comes for you
-// (POLICE_*): eyes on you while it is near, and alongside you with you stopped for BUST_FOR s, you are caught. Police cars that drive
-// into the sea after you flood (Game._checkWater), as yours would. Not in the daily, a multiplayer game or as the police.
+// Moored alongside the harbour's arms (world/seasidetown.js planMoorings): "there should always be 3 or 4 boats ... on the not the pier
+// but the other bit, the jetty. If you make sure you can drive your car onto the jetty ... you should be able to get in those boats, like
+// getting in another car almost." Stopped on the arm beside one, F takes it (game/steal.js: BOARD_FOR s the first time, as a car you
+// left after that; BOARD_REACH, a boat lies further out than a car parks); your car stays on the arm, and F by it gets you back.
+//
+// Whose boat (boardRefusal): "make sure you can't get in police or fire ... boats ... but if you are the fire crew, then yeah, you can."
+// The getaway driver takes the launches and the speedboats; the police their boat, moored on the east arm; the fire crew the fire boat,
+// off the lifeboat station; the ambulance none. The fire crew can start afloat (wantsFireBoat), their engine parked by the lifeboat
+// station, and afloat their fires are by the water (_fireCalls).
+//
+// Afloat with the police after you, the police boat puts out from the harbour mouth and comes for you (POLICE_*): eyes on you while it
+// is near, and alongside you with you stopped for BUST_FOR s, you are caught. Police cars that drive into the sea after you flood
+// (Game._checkWater), as yours would.
+//
+// Aground (_aground): "I imagine people will beach their boats ... if you're a criminal boat, then you just basically have to sit there
+// until the police get to you, and you'll get busted ... if you're like police boat or fireboat and you are literally just on the land
+// and you're stuck there for like 20 seconds, then a thing pops up saying respawn, and you respawn at the fireboat or police boat
+// station." Not wanted, the getaway driver's boat goes back to the jetty the same way.
+//
+// Not in the daily or a multiplayer game.
 
 import * as THREE from 'three';
-import { MeshBuilder, shinyVertexMaterial } from '../util/meshbuild.js';
 import { boatSpec } from './vehicles.js';
 import { Vehicle } from '../physics/vehicle.js';
+import { EDGE_FACE } from '../physics/world.js';
 import { session } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
-import { rockDetail } from '../world/buildtex.js';
+import { policeBoatModel, fireBoatModel, launchModel, speedboatModel } from './boatmodels.js';
 
 /** The police boat: comes out when you have been afloat this long with stars, s; from this far off at least, m; its top pace, m/s. */
 const POLICE_AFTER = 4;
@@ -39,6 +54,46 @@ const FIREBOAT_DOUSE = 0.8;
 const FIREBOAT_DOUSE_BUILDING = 0.14;
 /** Stuck against something: astern this long, s. */
 const BACK_FOR = 2.5;
+/** Aground -- no more than one corner of the hull in the water, under AGROUND_SLOW m/s -- this long, s: the way back offered. */
+const STUCK_FOR = 20;
+const AGROUND_SLOW = 1.5;
+/** The fire crew afloat: fires by the water, within this of somewhere the boat can lie, m. The water near enough the land, m; the grid
+ * it is looked for on, m; how deep for the boat, m. */
+const SHORE_FIRE = 55;
+const SHORE_NEAR = 24;
+const SHORE_STEP = 20;
+const SHORE_DEEP = 1.0;
+/** In front of a building's burning side (_facing): the cosine off straight out from it. */
+const SHORE_FACING = 0.6;
+/** shoreFor: how many of those it tries, nearest first; the monitor's nozzle over the water, m (the fire boat's, measured: 2.1). */
+const BOAT_SPOT_TRIES = 10, NOZZLE_UP = 2.1;
+/** The launches' and the speedboats' colours, in turn. */
+const CIVIL_PAINT = [0xf1efe8, 0xd8342a, 0x2a6f9e, 0xf2c21b, 0x2e6b3a];
+/** The fire crew's choice, in the menu: their engine, or the fire boat (core/menu.js). */
+export const FIRE_VEHICLE_KEY = 'pc.fireVehicle';
+
+/** Which side you are on, for the boats: 'runner', 'police', 'fire' or 'ems'. */
+export function boatSide(g) {
+  if (g.serviceMode === 'fireengine') return 'fire';
+  if (g.serviceMode === 'ambulance') return 'ems';
+  return g.soloPolice ? 'police' : 'runner';
+}
+
+/** Why you may not take this boat, or null if you may. */
+export function boardRefusal(g, v) {
+  const side = boatSide(g), k = v && v.isBoat;
+  if (!k) return null;
+  if (k === 'police') return side === 'police' ? null : 'That is the police boat';
+  if (k === 'fire') return side === 'fire' ? null : 'That is the fire boat';
+  if (side === 'runner') return null;
+  return side === 'police' ? 'Yours is the police boat' : side === 'fire' ? 'Yours is the fire boat' : 'No boat for the ambulance';
+}
+
+/** The fire crew chose the fire boat (and the map has one). */
+export function wantsFireBoat() {
+  try { return sessionStorage.getItem(FIRE_VEHICLE_KEY) === 'boat'; } catch (e) { return false; }
+}
+
 
 export class Boats {
   constructor(game) {
@@ -47,56 +102,85 @@ export class Boats {
     this.police = null;
     this._afloat = 0;
     this._bust = 0;
+    this._stuck = 0;
+    this.offer = null;
     const map = game.world && game.world.__map;
     const spots = map && map.boatSpots;
     if (!spots || !map.waterAt || game.daily || game.runner || (session && session.active) || window.__noBoats) return;
     Vehicle.waterAt = map.waterAt;
+    // Which corners of a hull are on the ground (physics/vehicle.js _boatPass).
+    Vehicle.groundAt = game.sim.heightAt;
     this.map = map;
-    for (const s of spots) {
-      const v = this._make(s.kind, s.x, s.z, s.heading);
-      if (!v) continue;
-      this.boats.push(v);
-      if (game.steal) game.steal.left.push(v);
-    }
     this.mouth = map.harbourMouth || null;
     this.spots = spots;
+    this._moor();
+    const fire = game.service && game.service.kind === 'fireengine';
+    if (fire && game.emergency) {
+      this._fireCalls();
+      // Found now, at the start, not at the first call (60 ms).
+      this._shore = this._findShore();
+    }
+    this._boatStart = fire && wantsFireBoat();
   }
 
-  /** A new game: every boat back where it was moored, the police boat gone. */
-  reset() {
-    if (!this.map) return;
+  /** Every boat on its mooring. */
+  _moor() {
     const g = this.game;
-    for (const v of [...this.boats, this.police]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
     this.boats = [];
-    this.police = null;
-    this._afloat = 0;
-    this._bust = 0;
+    this.fireBoat = null;
+    let n = 0;
     for (const s of this.spots) {
-      const v = this._make(s.kind, s.x, s.z, s.heading);
+      const v = this._make(s.kind, s.x, s.z, s.heading, false, CIVIL_PAINT[n++ % CIVIL_PAINT.length]);
       if (!v) continue;
+      v.home = s;
       this.boats.push(v);
+      if (s.kind === 'fire') this.fireBoat = v;
       if (g.steal && !g.steal.left.includes(v)) g.steal.left.push(v);
     }
   }
 
-  _make(kind, x, z, heading) {
+  /** A new game: every boat back where it was moored, the police boat gone; the fire crew afloat again if that is how they started. */
+  reset() {
+    if (!this.map) return;
+    const g = this.game;
+    for (const v of [...this.boats, this.police]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
+    this.police = null;
+    this._afloat = 0;
+    this._bust = 0;
+    this._stuck = 0;
+    this._offer(null);
+    this._moor();
+    // After Game.restart has put your engine back at the station (the next update).
+    this._boatStart = !!(g.service && g.service.kind === 'fireengine' && wantsFireBoat());
+  }
+
+  _make(kind, x, z, heading, police = false, paint = undefined) {
     const g = this.game, level = this.map.waterAt(x, z);
     if (level === null) return null;
-    const v = g.createVehicle('offroad', 'offroad', { x, y: level + 0.4, z }, heading, { spec: boatSpec(kind), police: kind === 'police', mesh: boatMesh(kind) });
+    const mesh = boatModel(kind, paint);
+    const v = g.createVehicle('offroad', 'offroad', { x, y: level + 0.4, z }, heading, { spec: boatSpec(kind), police, mesh });
     if (!v) return null;
-    v.specKey = kind === 'police' ? 'policeboat' : kind === 'fire' ? 'fireboat' : 'launch';
+    v.specKey = kind === 'police' ? 'policeboat' : kind === 'fire' ? 'fireboat' : kind;
     v.isBoat = kind;
-    if (kind === 'fire') v.cannon = addCannon(v);
+    if (kind === 'fire') v.cannon = mountCannon(v, mesh);
     v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 });
     return v;
   }
 
   update(dt) {
     if (!this.map) return;
-    const g = this.game, p = g.player;
-    // Boats nobody is in lie still.
-    for (const v of this.boats) if (v !== p && !v.removed) v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+    const g = this.game;
+    if (this._boatStart) { this._boatStart = false; this._intoFireBoat(); }
+    const p = g.player;
+    // Boats nobody is in lie still, their lamps off. The police boat is a police car with the police in it, and only then.
+    for (const v of this.boats) {
+      if (v.removed) continue;
+      if (v !== p) { v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 }); v.sirenOn = false; }
+      if (v.isBoat === 'police') v.isPolice = v === p;
+    }
     this._monitor(dt);
+    this._aground(dt);
+    this._fireNav();
     const afloat = !!(p && p.spec && p.spec.boat && !g.outcome);
     this._afloat = afloat && g.heat && g.heat.value > 0 ? this._afloat + dt : 0;
     if (this._afloat > POLICE_AFTER && !this.police) this._launch();
@@ -109,10 +193,11 @@ export class Boats {
     }
   }
 
-  /** You in the fire boat: its monitor on the nearest fire within reach while Space (or the mouse) is held. */
+  /** You in the fire boat: its monitor on the nearest fire within reach while Space (or the mouse) is held. (The fire crew's is their
+   * hose, game/servicemode.js, aimed as from the engine.) */
   _monitor(dt) {
     const g = this.game, p = g.player, em = g.emergency;
-    const mine = !!(p && p.isBoat === 'fire' && em && !window.__noFireBoat);
+    const mine = !!(p && p.isBoat === 'fire' && em && !window.__noFireBoat && !(g.service && g.service.kind === 'fireengine'));
     if (!this._mouseWired && mine) this._wireMouse();
     if (!mine) {
       if (this.jet && em && em.playerJet === this.jet) { this.jet.spraying = false; em.playerJet = null; }
@@ -146,6 +231,241 @@ export class Boats {
     window.addEventListener('blur', () => { this._mouseDown = false; });
   }
 
+  /**
+   * Aground: no more than one corner of the hull in the water, barely moving, STUCK_FOR s. The police's or the fire crew's boat: the
+   * way back to its station offered (a button, and R). The getaway driver's, wanted: nothing, the police are coming. Not wanted: back
+   * to the jetty, the same way.
+   */
+  _aground(dt) {
+    const g = this.game, p = g.player;
+    const boat = p && p.isBoat && this.boats.includes(p) && !g.outcome ? p : null;
+    if (!boat) { this._stuck = 0; this._offer(null); return; }
+    const wet = p.boatWet || 0, speed = p.speed || 0;
+    if (wet <= 1 && speed < AGROUND_SLOW) this._stuck += dt;
+    else if (wet >= 3 || speed > AGROUND_SLOW * 2) { this._stuck = 0; this._toldAground = false; }
+    if (this._stuck < (window.__stuckFor || STUCK_FOR)) { this._offer(null); return; }
+    const station = p.isBoat === 'police' || p.isBoat === 'fire';
+    if (!station && g.heat && g.heat.value > 0) {
+      this._offer(null);
+      if (!this._toldAground && g.hud) { this._toldAground = true; g.hud.toast('Aground · nowhere to go', 'warn'); }
+      return;
+    }
+    this._offer(station ? 'RESPAWN AT THE BOAT STATION' : 'BACK TO THE JETTY');
+  }
+
+  /** The way back, on screen: a big button (and R, Game._input), or gone (null). */
+  _offer(label) {
+    if ((this.offer || null) === (label || null)) return;
+    this.offer = label || null;
+    if (!this._btn) {
+      if (!label) return;
+      const b = this._btn = document.createElement('button');
+      b.id = 'boat-respawn';
+      Object.assign(b.style, {
+        position: 'fixed', left: '50%', bottom: '24%', transform: 'translateX(-50%)', zIndex: 60, padding: '16px 28px',
+        font: '700 20px/1.2 system-ui, sans-serif', letterSpacing: '0.04em', color: '#fff', background: 'rgba(12,18,28,0.86)',
+        border: '2px solid #4da3ff', borderRadius: '12px', cursor: 'pointer', pointerEvents: 'auto',
+      });
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.respawn(); });
+      document.body.appendChild(b);
+    }
+    this._btn.style.display = label ? '' : 'none';
+    const touch = this.game.touch && this.game.touch.enabled;
+    if (label) this._btn.textContent = touch ? label : `${label} · R`;
+  }
+
+  /** Back to its mooring, mended, the way back taken off the screen. */
+  respawn() {
+    const g = this.game, p = g.player;
+    if (!this.offer || !p || !p.home || !this.boats.includes(p)) return false;
+    const h = p.home, level = this.map.waterAt(h.x, h.z);
+    p.teleport({ x: h.x, y: (level === null ? 0 : level) + 0.4, z: h.z }, h.heading);
+    p._readState();
+    p.setVelocity({ x: 0, y: 0, z: 0 });
+    p._readState();
+    p.repair();
+    this._stuck = 0;
+    this._offer(null);
+    if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(p);
+    if (g.hud) g.hud.toast(p.isBoat === 'police' || p.isBoat === 'fire' ? 'BACK AT THE BOAT STATION' : 'BACK AT THE JETTY');
+    return true;
+  }
+
+  /**
+   * The fire crew afloat: their fires by the water, a building within SHORE_FIRE m of water the fire boat can get to. Emergency's own
+   * startFire as this one instance's (emergency.js untouched), when it picks a place itself: for that one call its list of buildings is
+   * only those (Emergency._buildingList; it picks from the list at random, so a ring round one place on the shore almost never found
+   * one), and no woods. Not found, or given a place, as ever. `window.__oldBoatCalls` for anywhere.
+   */
+  _fireCalls() {
+    const g = this.game, em = g.emergency;
+    if (window.__oldBoatCalls || em._boatCalls) return;
+    em._boatCalls = true;
+    const startFire = em.startFire.bind(em);
+    em.startFire = (at = null, big = undefined, kind = null, range = null) => {
+      const p = g.player;
+      const near = !at && p && p.isBoat === 'fire' && em._buildingList ? this._waterside() : null;
+      if (near && near.length) {
+        em._buildingList = () => near;
+        em._forestSite = () => null;
+        let ok = false;
+        try { ok = startFire(null, big, 'building', [60, Infinity]); } finally { delete em._buildingList; delete em._forestSite; }
+        if (ok) return true;
+      }
+      return startFire(at, big, kind, range);
+    };
+  }
+
+  /**
+   * The buildings whose burning side faces water the fire boat can get to, within SHORE_FIRE m of it. A building's fire is on its side
+   * to the road (Emergency._frontOf); one only near the water burnt on the side away from it, and from the water 1 of its 4 windows
+   * could be reached (tests/boats.js). On the seafront the road is between the houses and the sea.
+   */
+  _waterside() {
+    if (this._wside) return this._wside;
+    const em = this.game.emergency, shore = this._shore || (this._shore = this._findShore());
+    const all = em._buildingList();
+    this._wside = all.filter((b) => {
+      const r = SHORE_FIRE + Math.max(b.hx, b.hz);
+      if (!shore.some((s) => Math.abs(s.x - b.x) < r && Math.abs(s.z - b.z) < r)) return false;
+      const face = em._frontOf ? em._frontOf(b) : null;
+      return !!(face && this._facing(face));
+    });
+    return this._wside;
+  }
+
+  /** The water in front of a building's side (within SHORE_FACING of straight out from it, SHORE_FIRE m), nearest first. */
+  _facingAll(face) {
+    const shore = this._shore || (this._shore = this._findShore());
+    const fx = face.fx ?? face.x, fz = face.fz ?? face.z, out = [];
+    for (const s of shore) {
+      const dx = s.x - fx, dz = s.z - fz, d = Math.hypot(dx, dz);
+      if (d <= SHORE_FIRE && dx * face.nx + dz * face.nz >= SHORE_FACING * d) out.push({ s, d });
+    }
+    return out.sort((a, b) => a.d - b.d).map((o) => o.s);
+  }
+
+  _facing(face) { return this._facingAll(face)[0] || null; }
+
+  /**
+   * Where the fire boat goes for fire `f`: of the water in front of its burning side, where the monitor's water reaches the most of its
+   * windows (ServiceMode._landing, the arc as drawn, from a nozzle there); then the nearest. From the nearest, the sea wall or the
+   * houses beside took 5 and 6 windows of 8 on 2 fires of 6 (tests/boats.js). Else the nearest water.
+   */
+  shoreFor(f) {
+    if (f._boatSpot) return f._boatSpot;
+    const list = f.face && f.face.nx !== undefined ? this._facingAll(f.face) : [];
+    const sv = this.game.service, at = this.map.waterAt;
+    let best = list[0] || null;
+    if (list.length > 1 && sv && sv._landing && f.slots && f.slots.length && !window.__oldBoatSpot) {
+      const o = new THREE.Vector3();
+      let bestN = -1;
+      try {
+        for (const s of list.slice(0, BOAT_SPOT_TRIES)) {
+          o.set(s.x, (at(s.x, s.z) ?? 0) + NOZZLE_UP, s.z);
+          sv._nozzle = () => o;
+          let n = 0;
+          for (const t of f.slots) {
+            const a = t.roof ? { x: t.x, y: t.y, z: t.z } : { x: t.x, y: t.y, z: t.z, wall: { nx: f.face.nx, nz: f.face.nz } };
+            const L = sv._landing(a);
+            if (Math.hypot(L.x - t.x, L.y - t.y, L.z - t.z) < 2) n++;
+          }
+          if (n > bestN) { bestN = n; best = s; }
+          if (n === f.slots.length) break;
+        }
+      } finally { delete sv._nozzle; }
+    }
+    f._boatSpot = best || this.shoreNear(f.x, f.z);
+    return f._boatSpot;
+  }
+
+  /** Somewhere the fire boat can lie near the land, at random; null if there is nowhere. */
+  shoreSpot() {
+    if (!this._shore) this._shore = this._findShore();
+    const s = this._shore;
+    return s.length ? s[Math.floor(Math.random() * s.length)] : null;
+  }
+
+  /** The nearest such place to (x, z). */
+  shoreNear(x, z) {
+    if (!this._shore) this._shore = this._findShore();
+    let best = null, bd = Infinity;
+    for (const s of this._shore) { const d = dist2(s.x, s.z, x, z); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+
+  /**
+   * Water deep enough for the boat (SHORE_DEEP), on a SHORE_STEP m grid, that the fire boat can get to from its mooring (a flood over
+   * the grid: not the reservoir up the mountain), with land within SHORE_NEAR m.
+   */
+  _findShore() {
+    const at = this.map.waterAt, H = this.game.sim.heightAt, step = SHORE_STEP, half = EDGE_FACE - 30;
+    const n = Math.floor((half * 2) / step) + 1;
+    const floats = (x, z) => { const lv = at(x, z); return lv !== null && H(x, z) < lv - SHORE_DEEP; };
+    const home = (this.fireBoat && this.fireBoat.home) || (this.spots && this.spots[0]);
+    if (!home) return [];
+    const seen = new Uint8Array(n * n), out = [];
+    let x0 = Math.round((home.x + half) / step), z0 = Math.round((home.z + half) / step);
+    // The mooring's own cell may be shallow: the nearest one that floats.
+    for (let r = 0; r < 4 && !floats(x0 * step - half, z0 * step - half); r++) z0++;
+    const q = [[x0, z0]];
+    seen[x0 * n + z0] = 1;
+    while (q.length) {
+      const [i, j] = q.pop(), x = i * step - half, z = j * step - half;
+      if (!floats(x, z)) continue;
+      let land = false;
+      for (let k = 0; k < 8 && !land; k++) {
+        const a = (k / 8) * Math.PI * 2, px = x + Math.cos(a) * SHORE_NEAR, pz = z + Math.sin(a) * SHORE_NEAR, lv = at(px, pz);
+        if (lv === null || H(px, pz) > lv + 0.3) land = true;
+      }
+      if (land) out.push({ x, z });
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= n || b >= n || seen[a * n + b]) continue;
+        seen[a * n + b] = 1;
+        q.push([a, b]);
+      }
+    }
+    return out;
+  }
+
+  /** In the fire boat with a fire called: the way to the water by it, not to the road by it (game/hud.js draws it straight, afloat). */
+  _fireNav() {
+    const g = this.game, p = g.player, em = g.emergency, f = em && em.fire;
+    if (!p || p.isBoat !== 'fire' || !f || !f.called || !g.hud || !g.hud.nav || window.__oldBoatCalls) {
+      // Back in the engine on the way: the road by the fire again.
+      if (this._navFor && this._navFor === f && f.called && g.hud && g.hud.nav && g.hud.nav.boat && em._sprayRoad) {
+        const r = em._sprayRoad(f.x, f.z);
+        if (r) g.hud.setNav(r.x, r.z);
+      }
+      this._navFor = null;
+      return;
+    }
+    if (this._navFor === f && g.hud.nav.boat) return;
+    const s = this.shoreFor(f);
+    if (!s) return;
+    this._navFor = f;
+    g.hud.setNav(s.x, s.z);
+    g.hud.nav.boat = true;
+  }
+
+  /** The fire crew who chose the fire boat: their engine parked by the lifeboat station, and them aboard. */
+  _intoFireBoat() {
+    const g = this.game, eng = g.player, fb = this.fireBoat, st = g.steal, park = this.map.fireBoatPark;
+    if (!fb || fb.removed || !eng || eng.isBoat || !st) return;
+    if (park) {
+      const y = g.groundAt ? g.groundAt(park.x, park.z) : eng.position.y;
+      eng.teleport({ x: park.x, y: y + 1.2, z: park.z }, park.heading);
+      eng.setVelocity({ x: 0, y: 0, z: 0 });
+    }
+    st._leave(eng);
+    st.left = st.left.filter((v) => v !== fb);
+    fb._boarded = true;
+    g.player = fb;
+    if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(fb);
+  }
+
   /** The police boat, out of sight, between you and the harbour mouth where it can be, POLICE_FROM m off or more. */
   _launch() {
     const g = this.game, p = g.player, at = this.map.waterAt;
@@ -160,7 +480,7 @@ export class Boats {
       if (s > bs) { bs = s; best = { x, z }; }
     }
     if (!best) return;
-    const v = this._make('police', best.x, best.z, Math.atan2(p.position.x - best.x, p.position.z - best.z));
+    const v = this._make('police', best.x, best.z, Math.atan2(p.position.x - best.x, p.position.z - best.z), true);
     if (!v) return;
     this.police = v;
     v.isPolice = true;
@@ -229,36 +549,106 @@ export class Boats {
   }
 }
 
-/** A boat's body, drawn round its middle: hull, deck, cabin; the police boat's battenburg band and blue lamps, the fire boat's monitor. */
-function boatMesh(kind) {
-  const b = new MeshBuilder();
-  const hull = kind === 'police' ? 0x1d2f5c : kind === 'fire' ? 0xb3221b : 0xf1efe8;
-  const cabin = kind === 'launch' ? 0x2a6f9e : 0xf4f2ec;
-  const L = 7.2, W = 2.5;
-  // Hull: tapered to the bow (+z), below and above the line.
-  b.addBox(W, 1.1, L, 0, -0.2, 0, hull, 0);
-  b.addTaperedBox(W * 0.6, 0.9, 1.6, 0, -0.1, L * 0.5 + 0.4, hull, 0.15, 0.6, 0);
-  b.addBox(W * 0.98, 0.12, L * 0.95, 0, 0.4, 0, 0xd8d1bf, 0);
-  b.addBox(W * 0.72, 1.3, L * 0.32, 0, 1.1, -0.4, cabin, 0);
-  b.addBox(W * 0.74, 0.12, L * 0.34, 0, 1.8, -0.4, 0x2b2f33, 0);
-  b.addBox(W * 0.7, 0.5, 0.05, 0, 1.25, L * 0.16 - 0.4 + 0.02, 0x1b2733, 0);       // the windscreen
-  b.addBox(W * 0.9, 0.14, 0.14, 0, 0.55, -L * 0.5 + 0.1, 0x3a3a3a, 0);           // the transom rail
-  if (kind === 'police') {
-    // Blue and yellow blocks along the sides, and the lamps.
-    for (let i = 0; i < 8; i++) {
-      const z = -L * 0.42 + i * (L * 0.84 / 8) + 0.4, col = i % 2 ? 0xf2d21b : 0x1f5bd6;
-      for (const s of [-1, 1]) b.addBox(0.04, 0.32, L * 0.84 / 8, s * W * 0.47, 0.05, z, col, 0);
-    }
-    b.addBox(0.9, 0.22, 0.3, -0.35, 1.97, -0.4, 0x1f5bff, 0);
-    b.addBox(0.9, 0.22, 0.3, 0.35, 1.97, -0.4, 0x1f5bff, 0);
-  } else if (kind === 'fire') {
-    b.addBox(0.8, 0.22, 0.3, 0, 1.97, -0.4, 0x1f5bff, 0);
+/**
+ * A boat's model (game/boatmodels.js), made once for each kind and colour and copied after that: the models are drawn in sixty-odd
+ * pieces each, 30-50 ms to make, so the police boat put out in a chase made a hitch. Merged into one piece for each material (bake),
+ * which took a boat from 42-77 draws (twice that with its shadow) to 11-16. `window.__rawBoats` for the models as they come.
+ */
+const MODELS = new Map();
+function boatModel(kind, paint) {
+  const key = kind === 'police' || kind === 'fire' ? kind : `${kind}:${paint}`;
+  let m = MODELS.get(key);
+  if (!m) {
+    const raw = kind === 'police' ? policeBoatModel() : kind === 'fire' ? fireBoatModel()
+      : kind === 'speedboat' ? speedboatModel(paint) : launchModel(paint);
+    m = window.__rawBoats ? raw : bake(raw);
+    m.userData.lamps = beaconLamps(m);
+    MODELS.set(key, m);
   }
-  // Boards on the hull, deck and cabin, under the paint: "make the boats textured too" (buildtex.js woodTexture).
-  const mesh = rockDetail(new THREE.Mesh(b.build(), shinyVertexMaterial()), 'wood', 1.4);
-  mesh.castShadow = true;
-  // In a group, as a car's model is: the fire boat's monitor (emergency.js addCannon) is sized from the view's children.
-  const group = new THREE.Group();
-  group.add(mesh);
-  return group;
+  const c = m.clone(true);
+  c.userData.lamps = m.userData.lamps;
+  return c;
+}
+
+/** One mesh for each material of a model, in the model's own frame; its beacons and its monitor mount kept as they are. */
+function bake(group) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert(), rel = new THREE.Matrix4();
+  const byMat = new Map(), keep = [], marks = [];
+  group.traverse((o) => {
+    if (o === group) return;
+    if (o.isMesh) {
+      if (o.name === 'beacon-blue' || Array.isArray(o.material) || !o.geometry.attributes.normal) keep.push(o);
+      else { if (!byMat.has(o.material)) byMat.set(o.material, []); byMat.get(o.material).push(o); }
+    } else if (o.name && !o.children.length) marks.push(o);
+  });
+  const out = new THREE.Group();
+  out.name = group.name;
+  for (const [mat, list] of byMat) {
+    const geos = list.map((o) => {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
+      return g;
+    });
+    let n = 0;
+    for (const g of geos) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+    let at = 0;
+    for (const g of geos) {
+      const c = g.attributes.position.count;
+      pos.set(g.attributes.position.array.subarray(0, c * 3), at * 3);
+      nor.set(g.attributes.normal.array.subarray(0, c * 3), at * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array.subarray(0, c * 2), at * 2);
+      at += c;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    out.add(m);
+  }
+  for (const o of [...keep, ...marks]) {
+    const c = o.isMesh ? new THREE.Mesh(o.geometry, o.material) : new THREE.Object3D();
+    c.name = o.name;
+    rel.multiplyMatrices(inv, o.matrixWorld).decompose(c.position, c.quaternion, c.scale);
+    if (o.isMesh) { c.castShadow = o.castShadow; c.receiveShadow = o.receiveShadow; }
+    out.add(c);
+  }
+  return out;
+}
+
+/**
+ * A model's 'beacon-blue' lamps (game/boatmodels.js) as the light bars' lamps (game/effects.js LightBars), blue both sides in turn,
+ * each the size of the lamp it covers; the lamp itself dimmed, so it is lit only when they are.
+ */
+function beaconLamps(mesh) {
+  const out = [], box = new THREE.Box3(), size = new THREE.Vector3();
+  mesh.updateMatrixWorld(true);
+  mesh.traverse((o) => {
+    if (!o.isMesh || o.name !== 'beacon-blue') return;
+    const at = o.getWorldPosition(new THREE.Vector3());
+    box.setFromObject(o).getSize(size);
+    at.col = 'blue';
+    at.side = out.length % 2;
+    at.size = [size.x + 0.04, size.y + 0.04, size.z + 0.04];
+    out.push(at);
+    if (o.material && o.material.color) o.material.color.setHex(0x14285a);
+  });
+  return out.length ? out : null;
+}
+
+/** The fire boat's water monitor (emergency.js addCannon), stood on the model's 'monitorMount' when it has one. */
+function mountCannon(v, mesh) {
+  const c = addCannon(v), mount = mesh.getObjectByName('monitorMount');
+  if (c && mount) {
+    mesh.updateMatrixWorld(true);
+    c.root.position.copy(mesh.worldToLocal(mount.getWorldPosition(new THREE.Vector3())));
+    c.root.rotation.set(0, 0, 0);
+  }
+  return c;
 }

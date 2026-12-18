@@ -18,11 +18,14 @@
 // has to have a look to know it is you -- the quicker the stranger you drive (Dispatcher, RECOGNISE_*). Seen at it -- any time in
 // those seconds -- and they know the new car at once; at no stars, it is a car theft in front of the police, and a chase.
 // Not as the police, in the daily or the runner, in the air, or on a multiplayer guest (the traffic is the host's).
+// The boats (game/boats.js) are cars you left, taken in BOARD_FOR s the first time: by the police and the fire crew as well, each only
+// their own (boardRefusal).
 
 import { stolenSpec } from './vehicles.js';
 import { lookOf } from './known.js';
 import { dist2 } from '../util/math.js';
 import { session } from '../net/session.js';
+import { boardRefusal } from './boats.js';
 
 /** Between the two cars' middles, m: next to it. */
 export const STEAL_NEAR = 6.5;
@@ -31,6 +34,8 @@ export const STEAL_SLOW = 1.5;
 /** How long it takes, s; getting back into a car of your own. */
 export const STEAL_FOR = 6;
 export const OWN_FOR = 1.5;
+/** Casting off a boat you have not been in yet, s: "like getting in another car almost". */
+export const BOARD_FOR = 3;
 /** A boat lies further out from the quay than a car parks: this much further, m (game/boats.js). */
 const BOARD_REACH = 13;
 const reach = (a, b) => STEAL_NEAR + ((a && a.spec && a.spec.boat) || (b && b.spec && b.spec.boat) ? BOARD_REACH : 0);
@@ -83,7 +88,13 @@ export class Steal {
   /** Is a car there to take or get back into? For the phone's button. */
   get can() { return !!this._can; }
 
-  /** May you change car at all, here and now? */
+  /** May you get into a boat, or back into what you left, here and now? As the police and the crews too. */
+  _canChange() {
+    const g = this.game, p = g.player, s = session;
+    return !!(p && !p.isAircraft && !g.outcome && !g.daily && !g.runner && !(s && s.active && !s.isHost));
+  }
+
+  /** May you take a car from the traffic, here and now? */
   _allowed() {
     const g = this.game, p = g.player, s = session;
     return !!(p && !p.isPolice && !p.isAircraft && !g.outcome && !g.daily && !g.runner && !g.openWorld && g.traffic
@@ -95,7 +106,7 @@ export class Steal {
     const p = this.game.player;
     let best = null, bd = Infinity;
     for (const v of this.left) {
-      if (v === p || v.removed || v.disabled) continue;
+      if (v === p || v.removed || v.disabled || boardRefusal(this.game, v)) continue;
       const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v === this.own ? 1 : 0);
       if (d < reach(p, v) + 1 && d < bd) { bd = d; best = v; }
     }
@@ -104,11 +115,12 @@ export class Steal {
 
   /** What F would do now: { v } a car of yours, { c } a traffic car, or null. */
   target() {
-    if (!this._allowed()) return null;
+    if (!this._canChange()) return null;
     const p = this.game.player;
     if (p.speed > STEAL_SLOW) return null;
     const mine = this._mine();
     if (mine) return { v: mine };
+    if (!this._allowed()) return null;
     let best = null, bd = STEAL_NEAR;
     for (const c of this.game.traffic.cars) {
       const v = c.v;
@@ -124,12 +136,30 @@ export class Steal {
   press() {
     const g = this.game;
     if (this.job) { this._cancel('STOPPED'); return; }
-    if (!this._allowed()) return;
+    if (!this._canChange()) return;
     const t = this.target();
-    if (!t) { g.hud.toast('Stop right next to a stopped car to take it'); return; }
+    if (!t) {
+      const no = this._refused();
+      if (no) g.hud.toast(no);
+      else if (this._allowed()) g.hud.toast('Stop right next to a stopped car to take it');
+      return;
+    }
     const p = g.player;
     if (t.c) t.c.taking = true;
-    this.job = { c: t.c || null, v: t.v || null, t: 0, for: t.v ? OWN_FOR : STEAL_FOR, at: { x: p.position.x, z: p.position.z }, seen: false };
+    const take = t.v ? (t.v.isBoat && !t.v._boarded ? BOARD_FOR : OWN_FOR) : STEAL_FOR;
+    this.job = { c: t.c || null, v: t.v || null, t: 0, for: take, at: { x: p.position.x, z: p.position.z }, seen: false };
+  }
+
+  /** A boat beside you that is not yours to take: why not. */
+  _refused() {
+    const g = this.game, p = g.player;
+    for (const v of this.left) {
+      if (v === p || v.removed || !v.isBoat) continue;
+      if (dist2(v.position.x, v.position.z, p.position.x, p.position.z) > reach(p, v) + 1) continue;
+      const no = boardRefusal(g, v);
+      if (no) return no;
+    }
+    return null;
   }
 
   update(dt) {
@@ -146,7 +176,7 @@ export class Steal {
     const j = this.job;
     if (!j) return;
     const v = j.c ? j.c.v : j.v;
-    if (!this._allowed() || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
+    if (!(j.c ? this._allowed() : this._canChange()) || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
     if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('you moved off'); return; }
     if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > reach(p, v) + 2) { this._cancel('the car has gone'); return; }
     // Watched at any time while you are at it. In a car they have not worked out yet, `seen` never comes (Dispatcher: disguised),
@@ -155,7 +185,7 @@ export class Steal {
     const air = g.helicopter && g.heat && g.heat.value > 0 && g.helicopter.canSee && g.helicopter.canSee(p);
     if (g.dispatcher && (g.dispatcher.knowledge.seen || g.dispatcher.lookBy || air)) j.seen = true;
     j.t += dt;
-    if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.c ? 'TAKING THE CAR' : 'GETTING BACK IN');
+    if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.c ? 'TAKING THE CAR' : v.isBoat && !v._boarded ? 'CASTING OFF' : 'GETTING BACK IN');
     if (j.t >= j.for) { if (j.c) this._swap(); else this._back(); }
   }
 
@@ -206,6 +236,7 @@ export class Steal {
     this.job = null;
     this.left.splice(this.left.indexOf(v), 1);
     this._leave(old);
+    v._boarded = true;
     g.player = v;
     if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(v);
     if (j.seen && g.known) g.known.seenAs();

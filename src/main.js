@@ -3187,6 +3187,13 @@ class Game {
     this.crashes.clearRecord();
     // The pavement clock too: carried over, a new game began with a pavement chase from the last one's driving.
     this._paveFor = 0;
+    // In a boat (game/boats.js): back in the car you left to take it, as you started. It was a new car of the menu's kind, a Runner's
+    // for the fire crew, or the police boat itself put on the road. `window.__oldBoatRestart` for that.
+    const own = this.steal.own;
+    if (this.player.spec && this.player.spec.boat && own && !own.removed && !window.__oldBoatRestart) {
+      this.steal.left = this.steal.left.filter((v) => v !== own);
+      this.player = own;
+    }
     this.steal.reset();
     this.jobs.reset();
     // In a car you took (game/steal.js): your own back, as you started.
@@ -3394,7 +3401,7 @@ class Game {
     // A getaway job's pickup first (game/jobs.js), when you are stopped at it.
     if (me && i.tapped('KeyF') && !this.jobs.press()) this.steal.press();
     // Giving up with your hazards (Q, at one or two stars) is gone: "Remove being able to give up and like turn on your hazards."
-    if (me && me.isService && !me.isPolice && i.tapped('KeyQ') && !this.outcome) {
+    if (me && (me.isService || me.isBoat === 'fire') && !me.isPolice && i.tapped('KeyQ') && !this.outcome) {
       me.sirenOn = !me.sirenOn;
       this.hud.toast(me.sirenOn ? 'SIRENS ON' : 'SIRENS OFF');
     }
@@ -3442,6 +3449,8 @@ class Game {
       // Righting an upside-down car is still theirs to do.
       const guest = session.active && !session.isHost;
       if (this.outcome) { if (!guest) this.restart(); }
+      // Aground in a boat, the way back offered (game/boats.js): "a thing pops up saying respawn".
+      else if (this.boats && this.boats.offer && this.boats.respawn()) { /* back at its mooring */ }
       else if ((this.player.flippedFor > 0.3 || this.player.speed < 2)
         // Not in mid-air: "make it so you can't reset your car in midair".
         // At the top of a jump, or tumbling off the quarry, it was a way to
@@ -4520,6 +4529,11 @@ class Game {
         if (this.honks) this.honks.update(dt);
         if (this.planeCrash) this.planeCrash.update(dt);
         if (this.derail) this.derail.update(dt);
+        // The boats as the police or a crew too (game/boats.js): the police boat, the fire boat, F to get in and out (game/steal.js).
+        if (this.boats) this.boats.update(dt);
+        this.steal.update(dt);
+        // And the end of the map shown, as on the other side (game/edgewarn.js).
+        if (this.edgeWarn) this.edgeWarn.update();
       } else {
         this.heat.update(dt, hunted, this.dispatcher);
         this._checkProvocation(dt);
@@ -5110,6 +5124,8 @@ class Game {
         const lamps = v.view.userData.lamps || (v.view.geometry && v.view.geometry.userData.lamps) || LAMP_OFFSETS;
         this.lights.place(v, lamps, v.lampPhase || 0, _drawn, 'ems');
       }
+      // The fire boat's blue lamps, with the fire crew's siren on (game/boats.js).
+      if (v.isBoat === 'fire' && v.sirenOn && !v.disabled && v.view.userData.lamps) this.lights.place(v, v.view.userData.lamps, v.lampPhase || 0, _drawn, false);
       if (v.hazards) this.hazards.place(v, _drawn);
     }
 

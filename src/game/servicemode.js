@@ -46,6 +46,8 @@ const STILL = 1.6;
 /** The hose: how near and far it can put water, m; how hard it puts a square out, a second, at the middle; how wide it lands, m. */
 const HOSE_MIN = 6;
 const HOSE_MAX = 46;
+/** From the fire boat (game/boats.js), its monitor: further, the fire being ashore and the boat on the water. */
+const BOAT_HOSE_MAX = 80;
 // 0.5 lost to a small fire (ten squares, each catching again at 1/6 a second): sprayed on the nearest square for 35 s, it grew.
 // 1.6 over 6.5 m (and a third as much 3.5 m beyond) had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s,
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.
@@ -142,6 +144,7 @@ export class ServiceMode {
     if (em) em.trappedClock = kind === 'fireengine';
     if (kind === 'fireengine') {
       this.cannon = p ? addCannon(p) : null;
+      if (p) p.cannon = this.cannon;
       this.jet = { v: p, cannon: this.cannon, spraying: false, target: { x: 0, y: 0, z: 0 } };
       if (em) {
         em.playerJet = this.jet;
@@ -202,6 +205,14 @@ export class ServiceMode {
     if (!p || p.removed) return;
     // Its lights go with the siren (Game._render lights a service vehicle by serviceLit).
     p.serviceLit = !!p.sirenOn;
+    // The hose from whatever you are in that has one: the engine, or the fire boat (game/boats.js), aimed the same way.
+    if (this.jet && p.cannon && this.jet.v !== p) {
+      this.jet.spraying = false;
+      this.jet.v = p;
+      this.jet.cannon = this.cannon = p.cannon;
+      this.aim = null;
+      this.aimRel = null;
+    }
     if (this.kind === 'fireengine') this._fire(dt);
     else this._ambulance(dt);
     this._clearWrecks();
@@ -257,7 +268,7 @@ export class ServiceMode {
     this._aimHose(dt);
     const j = this.jet;
     j.spraying = !!(this.aim && this.spraying && !p.disabled && !g.outcome);
-    if (this.ring) this.ring.visible = !!this.aim && (j.spraying || !!(f && em.nearestBurning(p.position.x, p.position.z, HOSE_MAX + 25)));
+    if (this.ring) this.ring.visible = !!this.aim && (j.spraying || !!(f && em.nearestBurning(p.position.x, p.position.z, this.reach + 25)));
     this._cannonView(dt, f);
     if (!this.aim) return;
     if (this.aim.y === undefined) this.aim.y = g.groundAt ? g.groundAt(this.aim.x, this.aim.z) : 0;
@@ -297,6 +308,12 @@ export class ServiceMode {
       near.heat -= douse * 0.8 * dt;
       near.doused = true;
     }
+  }
+
+  /** How far the water goes, m: the engine's hose, or the fire boat's monitor. */
+  get reach() {
+    const p = this.game.player;
+    return p && p.isBoat === 'fire' && !window.__oldBoatReach ? BOAT_HOSE_MAX : HOSE_MAX;
   }
 
   /** Where the water leaves the engine: the cannon's nozzle. */
@@ -385,7 +402,7 @@ export class ServiceMode {
       // to the same position". (`window.__oldHoseStick`: to the nearest flame on every touch.)
       if ((this._snap && (window.__oldHoseStick || !this.aimRel)) || !this.aimRel) {
         this._snap = false;
-        const c = em && em.fire && em.nearestBurning(p.position.x, p.position.z, HOSE_MAX);
+        const c = em && em.fire && em.nearestBurning(p.position.x, p.position.z, this.reach);
         const onIt = this.aimRel && em && em.fire && (() => { const a = this._fromRel(this.aimRel); return !!em.nearestBurning(a.x, a.z, 8); })();
         if (c && !onIt) this.aimRel = this._toRel(c.x, c.z);
         else if (!this.aimRel) this.aimRel = { yaw: 0, range: 18 };
@@ -394,7 +411,7 @@ export class ServiceMode {
       const sx = this.stick.x, sy = this.stick.y;
       if (window.__oldHoseStick) {
         this.aimRel.yaw += Math.sign(sx) * sx * sx * STICK_TURN * dt;
-        this.aimRel.range = Math.max(HOSE_MIN, Math.min(HOSE_MAX, this.aimRel.range - Math.sign(sy) * sy * sy * STICK_REACH * dt));
+        this.aimRel.range = Math.max(HOSE_MIN, Math.min(this.reach, this.aimRel.range - Math.sign(sy) * sy * sy * STICK_REACH * dt));
       } else if (sx || sy) {
         // The way you push it on the screen: up is away from you, right is to the right. "The sensitivity is too high ... the left-right
         // is the one-way round ... if you move the joystick up, the fire hose trajectory should go further away, not closer." It turned
@@ -404,7 +421,7 @@ export class ServiceMode {
         const k = STICK_PACE * dt, mx = Math.sign(sx) * sx * sx * k, my = -Math.sign(sy) * sy * sy * k;
         let x = a.x + fx * my - fz * mx, z = a.z + fz * my + fx * mx;
         let dx = x - p.position.x, dz = z - p.position.z;
-        const d = Math.hypot(dx, dz) || 1, cl = Math.max(HOSE_MIN, Math.min(HOSE_MAX, d));
+        const d = Math.hypot(dx, dz) || 1, cl = Math.max(HOSE_MIN, Math.min(this.reach, d));
         x = p.position.x + (dx / d) * cl; z = p.position.z + (dz / d) * cl;
         this.aimRel = this._toRel(x, z);
       }
@@ -426,7 +443,7 @@ export class ServiceMode {
     let dx = hit.x - p.position.x, dz = hit.z - p.position.z;
     const d = Math.hypot(dx, dz) || 1;
     // The pointer on the burning building, in reach: the water where it points, up the front.
-    if (this._hitWall && d <= HOSE_MAX) {
+    if (this._hitWall && d <= this.reach) {
       this.aim = { x: hit.x, z: hit.z, y: hit.y, wall: this._hitWall };
       this.spraying = this.mouseDown;
       return;
@@ -434,12 +451,12 @@ export class ServiceMode {
     // On its roof: the water there. "The roofs of buildings aren't actually properly counted as solid ... when I tried to put my
     // marker up on the roof to say where to spray, it just went straight through." It hit the roof and was then put down at the
     // ground below it, or on the lowest window still burning, never the roof (`window.__oldRoofAim`).
-    if (this._hitRoof && d <= HOSE_MAX && !window.__oldRoofAim) {
+    if (this._hitRoof && d <= this.reach && !window.__oldRoofAim) {
       this.aim = { x: hit.x, z: hit.z, y: hit.y };
       this.spraying = this.mouseDown;
       return;
     }
-    const r = Math.max(HOSE_MIN, Math.min(HOSE_MAX, d));
+    const r = Math.max(HOSE_MIN, Math.min(this.reach, d));
     dx *= r / d; dz *= r / d;
     this.aim = this._raise({ x: p.position.x + dx, z: p.position.z + dz });
     this.spraying = this.mouseDown;
@@ -578,7 +595,7 @@ export class ServiceMode {
   _toRel(x, z) {
     const p = this.game.player, dx = x - p.position.x, dz = z - p.position.z;
     const yaw = Math.atan2(dx, dz) - Math.atan2(p.forward.x, p.forward.z);
-    return { yaw, range: Math.max(HOSE_MIN, Math.min(HOSE_MAX, Math.hypot(dx, dz))) };
+    return { yaw, range: Math.max(HOSE_MIN, Math.min(this.reach, Math.hypot(dx, dz))) };
   }
 
   _fromRel(r) {
@@ -1179,7 +1196,7 @@ export class ServiceMode {
       else {
         let left = 0, all = 0;
         for (const c of f.cells.values()) { all++; if (c.burning) left += Math.max(0.1, c.heat); }
-        const near = em.nearestBurning(p.position.x, p.position.z, HOSE_MAX);
+        const near = em.nearestBurning(p.position.x, p.position.z, this.reach);
         const touch = document.body.classList.contains('touch');
         if (near) text = touch ? 'Hold the HOSE stick and steer the water onto the flames' : 'Point at the flames and hold the left mouse button';
         else {

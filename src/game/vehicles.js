@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { MeshBuilder, buildGrouped } from '../util/meshbuild.js';
 import { policeTexture } from './livery.js';
+import { SIZE as BOAT_SIZE } from './boatmodels.js';
 import {
   buildSuvGeometry, buildVanGeometry, buildOffroadGeometry, addPoliceKit,
 } from './bodies.js';
@@ -1727,13 +1728,18 @@ export function buildLampGeometry() {
  * not drawn. `kind` 'launch' (yours to take), 'police' or 'fire'. game/boats.js builds and moors them.
  */
 export function boatSpec(kind = 'launch') {
-  const b = SPECS.offroad, r = SPECS.runner;
+  const b = SPECS.offroad, r = SPECS.runner, size = BOAT_SIZE[kind] || BOAT_SIZE.launch;
   return Object.assign({}, b, {
-    name: kind === 'police' ? 'Police boat' : kind === 'fire' ? 'Fire boat' : 'Harbour launch',
+    name: kind === 'police' ? 'Police boat' : kind === 'fire' ? 'Fire boat' : kind === 'speedboat' ? 'Speedboat' : 'Harbour launch',
     boat: kind,
-    dims: { w: 2.5, h: 1.5, l: 7.2 },
+    // The footprint each model is drawn to (game/boatmodels.js SIZE).
+    dims: { w: size.w, h: 1.5, l: size.l },
     colliderY: 0.75,
-    mass: kind === 'police' ? 1900 : 1700,
+    // The camera further back and up than a car's, over the cabin (game/camera.js): it sat in the launch's cabin roof.
+    chaseFit: { back: 3.2, up: 1.4, look: 0 },
+    mass: kind === 'police' ? 1900 : kind === 'speedboat' ? 1300 : 1700,
+    // Its push against the launch's (physics/vehicle.js BOAT_THRUST): the speedboat quicker, the police boat able to catch it.
+    boatPush: kind === 'speedboat' ? 1.3 : kind === 'police' ? 1.35 : kind === 'fire' ? 0.95 : 1,
     durability: kind === 'police' ? 2.2 : r.durability,
     wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, traffic: false, stolen: kind !== 'police',
   });

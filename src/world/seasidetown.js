@@ -88,6 +88,48 @@ export function planHarbour(ctx, hgrid) {
   return { arms, pier, deckAt };
 }
 
+/**
+ * Where the boats lie (game/boats.js): "there should always be 3 or 4 boats ... on the not the pier but the other bit, the jetty. If you
+ * make sure you can drive your car onto the jetty ... you should be able to get in those boats, like getting in another car almost."
+ * Two launches and two speedboats alongside the west arm on its harbour side, a car's stop apart, so a car on the arm is beside one;
+ * the police boat alongside the east arm, its station; the fire boat off the lifeboat station's slipway, as before. Each bow toward the
+ * arm's end (out to sea). Only where it is MOOR_DEEP m deep or more. { x, z, heading, kind, station }.
+ */
+const MOOR_DEEP = 1.6, MOOR_GAP = 0.8, MOOR_STEP = 12;
+export function planMoorings(harbour, hgrid) {
+  const out = [];
+  const along = (a, s, off) => {
+    let k = 0;
+    while (k < a.pts.length - 2 && a.S[k + 1] < s) k++;
+    const p = a.pts[k], q = a.pts[k + 1], len = Math.hypot(q.x - p.x, q.z - p.z) || 1, t = clamp((s - a.S[k]) / len, 0, 1);
+    const tx = (q.x - p.x) / len, tz = (q.z - p.z) / len;
+    // The harbour side: as the bollards stand (buildExtras).
+    const nx = -tz * a.outSide, nz = tx * a.outSide;
+    return { x: p.x + (q.x - p.x) * t + nx * off, z: p.z + (q.z - p.z) * t + nz * off, heading: Math.atan2(tx, tz) };
+  };
+  const moor = (a, kinds, from, station = false) => {
+    const end = a.S[a.S.length - 1] - 10;
+    let s = from;
+    for (const kind of kinds) {
+      const half = kind === 'speedboat' ? 1.15 : 1.25;
+      while (s < end) {
+        const m = along(a, s, a.hw + MOOR_GAP + half);
+        s += MOOR_STEP;
+        if (hgrid.at(m.x, m.z) > SEA - MOOR_DEEP) continue;
+        out.push({ x: m.x, z: m.z, heading: m.heading, kind, station });
+        break;
+      }
+    }
+  };
+  moor(harbour.arms[0], ['launch', 'speedboat', 'launch', 'speedboat'], 40);
+  moor(harbour.arms[1], ['police'], 62, true);
+  const x = -575;
+  let z = coastZ(x);
+  while (z < coastZ(x) + 140 && hgrid.at(x, z) > SEA - 1.4) z += 1;
+  out.push({ x, z: z + 2, heading: 0, kind: 'fire', station: true });
+  return out;
+}
+
 // =====================================================================
 //  Passages between the rows: narrow, steep, off the road map
 // =====================================================================
@@ -418,6 +460,8 @@ export function buildHarbour(ctx) {
   for (let i = 0; i < 9; i++) {
     const x = rand(rng, -720, -585), z = rand(rng, cz + 28, cz + 110), rot = rand(rng, -0.4, 0.4) + (rng() < 0.5 ? 0 : Math.PI);
     if (ctx.deckAt(x, z) > -Infinity || at(x, z) > SEA - 0.8) continue;
+    // Clear of the boats you can take (planMoorings).
+    if ((ctx.moorings || []).some((m) => Math.hypot(m.x - x, m.z - z) < 12)) continue;
     const L = rand(rng, 6, 10), Bw = L * 0.34, hull = [0x1f4e79, 0xb22222, 0x2e6b3a, 0xf0f0f0, 0xd9a21b][i % 5];
     boatB.addTaperedBox(Bw, 1.3, L, x, SEA + 0.15, z, hull, 0.6, 0.85, rot);
     boatB.addBox(Bw * 1.02, 0.12, L * 0.96, x, SEA + 0.82, z, 0xe8e0cc, rot);
@@ -528,7 +572,10 @@ export function buildSeafront(ctx) {
       const o = e.width / 2 + e.pave + 0.3, mx = (p.x + q.x) / 2 + nx * o, mz = (p.z + q.z) / 2 + nz * o, rot = Math.atan2(q.x - p.x, q.z - p.z);
       since += len; lampSince += len; benchSince += len;
       // A gap down to the sand every so often (a slipway), and none by the pier or the harbour.
-      const nearPier = Math.abs(mx - ctx.harbour.pier.x) < 8 || Math.abs(mx + 650) < 40;
+      // And none in line with the harbour's arms or the lifeboat station: "make sure you can drive your car onto the jetty" (the boats,
+      // planMoorings). `window.__oldMoorings` as it was.
+      const toArm = ctx.moorings && (ctx.harbour.arms.some((a) => Math.abs(mx - a.pts[0].x) < 9) || Math.abs(mx + 575) < 9);
+      const nearPier = Math.abs(mx - ctx.harbour.pier.x) < 8 || Math.abs(mx + 650) < 40 || toArm;
       const gap = since % 95 < 9 || nearPier;
       if (!gap) {
         const g = at(mx, mz), st = b.vertexCount;

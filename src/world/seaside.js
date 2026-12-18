@@ -31,7 +31,7 @@ import {
 } from './seasideplan.js';
 import { planWorks, buildWorks } from './seasideworks.js';
 import {
-  planHarbour, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
+  planHarbour, planMoorings, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
 } from './seasidetown.js';
 
 /** The Carn Tunnel: its walls' distance out from the middle, its roof's height over the road, the slot cut for it, m. */
@@ -206,6 +206,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   // ---------------------------------------------------------------- the harbour's arms and the pier: ground over the sea
   const harbour = planHarbour(ctx, hgrid);
   ctx.harbour = harbour;
+  ctx.moorings = window.__oldMoorings ? null : planMoorings(harbour, hgrid);
   const deckAt = harbour.deckAt;
   const at = (x, z) => Math.max(hgrid.at(x, z), deckAt(x, z));
   ctx.at = at;
@@ -354,18 +355,22 @@ export function buildSeaside(sim, scene, seed = 61724) {
     waterAt,
     // Where the boats lie (game/boats.js): just off the beach, where it is deep enough, so a car on the sand at the water's edge is beside
     // one. Two launches in front of the harbour's beach, the fire boat off the lifeboat station's slipway. Facing out to sea.
-    boatSpots: [[-668, 'launch'], [-632, 'launch'], [-575, 'fire']].map(([x, kind]) => {
+    // Now alongside the harbour's arms (seasidetown.js planMoorings); `window.__oldMoorings` for the beach's two launches.
+    boatSpots: ctx.moorings || [[-668, 'launch'], [-632, 'launch'], [-575, 'fire']].map(([x, kind]) => {
       let z = coastZ(x);
       while (z < coastZ(x) + 140 && hgrid.at(x, z) > SEA - 1.4) z += 1;
-      return { x, z: z + 2, heading: 0, kind };
+      return { x, z: z + 2, heading: 0, kind, station: kind === 'fire' };
     }),
     harbourMouth: { x: -650, z: coastZ(-650) + 150 },
+    // Where the fire crew who chose the fire boat leave their engine (game/boats.js): beside the lifeboat station, facing up the beach.
+    fireBoatPark: ctx.moorings ? { x: -566.5, z: coastZ(-575) - 13, heading: Math.PI } : null,
     // Under a roof the air cannot see through: in a tunnel, below its roof (game/helicopter.js canSee).
     roofedAt: (x, z, y) => bores.some((b) => {
       if (!b.contains(x, z, b.half + 1)) return false;
       return y < b.near(x, z).y + b.roof;
     }),
-    // For the rigs (tests/seaside.js).
+    // For the rigs (tests/seaside.js, tests/boats.js).
+    arms: harbour.arms.map((a) => a.pts.map((q, k) => ({ x: q.x, z: q.z, y: a.top[k] }))),
     bores: bores.map((b) => ({ kind: b.kind, a: [Math.round(b.pts[0].x), Math.round(b.pts[0].z)], b: [Math.round(b.pts[b.pts.length - 1].x), Math.round(b.pts[b.pts.length - 1].z)], len: Math.round(b.len), y: [Math.round(b.ys[0]), Math.round(b.ys[b.ys.length - 1])] })),
     stats: {
       buildMs: ctx.buildMs, marks: Object.fromEntries(Object.entries(TM).map(([k, v]) => [k, Math.round(v - T0)])), roadsMs: ctx.roadsMs,

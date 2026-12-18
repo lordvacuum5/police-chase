@@ -60,6 +60,8 @@ const WRECK_TOP_BENT = 0.33;
  */
 const BULL_SAVE = 0.7;
 /** Vehicle._boatPass: how deep the hull sits, m; its bob's damping; push, m/s^2 at full throttle; drag along and sideways; rudder. */
+/** A corner of the hull this near the ground under it, m, is on it (Vehicle.groundAt, set by game/boats.js). */
+const BOAT_TOUCH = 0.15;
 const BOAT_SINK = window.__oldBoatSit ? 0.35 : 0.6, BOAT_DAMP = 3.2, BOAT_THRUST = 6.5, BOAT_DRAG = 0.012, BOAT_KEEL = 1.6, BOAT_TURN = 1.1, BOAT_YAW_DAMP = 1.4;
 const BEND_ORANGE = 0.35, WRECK_TOP_LAST = 0.24, WRECK_TORQUE = 0.6;
 const WRECK_SPLUTTER_BENT = 1.4;
@@ -713,15 +715,18 @@ export class Vehicle {
     this._swellT = (this._swellT || 0) + dt;
     const st = this._swellT, swell = window.__oldBoatSit ? () => 0
       : (x, z) => 0.10 * Math.sin(st * 1.1 + x * 0.09 + z * 0.05) + 0.06 * Math.sin(st * 1.7 - z * 0.13 + x * 0.04);
-    let wet = 0;
+    let wet = 0, sternWet = 0, onGround = 0;
+    const ground = window.__oldBoatGround ? null : Vehicle.groundAt;
     for (const [a, s] of [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]]) {
       const px = t.x + f.x * a + l.x * s - u.x * low, py = t.y + f.y * a + l.y * s - u.y * low, pz = t.z + f.z * a + l.z * s - u.z * low;
+      if (ground && ground(px, pz) > py - BOAT_TOUCH) onGround++;
       const sea = at ? at(px, pz) : null;
       if (sea === null) continue;
       const level = sea + swell(px, pz);
       const depth = level - py;
       if (depth <= 0) continue;
       wet++;
+      if (a < 0) sternWet++;
       // The point's own upward speed: the body's plus the spin's.
       const rx = px - t.x, ry = py - t.y, rz = pz - t.z;
       const vy = lv.y + (av.z * rx - av.x * rz);
@@ -731,8 +736,18 @@ export class Vehicle {
     }
     const along = lv.x * f.x + lv.z * f.z, side = lv.x * l.x + lv.z * l.z;
     this.boatWet = wet;
+    this.boatAground = onGround;
     if (wet) {
-      const push = (c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45);
+      // The propeller is at the stern: with the stern up out of the water there is no push. It pushed from any corner in the water, so a
+      // boat run up a beach went on up it on its last wet corner: "the boat can move on land ... just make sure there just aren't any
+      // bugs like that". And its own push (game/vehicles.js boatSpec boatPush). `window.__oldBoatGround` for before.
+      const prop = ground ? sternWet / 2 : 1;
+      // Held: brake and handbrake together, no throttle, the way the game holds a car still when it is over (Game._update, on an
+      // outcome). In a boat the brake is astern, so busted or out of time afloat it went off backwards at 10 m/s. Now it stops there.
+      // `window.__oldBoatPark` for before.
+      const held = (c.handbrake || 0) >= 0.5 && (c.brake || 0) >= 0.5 && !((c.throttle || 0) > 0) && !window.__oldBoatPark;
+      const push = held ? 0 : ((c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45)) * (this.spec.boatPush || 1) * prop;
+      if (held) b.addForce({ x: -lv.x * m * 1.5, y: 0, z: -lv.z * m * 1.5 }, true);
       const dragF = BOAT_DRAG * along * Math.abs(along), dragS = BOAT_KEEL * side;
       const fx = f.x * (push - dragF) - l.x * dragS, fz = f.z * (push - dragF) - l.z * dragS;
       b.addForce({ x: fx * m, y: 0, z: fz * m }, true);
@@ -740,6 +755,8 @@ export class Vehicle {
       const way = Math.max(-1, Math.min(1, along / 5));
       const turn = (c.steer || 0) * BOAT_TURN * way - av.y * BOAT_YAW_DAMP;
       b.addTorque({ x: -av.x * m * 2, y: turn * m * 3, z: -av.z * m * 2 }, true);
+      // Part of it on the ground: dragged by that part, as aground.
+      if (onGround) b.addForce({ x: -lv.x * m * 2.5 * onGround / 4, y: 0, z: -lv.z * m * 2.5 * onGround / 4 }, true);
     } else {
       // Aground, or out of the water altogether: dragged to a stop on its keel.
       b.addForce({ x: -lv.x * m * 2.5, y: 0, z: -lv.z * m * 2.5 }, true);

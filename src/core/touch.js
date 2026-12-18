@@ -477,7 +477,7 @@ export class TouchControls {
     const p = this.game.player;
     // Only in a police car you are driving; lit while the siren is on.
     // Or the fire engine or the ambulance, yours (Game.serviceMode).
-    const cop = !!p && (p.isPolice || !!p.isService) && !p.isAircraft;
+    const cop = !!p && (p.isPolice || !!p.isService || p.isBoat === 'fire') && !p.isAircraft;
     // Only that: it was your hazards too, for giving up, and that has gone.
     const shown = cop;
     if (shown !== this._shown) { this._shown = shown; this.sirenBtn.hidden = !shown; }
