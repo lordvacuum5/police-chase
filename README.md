@@ -13320,4 +13320,5 @@ reached, 2 stuck, no bust; after 3 reached, 0 stuck, busted. At 0.3 it was worse
 textures."* Saltmouth's lifeboat station and lighthouse now get the buildings' brick and slate (`buildingDetail`), the harbour walls and
 slipway and the sea wall along the Esplanade the rock grain (`rockDetail`), and the beach huts and the pier a new board texture
 (`rockDetail(mesh, 'wood')`, buildtex.js `woodTexture`). Haldon Vale's farm tracks were the lanes' dark tarmac: now gravel-brown with a
-strip of grass down the middle (common.js `FARM_TRACK`, `window.__oldFarmTrack`). The boats stay painted.
+strip of grass down the middle (common.js `FARM_TRACK`, `window.__oldFarmTrack`). Then *"make the boats textured too"*: the moored
+boats in the harbour and the ones you can drive (game/boats.js boatMesh) in the boards too, under their paint.

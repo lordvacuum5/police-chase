@@ -13,6 +13,7 @@ import { Vehicle } from '../physics/vehicle.js';
 import { session } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
+import { rockDetail } from '../world/buildtex.js';
 
 /** The police boat: comes out when you have been afloat this long with stars, s; from this far off at least, m; its top pace, m/s. */
 const POLICE_AFTER = 4;
@@ -253,7 +254,8 @@ function boatMesh(kind) {
   } else if (kind === 'fire') {
     b.addBox(0.8, 0.22, 0.3, 0, 1.97, -0.4, 0x1f5bff, 0);
   }
-  const mesh = new THREE.Mesh(b.build(), shinyVertexMaterial());
+  // Boards on the hull, deck and cabin, under the paint: "make the boats textured too" (buildtex.js woodTexture).
+  const mesh = rockDetail(new THREE.Mesh(b.build(), shinyVertexMaterial()), 'wood', 1.4);
   mesh.castShadow = true;
   // In a group, as a car's model is: the fire boat's monitor (emergency.js addCannon) is sized from the view's children.
   const group = new THREE.Group();

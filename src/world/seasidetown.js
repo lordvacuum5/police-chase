@@ -412,16 +412,17 @@ export function buildHarbour(ctx) {
   hb.addBox(2.2, 1.4, 2.2, tip.x, ty + 6.7, tip.z, 0x2e7d4a, 0);
   hb.addTaperedBox(2.4, 0.8, 2.4, tip.x, ty + 7.8, tip.z, 0x222222, 0.2, 0.2, 0);
   addStaticBox(W, tip.x, ty + 3, tip.z, 1.3, 3, 1.3, GROUP.BUILDING);
-  // Boats on their moorings in the harbour.
+  // Boats on their moorings in the harbour: their own builder, in boards ("make the boats textured too").
   const cz = coastZ(-650);
+  const boatB = new MeshBuilder();
   for (let i = 0; i < 9; i++) {
     const x = rand(rng, -720, -585), z = rand(rng, cz + 28, cz + 110), rot = rand(rng, -0.4, 0.4) + (rng() < 0.5 ? 0 : Math.PI);
     if (ctx.deckAt(x, z) > -Infinity || at(x, z) > SEA - 0.8) continue;
     const L = rand(rng, 6, 10), Bw = L * 0.34, hull = [0x1f4e79, 0xb22222, 0x2e6b3a, 0xf0f0f0, 0xd9a21b][i % 5];
-    b.addTaperedBox(Bw, 1.3, L, x, SEA + 0.15, z, hull, 0.6, 0.85, rot);
-    b.addBox(Bw * 1.02, 0.12, L * 0.96, x, SEA + 0.82, z, 0xe8e0cc, rot);
-    b.addBox(Bw * 0.6, 1.2, L * 0.3, x - Math.sin(rot) * L * 0.1, SEA + 1.4, z - Math.cos(rot) * L * 0.1, 0xf4f2ec, rot);
-    if (rng() < 0.6) b.addBox(0.12, 5.5, 0.12, x + Math.sin(rot) * L * 0.15, SEA + 3.6, z + Math.cos(rot) * L * 0.15, 0xdddddd, rot);
+    boatB.addTaperedBox(Bw, 1.3, L, x, SEA + 0.15, z, hull, 0.6, 0.85, rot);
+    boatB.addBox(Bw * 1.02, 0.12, L * 0.96, x, SEA + 0.82, z, 0xe8e0cc, rot);
+    boatB.addBox(Bw * 0.6, 1.2, L * 0.3, x - Math.sin(rot) * L * 0.1, SEA + 1.4, z - Math.cos(rot) * L * 0.1, 0xf4f2ec, rot);
+    if (rng() < 0.6) boatB.addBox(0.12, 5.5, 0.12, x + Math.sin(rot) * L * 0.15, SEA + 3.6, z + Math.cos(rot) * L * 0.15, 0xdddddd, rot);
   }
   // The lifeboat station on the beach by the east arm, its slipway down to the sea.
   {
@@ -438,9 +439,10 @@ export function buildHarbour(ctx) {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   const quay = rockDetail(new THREE.Mesh(qb.build(), vertexColorMaterial()));
+  const moored = rockDetail(new THREE.Mesh(boatB.build(), vertexColorMaterial()), 'wood', 1.4);
   const houses = buildingDetail(new THREE.Mesh(hb.build(), vertexColorMaterial()), 'brick');
-  for (const m of [quay, houses]) { m.name = 'extras'; m.castShadow = true; m.receiveShadow = true; }
-  return [mesh, quay, houses, ...buildPier(ctx)];
+  for (const m of [quay, houses, moored]) { m.name = 'extras'; m.castShadow = true; m.receiveShadow = true; }
+  return [mesh, quay, houses, moored, ...buildPier(ctx)];
 }
 
 /** The pier: a deck on iron legs out over the sea, railings you can go through, and the pavilion and the helter-skelter on the end. */
