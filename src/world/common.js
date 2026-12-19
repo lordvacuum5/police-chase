@@ -539,7 +539,10 @@ export function buildRoadMeshes(ctx) {
       if (e.length < 15 && (graph.nodes[e.a].edges.length < 2 || graph.nodes[e.b].edges.length < 2)) continue;
       const line = sliceLine(e.points, e.trimA || 0, e.length - (e.trimB || 0));
       if (line && line.length > 1) road.addRibbon(line, e.width, 0.03, def.colour);
-    } else road.addRibbon(e.points, e.width, 0.03, e.farm && !window.__oldFarmTrack ? FARM_TRACK : def.colour);
+    } else {
+      const n = e.strips || 1, w = e.width / n;
+      for (let i = 0; i < n; i++) road.addRibbon(e.points, w, 0.03, e.farm && !window.__oldFarmTrack ? FARM_TRACK : def.colour, (i - (n - 1) / 2) * w);
+    }
 
     // Everything drawn on top of the tarmac stops at the junction mouth.
     const inner = sliceLine(e.points, e.trimA || 0, e.length - (e.trimB || 0));

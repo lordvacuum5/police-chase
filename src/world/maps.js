@@ -16,12 +16,14 @@ export const MAPS = [
     tag: 'Big city · Motorway · River',
     blurb: 'The biggest map: towers downtown, a river through the middle crossed by '
          + 'bridges, the hilly streets of Ashfield Heights, suburbs of cul-de-sacs, '
-         + 'docks, a raised motorway with slip roads and a downtown expressway, '
-         + 'and a three-lane ring round it all. Stay in the river too long and the engine floods.',
+         + 'docks with a container ship and boats to take, a raised motorway with slip '
+         + 'roads, and a three-lane ring round it all. Stay in the river too long and the engine floods.',
     // 3 km across: Wexbury and Haldon Vale are 2 km (world/common.js setWorldSize).
     half: 1500,
     // Two garages, at opposite ends: "it's pretty hard to repair such a big map" (game/garage.js Garages).
     garages: 2,
+    // The river: boats at the port's landing stage, and the fire crew's fire boat (game/boats.js, world/cityport.js).
+    boats: true,
     // On the old car park's block (world/citygen.js planCarPark): "I think you can just get rid of it."
     // Set, not searched for: downtown's roads are 65-85 m between junctions, too short for the search's straight frontage.
     // Fronting the street along its south side (z -180), 3 m back from the kerb.

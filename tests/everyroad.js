@@ -12,7 +12,7 @@ export async function everyRoad(opts = {}) {
   for (const u of g.dispatcher.units.slice()) g.dispatcher.retire(u);
   g.heat.value = 0;
   const out = window.__er = { n: 0, total: 0, bad: [], done: false };
-  const list = G.edges.filter((e) => !e.dead && !e.cut && e.length > 24 && !e.turningHead && (!opts.kind || e.kind === opts.kind) && (!opts.raised || e.elevated));
+  const list = G.edges.filter((e) => !e.dead && !e.cut && e.length > 24 && !e.turningHead && (!opts.kind || e.kind === opts.kind) && (!opts.raised || e.elevated) && (!opts.only || opts.only(e)));
   out.total = list.length * 2;
   for (const e of list) {
     for (const fwd of [true, false]) {

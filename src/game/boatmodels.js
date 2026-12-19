@@ -520,7 +520,7 @@ export function policeBoatModel() {
 }
 
 // ---------------------------------------------------------------- 2. fire boat
-export function fireBoatModel() {
+export function fireBoatModel(port = 'Saltmouth') {
   const g = new THREE.Group();
   g.name = 'fireBoat';
   const M = {
@@ -561,7 +561,7 @@ export function fireBoatModel() {
     }
   }
   tx.fillStyle = '#ffffff'; tx.font = '900 46px Arial, Helvetica, sans-serif'; tx.textAlign = 'center'; tx.textBaseline = 'middle';
-  tx.fillText('SALTMOUTH', 256, 112);
+  tx.fillText(port.toUpperCase(), 256, 112);
   add(g, hull.transomGeometry(), std(0xffffff, { map: canvasTexture(tc), side: THREE.DoubleSide })).name = 'hull';
   add(g, tube(hull.sheerLine(0.012, -0.01, 0, 0.985, true), 0.045, 80, 6), M.rub).name = 'hull';
 

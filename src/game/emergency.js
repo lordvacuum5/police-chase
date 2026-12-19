@@ -143,6 +143,9 @@ const BURN_RATE = 0.04, BURN_MAX = 0.14, BURN_RAMP = 4;
 const BLD_COL = 5, BLD_FLOOR = 3.3, BLD_FLOORS = 6, BLD_ROAD = 26;
 /** Of the fires, this share in a building (the rest in a wood; whichever there is, if not both). */
 const BUILDING_SHARE = 0.65;
+/** Of the building fires with the docks in range, how many are there, and of those how many on the ship: "I can imagine a fire is at a
+ *  container yard. That'd be super cool." Left to chance it was 40 of the city's 3,600 buildings, and nobody would have seen one. */
+const PORT_SHARE = 0.2, SHIP_SHARE = 0.3;
 /** An ambulance waits while a car fire burns this near its casualty, m (Emergency.carAlight). */
 const CAR_FIRE_NEAR = 25;
 /** Fires remembered per map, and how far from all of them a new one is, m (Emergency._recentFires). */
@@ -1014,16 +1017,28 @@ export class Emergency {
       const he = c.halfExtents ? c.halfExtents() : null;
       if (!he || he.y < 3 || he.y > 60 || he.x > 22 || he.z > 22 || he.x < 3 || he.z < 3) return;
       const t = c.translation(), q = c.rotation();
-      out.push({ x: t.x, z: t.z, hx: he.x, hz: he.z, yaw: 2 * Math.atan2(q.y, q.w), top: t.y + he.y });
+      const b = { x: t.x, z: t.z, hx: he.x, hz: he.z, yaw: 2 * Math.atan2(q.y, q.w), top: t.y + he.y };
+      // A block of containers is a building like any other (world/cityport.js), but in the daily: somebody is trapped in every one of its.
+      const map = this.game.world.__map;
+      if (map && map.portAt && map.portAt(b.x, b.z)) { if (this.game.daily) return; b.port = true; }
+      out.push(b);
     });
+    // And the stacks on the ship at the quay.
+    const map = this.game.world.__map;
+    if (map && map.shipStacks && !this.game.daily) for (const s of map.shipStacks) out.push({ ...s, port: true });
     return (this._blds = out);
   }
 
   /** A building `range` from `from` with a front on a road an engine can stand on: { b, face }, or null. */
   _buildingSite(from, range, recent = this._recentFires()) {
-    const g = this.game, list = this._buildingList();
+    const g = this.game;
+    let list = this._buildingList();
     if (!list.length) return null;
+    const all = list, port = list.filter((b) => b.port);
+    if (port.length && this._r() < PORT_SHARE) { const ship = this._r() < SHIP_SHARE; list = port.filter((b) => !!b.ship === ship); }
     for (let k = 0; k < 160; k++) {
+      // Nothing there in range: anywhere.
+      if (k === 80 || !list.length) list = all;
       const b = list[Math.floor(this._r() * list.length)];
       const d = dist2(b.x, b.z, from.x, from.z);
       if (d < range[0] || d > range[1] || this._nearRecent(b.x, b.z, recent)) continue;
@@ -1035,8 +1050,17 @@ export class Emergency {
     return null;
   }
 
+  /** The side of `b` to burn: facing the road; a stack on the ship, the quay. (The fire boat's, the water: game/boats.js.) */
+  _frontOf(b) { return b.ship ? this._shipFace(b, 1) : this._frontOfRoad(b); }
+
+  /** A stack on the ship: its side to the quay (1) or to the river (-1), the road along the quay. */
+  _shipFace(b, side) {
+    const nx = b.nx * side, nz = b.nz * side, r = this._sprayRoad(b.x + b.nx * b.hx, b.z + b.nz * b.hx);
+    return r && { nx, nz, tx: -nz, tz: nx, fx: b.x + nx * b.hx, fz: b.z + nz * b.hx, half: b.hz, road: r };
+  }
+
   /** The side of `b` facing a road within BLD_ROAD, nearest: its middle, outward normal, along, half its width, and the road. */
-  _frontOf(b) {
+  _frontOfRoad(b) {
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
     let best = null;
     for (const [a, bb] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -1053,7 +1077,7 @@ export class Emergency {
   /** A building fire's windows (and a low one's roof): where each is, its column and floor. */
   _buildingPlan(b, face) {
     const g = this.game;
-    const ground = g.groundAt ? g.groundAt(face.fx + face.nx, face.fz + face.nz) : 0;
+    const ground = b.ship ? b.base : g.groundAt ? g.groundAt(face.fx + face.nx, face.fz + face.nz) : 0;
     const h = b.top - ground;
     // A house of 6 to 8.5 m is two floors (it came out one at 3.5 m a floor).
     const floors = Math.max(1, Math.min(BLD_FLOORS, Math.round((h - 1) / BLD_FLOOR)));
@@ -1117,7 +1141,9 @@ export class Emergency {
       const col = Math.floor(this._r() * f.cols), row = Math.min(1, f.floors - 1);
       this._igniteSlot(Math.max(0, f.slots.findIndex((o) => o.row === row && o.col === col)));
       const svc = g.service && g.service.kind;
-      if (this.alwaysTrapped || svc === 'fireengine' || this._r() < (svc === 'ambulance' ? 0.7 : 0.4)) this._trap(f);
+      // Nobody in a container.
+      if (site.b.port) f.port = true;
+      else if (this.alwaysTrapped || svc === 'fireengine' || this._r() < (svc === 'ambulance' ? 0.7 : 0.4)) this._trap(f);
     } else {
       f.x = site.x; f.z = site.z;
       const r = big ? FIRE_BIG : FIRE_SMALL;
@@ -1336,6 +1362,14 @@ export class Emergency {
           (x) => `Control, all units, house fire ${x.road}, we have a person trapped at a window. Fire and ambulance responding.`,
           (x) => `Control, all units, building alight ${x.road}, someone is still inside. Fire crews and an ambulance are en route.`,
         ], { road }, true, { every: 1, final: true });
+      } else if (f.port) {
+        g.say('firePort', g.world.__map.portAt(f.x, f.z) === 'ship' ? [
+          (x) => `Control, all units, fire on board a container ship at the docks, ${x.road}. Fire crews are on their way.`,
+          (x) => `Control, all units, we have a ship alight alongside at the docks. Fire service responding.`,
+        ] : [
+          (x) => `Control, all units, containers alight at the docks, ${x.road}. Fire crews are on their way.`,
+          (x) => `Control, all units, a fire in the container yard at the docks. Fire service responding.`,
+        ], { road }, true, { every: 30, final: true });
       } else {
         g.say('fireReport', [
           (x) => `Control, all units, we have reports of a fire ${x.road}. Fire department has been requested.`,
@@ -1575,7 +1609,7 @@ export class Emergency {
     }
     // A building's: the building and its front, so a guest lays out the same windows (_buildingPlan); whoever is trapped.
     const B = f && f.bld, F = f && f.face;
-    const b = B ? [r1(B.x), r1(B.z), r1(B.hx), r1(B.hz), Math.round(B.yaw * 1e4) / 1e4, r1(B.top), r1(F.nx), r1(F.nz), r1(F.fx), r1(F.fz), r1(F.half)] : null;
+    const b = B ? [r1(B.x), r1(B.z), r1(B.hx), r1(B.hz), Math.round(B.yaw * 1e4) / 1e4, r1(B.top), r1(F.nx), r1(F.nz), r1(F.fx), r1(F.fz), r1(F.half), ...(B.ship ? [r1(B.base)] : [])] : null;
     const T = (f && f.trapped) || this.rescue;
     const t = T ? [r1(T.x), r1(T.y), r1(T.z), r1(T.yaw), ['trapped', 'safe'].includes(T.state) ? 1 : 0, T.max ? Math.round((100 * T.left) / T.max) : 100] : null;
     return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones, b, tr: t, q: f ? f.kind : null };
@@ -1622,8 +1656,8 @@ export class Emergency {
           f.bk = bk;
           f.cells.clear();
           if (m.b) {
-            const [x, z, hx, hz, yaw, top, nx, nz, fx, fz, half] = m.b;
-            Object.assign(f, this._buildingPlan({ x, z, hx, hz, yaw, top }, { nx, nz, tx: -nz, tz: nx, fx, fz, half }));
+            const [x, z, hx, hz, yaw, top, nx, nz, fx, fz, half, base] = m.b;
+            Object.assign(f, this._buildingPlan({ x, z, hx, hz, yaw, top, ship: base !== undefined, base }, { nx, nz, tx: -nz, tz: nx, fx, fz, half }));
             f.kind = 'building';
           } else f.slots = null;
         }

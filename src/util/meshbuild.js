@@ -299,6 +299,20 @@ export class MeshBuilder {
     return this;
   }
 
+  /** A flat face of any slope, its corners going round anticlockwise as seen from its front. */
+  addFace(corners, color) {
+    const c = new THREE.Color(color), [p, q, , s] = corners;
+    const ax = q.x - p.x, ay = q.y - p.y, az = q.z - p.z, bx = s.x - p.x, by = s.y - p.y, bz = s.z - p.z;
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      const v = corners[k];
+      this.pos.push(v.x, v.y, v.z); this.norm.push(nx, ny, nz); this.col.push(c.r, c.g, c.b);
+    }
+    return this;
+  }
+
   /**
    * A flat ribbon along a polyline -- roads, kerbs and lane markings are all
    * built with this. `offset` shifts the ribbon sideways from the centreline,

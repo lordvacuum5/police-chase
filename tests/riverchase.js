@@ -31,17 +31,22 @@ export async function riverChase(secs = 90, spots = [[-640, 1], [-640, -1], [330
     v.setVelocity({ x: 0, y: 0, z: 0 });
     v._readState();
     g.heat.value = 3;
+    let near = Infinity;
     for (let t = 0; t < secs; t++) {
+      // Seen, every second: `knowledge.seen` alone is worked out afresh each frame, and they went off searching (both maps, 2026-12-19).
+      g.dispatcher.markedAt = g.clock;
       g.stepHeadless(1, { throttle: 0, brake: 1, steer: 0, handbrake: 1 });
       if (v.repair) v.repair();
       g.heat.value = Math.max(3, g.heat.value);
       g.dispatcher.knowledge.seen = true;
       g.dispatcher.knowledge.position.copy(v.position);
       out.unitSecs += g.dispatcher.units.length;
+      for (const u of g.dispatcher.units) if (!u.vehicle.isAircraft) near = Math.min(near, u.vehicle.position.distanceTo(v.position));
       await new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); r(); }; ch.port2.postMessage(0); });
     }
     for (const u of g.dispatcher.units) if (!u.vehicle.isAircraft && u.vehicle.position.distanceTo(v.position) < 30) out.arrived++;
     out.spot = [Math.round(best), z];
+    (out.near = out.near || []).push([Math.round(best), z, Math.round(near)]);
   }
   g._takeOut = real;
   out.done = true;

@@ -51,7 +51,7 @@ function roundCorners(pts, radius) {
 }
 
 /** Map tags a road keeps when stitching splits it -- see stitchCrossings. */
-const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder', 'fade', 'inTown', 'oneWay'];
+const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder', 'fade', 'inTown', 'oneWay', 'dock'];
 
 /**
  * How far behind the car a route's lead-in starts -- see _pathAhead.
@@ -1001,10 +1001,11 @@ export class RoadGraph {
    * inflated by each road's half width, then road centrelines are sampled
    * against it -- so a road never ends up running through a building.
    */
-  overlapsRoad(px, pz, w, d, rot = 0, margin = 0) {
+  overlapsRoad(px, pz, w, d, rot = 0, margin = 0, skip = null) {
     const reach = Math.hypot(w, d) * 0.5 + 18 + margin;
     const ca = Math.cos(-rot), sa = Math.sin(-rot);
     for (const e of this.edgesNear(px, pz, reach)) {
+      if (skip && skip(e)) continue;
       const halfW = e.width * 0.5 + margin;
       const bx = w * 0.5 + halfW, bz = d * 0.5 + halfW, R = bx + bz + 1e-3;
       for (const s of e.segs) {

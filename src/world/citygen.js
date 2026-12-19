@@ -37,16 +37,34 @@ import {
 import { buildHeightGrid, addHeightfield, buildTerrainMesh, buildBeyond, liftMesh, liftPieces } from './terrain.js';
 import { planDrive, layDrives } from './drives.js';
 import { litWindows } from './windows.js';
+import { planPort, buildPort, addSlab, solidSlab, PORT, ROAD_D } from './cityport.js';
 
 // ---------------------------------------------------------------- the plan
 
 /** The level of the city's plain, m: high enough for the river to be cut below it. */
 const L0 = 6;
-/** The river: its water, its bed, how wide the water is either side of the middle, the bank's run up to L0. */
-export const WATER = 3.6;
-const BED = 0.8;
+/**
+ * The river: its water, its bed, how wide the water is either side of the middle, the bank's run up to L0.
+ *
+ * "Make it so with the bridges over the river, make it so you can drive a boat underneath them." The water was 3.6 and the decks level
+ * at 6, 1.4 m thick: 0.8 m of air, for boats standing 3.1 m out of the water. The water and the bed are lower now, the bridges rise
+ * HUMP over it and are thinner: 4.9 m of air in the middle, 3.6 at 25 m off it. The bed is flat to BED_HALF, so a boat floats to within
+ * a few metres of either bank; the bank is no steeper than it was. (The water no shallower than a car floods in: 2.1 m, from 2.8.)
+ */
+export const WATER = 2.4;
+const BED = 0.3;
 const WATER_HALF = 30;
 const BANK_RUN = 12;
+const BED_HALF = 24;
+/**
+ * The bridges' rise over the river's middle, m, gone HUMP_RUN m either side of it: 7.5% at the steepest, and a car stays on the road over
+ * the top up to 160 km/h. By the place and not by the bridge, so the ones that meet over the water meet at one height. Their decks and
+ * the road on them, the deck's thickness, and where their piers stand, m from the middle: out of the boats' way.
+ */
+const HUMP = 2.4;
+const HUMP_RUN = 50;
+const DECK_THICK = 0.9;
+const PIER_D = 20;
 /** Where the river ends short of the map's edge, which falls to the plate (|z|, m). */
 const RIVER_END = 1250;
 /** Downtown: its middle and radius. */
@@ -98,6 +116,13 @@ export function riverSide(x, z) {
 function riverOn(z) {
   return 1 - smooth(RIVER_END - 60, RIVER_END, Math.abs(z));
 }
+/** How much higher a bridge is at (x, z) than the bank. */
+function humpAt(x, z) {
+  const on = riverOn(z);
+  if (on <= 0) return 0;
+  const d = Math.abs(riverSide(x, z));
+  return d >= HUMP_RUN ? 0 : HUMP * 0.5 * (1 + Math.cos(Math.PI * d / HUMP_RUN)) * on;
+}
 function smooth(a, b, t) { const u = clamp((t - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
 
 /** Is (x, z) in the river's channel (with `pad` m to spare)? */
@@ -142,10 +167,13 @@ function cityRelief(half) {
     // The river's channel: a bowl of a bed under the water, a bank up to the plain.
     const on = riverOn(z);
     if (on > 0) {
-      const d = Math.abs(riverSide(x, z));
+      const side = riverSide(x, z), d = Math.abs(side);
       let cut = h;
-      if (d < WATER_HALF) cut = BED + 1.2 * (d / WATER_HALF) ** 2;
-      else if (d < WATER_HALF + BANK_RUN) cut = lerp(BED + 1.2, h, smooth(0, 1, (d - WATER_HALF) / BANK_RUN));
+      // Dredged to the quay's wall along the port (cityport.js).
+      const quay = side > 0 ? smooth(PORT.z0 - 8, PORT.z0 + 2, z) * (1 - smooth(PORT.z1 - 2, PORT.z1 + 8, z)) : 0;
+      const b0 = lerp(BED_HALF, 34, quay);
+      if (d < b0) cut = BED;
+      else if (d < WATER_HALF + BANK_RUN) cut = lerp(BED, h, smooth(b0, WATER_HALF + BANK_RUN, d));
       h = lerp(h, cut, on);
     }
     const edge = Math.max(Math.abs(x), Math.abs(z));
@@ -190,6 +218,8 @@ export function buildCity(sim, scene, seed = 20260822) {
   planCarPark(ctx);
   // After the turning heads, which would have put one on each alley's end.
   buildAlleys(ctx);
+  ctx.port = planPort({ x: riverX, slope: riverSlope, water: WATER });
+  buildDockRoads(ctx);
   // Traffic lights downtown only: at every one of the city's junctions they were 1,595 heads, and with the
   // avenues' junctions too still 927 -- each in four instanced meshes drawn whole every frame, 290,000
   // triangles of a suburban view's 1,000,000.
@@ -223,24 +253,31 @@ export function buildCity(sim, scene, seed = 20260822) {
   for (let z = DOCKS.z0 + 40; z < DOCKS.z1; z += 60) {
     const x = riverX(z) + WATER_HALF + BANK_RUN + 70;
     flatten.push({ x, z, r: 60, fade: 30, h: L0 });
+    // And all the way back: the blocks of containers stand on it, and engines drive round them.
+    for (let far = x + 70; far < DOCKS.x1 - 60; far += 60) flatten.push({ x: far, z, r: 50, fade: 24, h: L0 });
   }
+  // And up to the back of the quay, from end to end: it stood 0.5 m proud of the ground at one end, and a car could not get on to it.
+  for (let z = PORT.z1 + 4; z > PORT.z0 - 4; z -= 10) { const p = ctx.port.point(z, 48); flatten.push({ x: p.x, z: p.z, r: 9, fade: 7, h: L0 }); }
   // Nor the ground under a raised road: it is the ground, and the road is up on its deck.
   const skipClaim = (e, x, z) => e.elevated || (e.bridge && inChannel(x, z, 6));
   TM.grid = performance.now();
   const hgrid = buildHeightGrid(base, { half: WORLD_HALF, graph, flatten, skipClaim });
   ctx.grid = hgrid;
-  // The bridges' decks, level from bank to bank; the height of anything is the deck where there is one.
-  // At the bank's level at either end, even an end out over the water.
-  const bankY = (x, z) => (inChannel(x, z, -2) ? L0 : hgrid.at(x, z));
-  for (const b of ctx.bridges) {
-    const p0 = b.e.points[0], p1 = b.e.points[b.e.points.length - 1];
-    const y0 = bankY(p0.x, p0.z), y1 = bankY(p1.x, p1.z);
-    b.ha = lerp(y0, y1, b.t0); b.hb = lerp(y0, y1, b.t1);
-  }
+  // The bridges' decks: one surface for all of them, over the water at the plain's level and the rise (humpAt), down to the ground itself
+  // by the top of the bank. By where it is, not by how far along its own bridge: avenues run along the river with streets crossing them,
+  // and each level from side to side, at its own two ends' heights, the two met in a step of up to a metre, a car against it going
+  // nowhere (tests/everyroad.js).
+  ctx.deckLine = (x, z) => {
+    const g = hgrid.at(x, z), on = riverOn(z);
+    if (on <= 0) return g;
+    return lerp(g, L0, on * (1 - smooth(WATER_HALF + 6, WATER_HALF + 22, Math.abs(riverSide(x, z))))) + humpAt(x, z);
+  };
+  for (const b of ctx.bridges) { b.ha = ctx.deckLine(b.ax, b.az); b.hb = ctx.deckLine(b.bx, b.bz); b.span = true; }
+  planPiers(ctx);
   // By 32 m cells: all of the bridges' pieces were asked of every height on the map, 9.3 us a time, and a car's suspension asks
   // some hundreds a frame -- 15 of the 32 ms a frame of a five-star chase took on the laptop (README).
   const DC = 32, DN = Math.ceil((WORLD_HALF * 2) / DC), deckCells = new Array(DN * DN).fill(null);
-  for (const b of ctx.bridges) {
+  for (const b of [...ctx.bridges, ...ctx.port.decks]) {
     const i0 = Math.max(0, Math.floor((b.minX + WORLD_HALF) / DC)), i1 = Math.min(DN - 1, Math.floor((b.maxX + WORLD_HALF) / DC));
     const j0 = Math.max(0, Math.floor((b.minZ + WORLD_HALF) / DC)), j1 = Math.min(DN - 1, Math.floor((b.maxZ + WORLD_HALF) / DC));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) (deckCells[j * DN + i] = deckCells[j * DN + i] || []).push(b);
@@ -255,14 +292,24 @@ export function buildCity(sim, scene, seed = 20260822) {
       const dx = x - b.ax, dz = z - b.az;
       const t = (dx * b.ux + dz * b.uz) / b.len;
       if (t < -0.02 || t > 1.02) continue;
-      if (Math.abs(-dx * b.uz + dz * b.ux) > b.hw + 0.8) continue;
-      best = Math.max(best, lerp(b.ha, b.hb, clamp(t, 0, 1)));
+      if (Math.abs(-dx * b.uz + dz * b.ux) > b.hw + (b.pad ?? 0.8)) continue;
+      best = Math.max(best, b.span ? ctx.deckLine(x, z) : lerp(b.ha, b.hb, clamp(t, 0, 1)));
     }
     return best;
   };
   const at = (x, z) => Math.max(hgrid.at(x, z), deckAt(x, z));
   ctx.at = at;
   ctx.deckAt = deckAt;
+  // What a boat has under it: the bed, not the bridge over it -- to `at`, the road on a bridge is the ground, and a boat passing under
+  // one was aground on it, its camera thrown up on top. With what stands in the water as land: the port, the bridges' piers.
+  ctx.bedAt = (x, z) => {
+    let y = Math.max(hgrid.at(x, z), ctx.port.solidAt(x, z));
+    for (const p of ctx.standing) {
+      const dx = x - p.x, dz = z - p.z;
+      if (Math.abs(dx * p.ux + dz * p.uz) < p.hl + 0.6 && Math.abs(-dx * p.uz + dz * p.ux) < p.hw + 0.6) y = Math.max(y, p.top);
+    }
+    return y;
+  };
   addHeightfield(sim.world, hgrid);
   // The raised roads' decks, now the ground is known; and every junction's height, so a car asking for its
   // road is told the one at its own level (RoadGraph.levelOn, nearestNode).
@@ -328,6 +375,7 @@ export function buildCity(sim, scene, seed = 20260822) {
   meshes.push(...buildBridges(ctx));
   TM.decksMesh = performance.now();
   meshes.push(...buildDecks(ctx));
+  ctx.standing = [...ctx.piers, ...ctx.columns];
   // The car park is gone: "the police don't know how to get up it ... I think you can just get rid of it, actually." Its block
   // is still kept (planCarPark): no alleys or towers there, so the roads and the daily routes stay as they were, and the
   // hospital stands on it (game/landmarks.js, maps.js hospitalAt).
@@ -338,7 +386,8 @@ export function buildCity(sim, scene, seed = 20260822) {
   const water = buildWater();
   meshes.push(water);
   TM.docks = performance.now();
-  meshes.push(...buildDocks(ctx));
+  oldDockDraws(ctx);
+  meshes.push(...buildPort(ctx, ctx.port, DOCKS));
   TM.buildings = performance.now();
   meshes.push(...buildBuildings(ctx, roundabout));
   TM.trees = performance.now();
@@ -373,6 +422,26 @@ export function buildCity(sim, scene, seed = 20260822) {
     water: WATER,
     // For the minimap (game/hud.js): the river down its length, as wide as its water.
     minimapWater: { rivers: [{ width: WATER_HALF * 2, points: (() => { const pts = []; for (let z = -RIVER_END; z <= RIVER_END; z += 20) if (riverOn(z) > 0.3) pts.push({ x: riverX(z), z }); return pts; })() }] },
+    /** The river bed, what stands in it as land; a bridge's deck, -Infinity where there is none, and its underside's depth: game/boats.js. */
+    bedAt: ctx.bedAt,
+    deckAt,
+    deckUnder: DECK_THICK + 0.08,
+    boatSpots: ctx.port.moorings,
+    fireBoatPark: ctx.port.park,
+    /** The way by water from one place to another: round the river's bends, down its middle, until they are near. */
+    waterWay: (x, z, tx, tz) => {
+      if (Math.abs(tz - z) < 45) return { x: tx, z: tz };
+      const to = z + Math.sign(tz - z) * 40, side = clamp(lerp(riverSide(x, z), riverSide(tx, tz), 0.4), -12, 12);
+      return { x: riverX(to) + side, z: to };
+    },
+    /** Concrete from end to end: no grass on it (game/verges.js). */
+    bareAt: (x, z) => inDocks(x, z, 16) || ctx.port.covers(x, z),
+    /** The river's middle, every 20 m. */
+    waterLine: (() => { const pts = []; for (let z = 70 - RIVER_END; z <= RIVER_END - 70; z += 20) pts.push({ x: riverX(z), z }); return pts; })(),
+    /** What burns at (x, z): the 'ship', the container 'yard', or null, anywhere else (game/emergency.js). */
+    portAt: (x, z) => (ctx.port.onShip(x, z, 2) ? 'ship' : inDocks(x, z, 10) && x < DOCKS.x1 - 52 ? 'yard' : null),
+    /** The stacks on her deck, for a fire to be in. */
+    shipStacks: ctx.port.stacks,
     /** The water's surface over (x, z), or null where there is none. */
     waterAt: (x, z) => (riverOn(z) > 0.3 && Math.abs(riverSide(x, z)) < WATER_HALF + BANK_RUN * 0.6 ? WATER : null),
     clearAt: (x, z) => inChannel(x, z, 2),
@@ -1016,11 +1085,12 @@ function markBridges(ctx) {
     if (!over) over = pts.some((p) => inChannel(p.x, p.z, -2));
     e.bridge = over;
     if (!over) continue;
+    // Drawn in strips (common.js buildRoadMeshes), as its deck is: the rise over the river is not flat from side to side.
+    e.strips = Math.ceil(e.width / 4.5);
     // The deck in pieces, one a segment of the road's own (6 m) polyline, over the channel and a little beyond
     // it: a curved bridge follows its road, where one straight deck end to end left the road running off it.
-    // Heights along it by distance, bank level to bank level (set once the ground is known: `t` here).
+    // Their heights once the ground is known (buildCity, deckLine).
     const hw = e.width * 0.5 + 0.6;
-    let acc = 0;
     for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k], b = pts[k + 1];
       const len = Math.hypot(b.x - a.x, b.z - a.z);
@@ -1028,12 +1098,10 @@ function markBridges(ctx) {
       if (len > 1e-3 && inChannel(mx, mz, 12)) {
         ctx.bridges.push({
           e, ax: a.x, az: a.z, bx: b.x, bz: b.z, len, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, hw,
-          t0: acc / e.length, t1: (acc + len) / e.length, pier: k % 4 === 0,
           minX: Math.min(a.x, b.x) - hw - 2, maxX: Math.max(a.x, b.x) + hw + 2,
           minZ: Math.min(a.z, b.z) - hw - 2, maxZ: Math.max(a.z, b.z) + hw + 2,
         });
       }
-      acc += len;
     }
   }
 }
@@ -1689,6 +1757,9 @@ function buildDecks(ctx) {
       const p = pointAlong(e, sAlong);
       const yd = yOf(p.x, p.z);
       const rot = Math.atan2(p.tx, p.tz);
+      // None in the middle of the river: one of the ring's stood there, and a boat going under it went into it.
+      const inRiver = riverOn(p.z) > 0.2 ? Math.abs(riverSide(p.x, p.z)) : 99;
+      if (inRiver < PIER_D - 4) continue;
       const legs = [];
       for (const sg of [1, -1]) {
         const lx = p.x + p.nx * sg * (half - 2.2), lz = p.z + p.nz * sg * (half - 2.2);
@@ -1703,6 +1774,7 @@ function buildDecks(ctx) {
       for (const { lx, lz, yg } of legs) {
         const h = yd - 2.45 - yg + 1.0;
         piers.addBox(1.5, h, 1.5, lx, yg - 1.0 + h / 2, lz, SLAB, rot);
+        if (inRiver < WATER_HALF + 6) ctx.columns.push({ x: lx, z: lz, ux: p.tx, uz: p.tz, hl: 0.75, hw: 0.75, top: yd });
         addStaticBox(W, lx, yg - 1.0 + h / 2, lz, 0.75, h / 2, 0.75, GROUP.BUILDING, rot);
       }
       // The beam: its top 5 cm under the slab's underside.
@@ -2220,6 +2292,7 @@ function nameRoads(graph) {
     if (e.kind === 'motorway') { e.name = 'the M1 ring'; continue; }
     if (e.express) { e.name = 'the Downtown Expressway'; continue; }
     if (e.kind === 'ramp') { e.name = 'the slip road'; continue; }
+    if (e.dock) { e.name = 'Dock Road'; continue; }
     if (e.kind === 'country') { e.name = COUNTRY_NAMES[(cn++) % COUNTRY_NAMES.length]; continue; }
     if (e.kind === 'lane') { e.name = CLOSE_NAMES[(ln++) % CLOSE_NAMES.length]; continue; }
     if (e.kind === 'alley') { e.name = 'the alley'; continue; }
@@ -2286,7 +2359,8 @@ function buildTerrain(ctx, hgrid) {
   };
   const colour = (x, z, y, c) => {
     const d = Math.abs(riverSide(x, z)), on = riverOn(z);
-    if (on > 0.3 && d < WATER_HALF + BANK_RUN + 3 && y < L0 - 0.3) {
+    if (d > WATER_HALF + 6 && ctx.port.covers(x, z)) c.setHSL(0.6, 0.03, 0.36);
+    else if (on > 0.3 && d < WATER_HALF + BANK_RUN + 3 && y < L0 - 0.3) {
       // Mud under the water, a stony bank above it.
       if (y < WATER + 0.2) c.setHSL(0.10, 0.22, 0.17);
       else c.setHSL(0.11, 0.14, 0.33);
@@ -2451,48 +2525,91 @@ function buildWater() {
   return mesh;
 }
 
+/**
+ * Where the bridges' piers stand: PIER_D m either side of the river's middle, so there are 37 m of open water between them, and as long
+ * across the bridge as the river runs under it. Solid to a boat (buildBridges), and land to one steering itself (`bedAt`).
+ */
+function planPiers(ctx) {
+  ctx.piers = [];
+  // What stands in the water, to a boat: these, and the raised roads' columns (buildDecks), in once they are up.
+  ctx.columns = [];
+  ctx.standing = ctx.piers;
+  for (const br of ctx.bridges) {
+    const a = riverSide(br.ax, br.az), b = riverSide(br.bx, br.bz);
+    for (const d of [-PIER_D, PIER_D]) {
+      if ((a - d) * (b - d) > 0 || a === b) continue;
+      const t = (d - a) / (b - a), x = lerp(br.ax, br.bx, t), z = lerp(br.az, br.bz, t);
+      if (riverOn(z) < 0.5 || ctx.piers.some((p) => Math.hypot(p.x - x, p.z - z) < 3)) continue;
+      // Turned with the river, not with the road: a boat meets its narrow end.
+      const k = riverSlope(z), l = Math.sqrt(1 + k * k);
+      ctx.piers.push({ x, z, ux: k / l, uz: 1 / l, hl: br.hw * 0.7, hw: 0.9, top: lerp(br.ha, br.hb, t) - DECK_THICK - 0.08 });
+    }
+  }
+}
+
+/**
+ * One piece of a bridge's deck, `w` m either side of its road's middle, drawn and solid: in strips along it, each corner at its own height,
+ * as many as it takes to lie within 4 cm of the rise over the river. Solid for the bodywork (the wheels ride `terrainAt`).
+ */
+function deckSlab(ctx, b, br, w) {
+  const { ax, az, ux, uz, len } = br, G = 0.15, W = ctx.sim.world;
+  const H = (t, o) => ctx.deckLine(ax + ux * len * t + uz * o, az + uz * len * t - ux * o) - 0.08;
+  let n = 1;
+  for (; n < 6; n++) {
+    let worst = 0;
+    for (let i = 0; i < n; i++) {
+      const o0 = -w + (2 * w * i) / n, o1 = o0 + (2 * w) / n;
+      worst = Math.max(worst, Math.abs(H(0.5, (o0 + o1) / 2) - (H(0, o0) + H(0, o1) + H(1, o0) + H(1, o1)) / 4));
+    }
+    if (worst < 0.04) break;
+  }
+  const g = G / len, col = 0x8a8a86;
+  const P = (t, o, y) => ({ x: ax + ux * len * t + uz * o, y, z: az + uz * len * t - ux * o });
+  for (let i = 0; i < n; i++) {
+    const o0 = -w + (2 * w * i) / n, o1 = o0 + (2 * w) / n;
+    const top = [P(-g, o0, H(0, o0)), P(1 + g, o0, H(1, o0)), P(1 + g, o1, H(1, o1)), P(-g, o1, H(0, o1))];
+    const low = top.map((p) => ({ x: p.x, y: p.y - DECK_THICK, z: p.z }));
+    b.addFace(top, col); b.addFace([low[3], low[2], low[1], low[0]], col);
+    b.addFace([top[0], top[3], low[3], low[0]], col); b.addFace([top[2], top[1], low[1], low[2]], col);
+    if (i === 0) b.addFace([top[1], top[0], low[0], low[1]], col);
+    if (i === n - 1) b.addFace([top[3], top[2], low[2], low[3]], col);
+    const pts = new Float32Array(24);
+    [...top, ...low].forEach((p, k) => { pts[k * 3] = p.x; pts[k * 3 + 1] = p.y - 0.08; pts[k * 3 + 2] = p.z; });
+    const hull = RAPIER.ColliderDesc.convexHull(pts);
+    if (hull) W.createCollider(hull.setFriction(0.9).setCollisionGroups(groups(GROUP.TERRAIN, 0xFFFF)));
+  }
+}
+
 /** The bridges drawn: a deck under each span's road, a parapet each side, and piers down into the river. */
 function buildBridges(ctx) {
   const b = new MeshBuilder();
   const W = ctx.sim.world;
   for (const br of ctx.bridges) {
     const { ax, az, ux, uz, len, ha, hb, hw } = br;
-    const rot = Math.atan2(ux, uz);
-    const n = Math.max(1, Math.ceil(len / 12));
-    for (let k = 0; k < n; k++) {
-      const t0 = k / n, t1 = (k + 1) / n, tm = (t0 + t1) / 2;
-      const x = ax + ux * len * tm, z = az + uz * len * tm, y = lerp(ha, hb, tm);
-      const L = len / n + 0.2;
-      // The deck: a slab under the road, 1.4 m deep, its edge facing.
-      // Its top 8 cm under the road drawn on it: 2 cm, it and the road flickered through each other at a
-      // distance ("some bits just near the water").
-      b.addBox(hw * 2 + 1.2, 1.4, L, x, y - 0.78, z, 0x8a8a86, rot);
-      // Parapets -- not where one would stand on another road: where a street joins the bridge, or two bridges
-      // meet at a bank, each piece's parapets ran straight across the other's carriageway ("you've got a wall on
-      // all corners blocking ... by the water bit"). Tested at both ends of the piece and its middle.
-      // Solid where drawn: the parapets are walls; the deck is for the bodywork (the wheels ride `terrainAt`).
-      // Sloped as the bridge is: level, its low end stood up out of the road it lay under by 17 cm, unseen.
-      {
-        const pitch = Math.atan2(hb - ha, len), qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot);
-        qy.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -pitch));
-        const body = W.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y - 0.86, z).setRotation({ x: qy.x, y: qy.y, z: qy.z, w: qy.w }));
-        W.createCollider(RAPIER.ColliderDesc.cuboid(hw + 0.2, 0.7, L / 2).setFriction(0.9).setCollisionGroups(groups(GROUP.TERRAIN, 0xFFFF)), body);
-      }
-      for (const sd of [-1, 1]) {
-        const px = x + uz * (hw + 0.3) * sd, pz = z - ux * (hw + 0.3) * sd;
-        const ends = [[px, pz], [px - ux * L * 0.5, pz - uz * L * 0.5], [px + ux * L * 0.5, pz + uz * L * 0.5]];
-        if (ends.some(([qx, qz]) => onOtherRoad(ctx.graph, br.e, qx, qz))) continue;
-        b.addBox(0.5, 1.0, L, px, y + 0.5, pz, 0xa3a29c, rot);
-        addStaticBox(W, px, y + 0.5, pz, 0.25, 0.5, L / 2, GROUP.BUILDING, rot);
-      }
+    // The deck: a slab under the road, its edge facing, sloped as the road is.
+    // Its top 8 cm under the road drawn on it: 2 cm, it and the road flickered through each other at a
+    // distance ("some bits just near the water"). In strips where it is not flat from side to side.
+    deckSlab(ctx, b, br, hw + 0.6);
+    // Parapets -- not where one would stand on another road: where a street joins the bridge, or two bridges
+    // meet at a bank, each piece's parapets ran straight across the other's carriageway ("you've got a wall on
+    // all corners blocking ... by the water bit"). Tested at both ends of the piece and its middle.
+    for (const sd of [-1, 1]) {
+      const o = (hw + 0.3) * sd;
+      const ends = [0.5, 0, 1].map((t) => [ax + ux * len * t + uz * o, az + uz * len * t - ux * o]);
+      if (ends.some(([qx, qz]) => onOtherRoad(ctx.graph, br.e, qx, qz))) continue;
+      // Down past the deck's top: from a boat, a line of sky showed between the two.
+      const rail = { ...br, ha: ctx.deckLine(ax + uz * o, az - ux * o), hb: ctx.deckLine(ax + ux * len + uz * o, az + uz * len - ux * o) };
+      solidSlab(W, addSlab(b, rail, 0.5, 1.2, -1.0, 0xa3a29c, o), GROUP.BUILDING, 0.4);
     }
-    // A pier in the water every fourth piece, about 24 m.
-    if (br.pier) {
-      const x = ax, z = az, y = ha;
-      if (Math.abs(riverSide(x, z)) > WATER_HALF + 4) continue;
-      const h = y - 1.3;
-      b.addBox(hw * 1.4, h, 2.2, x, h / 2, z, 0x7a7974, rot);
-    }
+  }
+  for (const p of ctx.piers) {
+    const rot = Math.atan2(p.ux, p.uz);
+    b.addBox(p.hw * 2, p.top + 0.1, p.hl * 2, p.x, p.top / 2, p.z, 0x7a7974, rot);
+    // Wider at the foot and at the head, the weed at the water.
+    b.addBox(p.hw * 2 + 0.8, WATER + 0.3, p.hl * 2 + 1.2, p.x, (WATER + 0.3) / 2, p.z, 0x6b6a64, rot);
+    b.addBox(p.hw * 2 + 0.86, 0.5, p.hl * 2 + 1.26, p.x, WATER - 0.05, p.z, 0x2f3a2c, rot);
+    b.addBox(p.hw * 2 + 0.7, 0.6, p.hl * 2 + 2, p.x, p.top - 0.25, p.z, 0x8a8a86, rot);
+    addStaticBox(W, p.x, p.top / 2, p.z, p.hw + 0.4, p.top / 2, p.hl + 0.6, GROUP.BUILDING, rot);
   }
   if (!b.vertexCount) return [];
   const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
@@ -2507,62 +2624,79 @@ function buildBridges(ctx) {
 //  The docks
 // =====================================================================
 
-function buildDocks(ctx) {
-  const { rng } = ctx;
-  const b = new MeshBuilder();
-  const pieces = [];
-  const W = ctx.sim.world;
-  const solid = (x, y, z, hx, hy, hz, rot = 0, group = GROUP.BUILDING) => addStaticBox(W, x, ctx.at(x, z) + y, z, hx, hy, hz, group, rot);
-  const COLOURS = [0xb8432f, 0x2f6aa8, 0x3f8a4a, 0xd9a03a, 0x6b6f75, 0x9b3e7a, 0xc9c6bd, 0x255c5c];
-  // Container stacks in rows, back from the water, clear of the roads.
+/** Road `e` split at the point of it nearest (x, z), a junction there: the new node. */
+function splitRoad(ctx, e, x, z) {
+  const { graph } = ctx;
+  let seg = 0, best = null;
+  for (let k = 0; k < e.points.length - 1; k++) {
+    const c = closestOnSegment(x, z, e.points[k].x, e.points[k].z, e.points[k + 1].x, e.points[k + 1].z);
+    if (!best || c.dist < best.dist) { best = c; seg = k; }
+  }
+  const n = graph.addNode(best.x, best.z, 'cross');
+  const opts = { width: e.width, lanes: e.lanes, speed: e.speed, bridge: e.bridge, y: e.y };
+  for (const [a, b, mid] of [[graph.nodes[e.a], n, e.points.slice(1, seg + 1)], [n, graph.nodes[e.b], e.points.slice(seg + 1, -1)]]) {
+    const ne = graph.addEdge(a, b, e.kind, mid.length ? mid : null, opts);
+    for (const k of Object.keys(e)) if (!(k in ne)) ne[k] = e[k];
+  }
+  e.dead = true;
+  return n;
+}
+
+/**
+ * Dock Road: in from Third Street, along the quay, round the back of the yard and out on to the country road past it; and a second way
+ * in, between the containers. The docks had no road to them at all: no way in but over the grass, and no fire an engine could get to.
+ * Laid last, so every other road is numbered and laid as it was.
+ */
+function buildDockRoads(ctx) {
+  const { graph, port } = ctx, opts = { width: 8.5, lanes: 1, speed: 14 };
+  const road = (a, b, pts) => { const e = graph.addEdge(a, b, 'country', pts, opts); e.dock = true; return e; };
+  const near = (x, z) => {
+    let best = null, bd = 60;
+    for (const n of graph.nodes) {
+      if (n.elevated || !n.edges.some((id) => !graph.edges[id].dead && !graph.edges[id].elevated && graph.edges[id].kind !== 'cut')) continue;
+      const d = dist2(n.x, n.z, x, z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  };
+  const BACK = DOCKS.z0 - 6;
+  const out = graph.edges.find((e) => !e.dead && e.kind === 'country' && e.points.some((p, k) => {
+    const q = e.points[k + 1];
+    return q && p.x > 440 && p.x < 760 && (p.z - BACK) * (q.z - BACK) <= 0;
+  }));
+  const A = near(253, -734), B = near(438, -741);
+  if (!A || !B || !out || A === B) return;
+  let ex = 0;
+  for (let k = 0; k < out.points.length - 1; k++) {
+    const p = out.points[k], q = out.points[k + 1];
+    if ((p.z - BACK) * (q.z - BACK) <= 0 && p.z !== q.z) ex = lerp(p.x, q.x, (BACK - p.z) / (q.z - p.z));
+  }
+  const E = splitRoad(ctx, out, ex, BACK), M = graph.addNode(B.x - 8, BACK, 'cross');
+  const pts = [], R = 22;
+  for (let z = -796; ; z -= 12) {
+    const p = port.point(z, ROAD_D);
+    if (p.z < BACK + R + 6) break;
+    pts.push({ x: p.x, z: p.z });
+  }
+  // Round the corner by the quay's end.
+  const x0 = pts[pts.length - 1].x - 3;
+  for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI / 2; pts.push({ x: x0 + R * (1 - Math.cos(a)), z: BACK + R * (1 - Math.sin(a)) }); }
+  road(A, M, pts);
+  road(M, E, null);
+  road(B, M, [{ x: B.x - 8, z: B.z - 40 }]);
+  graph.reindexEdges();
+}
+
+/** What the docks' containers used to ask of the map's random numbers: asked still, so every building after them stands where it did. */
+function oldDockDraws(ctx) {
+  const { rng, graph } = ctx;
   for (let z = DOCKS.z0 + 20; z < DOCKS.z1 - 10; z += 16) {
     const xq = riverX(z) + WATER_HALF + BANK_RUN + 40;
     for (let x = xq + 10; x < DOCKS.x1 - 20; x += 16) {
-      if (rng() < 0.3) continue;
-      if (ctx.graph.overlapsRoad(x, z, 14, 4, Math.PI / 2, 3)) continue;
-      if (nearBuilding(W, x, z, 7)) continue;
-      const stack = randInt(rng, 1, 3);
-      const s = b.vertexCount;
-      for (let k = 0; k < stack; k++) {
-        b.addBox(12.2, 2.6, 2.44, x, 1.3 + k * 2.62, z, COLOURS[randInt(rng, 0, COLOURS.length - 1)]);
-      }
-      pieces.push([s, b.vertexCount, x, z]);
-      solid(x, stack * 1.31, z, 6.1, stack * 1.31, 1.22);
+      if (rng() < 0.3 || graph.overlapsRoad(x, z, 14, 4, Math.PI / 2, 3, (e) => e.dock)) continue;
+      for (let k = 0, n = randInt(rng, 1, 3); k < n; k++) randInt(rng, 0, 7);
     }
   }
-  // Cranes on the bank, their booms out over the water.
-  for (let k = 0; k < 3; k++) {
-    const z = lerp(DOCKS.z0 + 50, DOCKS.z1 - 50, k / 2);
-    const x = riverX(z) + WATER_HALF + BANK_RUN + 14;
-    const s = b.vertexCount;
-    const H = 34;
-    for (const [ox, oz] of [[-6, -7], [6, -7], [-6, 7], [6, 7]]) {
-      b.addBox(1.2, H, 1.2, x + ox, H / 2, z + oz, 0xd9a520);
-    }
-    b.addBox(14, 3, 16, x, H + 1.5, z, 0xd9a520);
-    b.addBox(70, 2.2, 3, x - 22, H + 4, z, 0xc99414);          // the boom, out over the river
-    b.addBox(6, 5, 8, x + 4, H + 5.5, z, 0x3a3d42);            // the cab and machinery
-    pieces.push([s, b.vertexCount, x, z]);
-    for (const [ox, oz] of [[-6, -7], [6, -7], [-6, 7], [6, 7]]) solid(x + ox, H / 2, z + oz, 0.6, H / 2, 0.6);
-  }
-  // Warehouses at the back of the yard.
-  for (let k = 0; k < 4; k++) {
-    const x = DOCKS.x1 - 30, z = lerp(DOCKS.z0 + 40, DOCKS.z1 - 40, k / 3);
-    if (ctx.graph.overlapsRoad(x, z, 40, 30, 0, 3) || nearBuilding(W, x, z, 18)) continue;
-    const s = b.vertexCount;
-    b.addBox(40, 12, 30, x, 6, z, 0x8c8f93);
-    b.addTaperedBox(41, 3, 31, x, 13.5, z, 0x5d6166, 1, 0.2);
-    pieces.push([s, b.vertexCount, x, z]);
-    solid(x, 6, z, 20, 6, 15);
-  }
-  if (!b.vertexCount) return [];
-  const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
-  liftPieces(mesh, ctx.at, pieces);
-  buildingDetail(mesh, 'panel');
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.name = 'docks';
-  return [chunkMesh(mesh, 200)];
 }
 
 // =====================================================================
@@ -2583,7 +2717,8 @@ function buildBuildings(ctx, roundabout) {
   const tp = [], hp = [];
   const drives = [];
   const ok = (x, z, w, d, rot, r) => {
-    if (graph.overlapsRoad(x, z, w, d, rot, 1.5)) return false;
+    // Dock Road apart: a house in its way is worked out, so the ones after it stand where they did, and not built (onDock).
+    if (graph.overlapsRoad(x, z, w, d, rot, 1.5, (e) => e.dock)) return false;
     if (inChannel(x, z, r + 6) || inDocks(x, z, 10)) return false;
     if (roundabout && Math.hypot(x - roundabout.x, z - roundabout.z) < roundabout.r + r + 10) return false;
     if (Math.hypot(x, z) > RING - 40 - r) return false;
@@ -2598,6 +2733,7 @@ function buildBuildings(ctx, roundabout) {
     }
     return true;
   };
+  const onDock = (x, z, w, d, rot) => graph.overlapsRoad(x, z, w, d, rot, 3, (e) => !e.dock);
   for (const e of graph.edges) {
     if (e.kind === 'motorway' || e.kind === 'ramp' || e.kind === 'country' || e.turningHead || e.bridge) continue;
     if (e.width === 11 || e.kind === 'alley') continue;
@@ -2635,6 +2771,11 @@ function buildBuildings(ctx, roundabout) {
           houses.addBox(1.1, 2.1, 0.12, x + fx * face, 1.05, z + fz * face, 0x3a2a20, rot);
           const ox = Math.cos(rot), oz = -Math.sin(rot);
           for (const sg of [-1, 1]) houses.addBox(w * 0.22, 1.2, 0.1, x + fx * face + ox * sg * w * 0.28, h * 0.55, z + fz * face + oz * sg * w * 0.28, 0x1c2630, rot);
+          if (onDock(x, z, w, d, rot)) {
+            for (const [arr, per] of [[houses.pos, 3], [houses.norm, 3], [houses.col, 3]]) arr.length = st * per;
+            s += w + gap;
+            continue;
+          }
           hp.push([st, houses.vertexCount, x, z]);
           // A car on about one drive in six: at Wexbury's third, 724 of them, 180,000 triangles in view.
           if (hash(Math.round(x), Math.round(z), 31) < 0.5) planDrive(drives, x, z, w, d, rot, fx, fz);
@@ -2751,7 +2892,7 @@ function buildTrees(ctx) {
   const put = (x, z, scale) => {
     if (Math.abs(x) > WORLD_HALF - 60 || Math.abs(z) > WORLD_HALF - 60) return;
     if (graph.overlapsRoad(x, z, 2.4, 2.4, 0, 2.5)) return;
-    if (inChannel(x, z, 2) || inDocks(x, z, 10) || dtDist(x, z) < DT_R - 20) return;
+    if (inChannel(x, z, 2) || inDocks(x, z, 10) || ctx.port.covers(x, z) || dtDist(x, z) < DT_R - 20) return;
     const h = rand(rng, 7, 14) * scale;
     if (nearBuilding(sim.world, x, z, h * 0.4)) return;
     const crown = new THREE.Color().setHSL(rand(rng, 0.22, 0.31), rand(rng, 0.3, 0.46), rand(rng, 0.13, 0.22));

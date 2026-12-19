@@ -13600,3 +13600,59 @@ fires are by the water. A friend in the police boat arrests you in your speedboa
 and the game stopped. On your own too. It goes back on the nearest road now (`_backOnRoad`).
 
 **"Control, all units, suspect vehicle is the suspect vehicle."** Afloat. Not said of a boat.
+
+## Ashfield's river: boats under the bridges, a container ship, the docks, a fire in the container yard (2026-12-19)
+
+**The bridges.** *"On the American map, there's a river. Make it so with the bridges over the river, make it so you can drive a boat underneath
+them and check, because I imagine there will be a lot of bugs with the boats going on land and also going underneath bridges."* They were level
+with the banks, 1.4 m thick over water 2.4 m below: 0.8 m of air, for boats that stand 3.1 m out of it. The water is 1.2 m lower (`WATER` 3.6 to
+2.4), and all twelve rise 2.4 m over the middle (`HUMP`) and are 0.9 m thick: 5 m of air in the middle, 4.2 m 20 m off it, where the piers are.
+
+- **To the game, a bridge was the ground.** A boat under one was aground on it, and the camera was thrown up on top. What a boat asks is the bed,
+  and what stands in it (`bedAt`); what the camera asks, over water, is that and the roof over its head (`Camera3.roofAt`), which it stays
+  under. `window.__oldUnderBridge` for before. The launch down the whole river and back, 326 s: never stopped, nothing touched, the camera under a
+  deck for 373 of its steps and in or over one for none (`tests/river.js` length).
+- **The first try left steps in the road of up to a metre.** Each bridge had its own rise, flat from side to side, and avenues run along the river
+  with streets crossing them. The game's own driver stuck at one of 26 (`tests/everyroad.js`). One surface for every deck now (`deckLine`), by where
+  it is and not by which bridge: 26 roads, both ways, none.
+- One of the ring motorway's columns stood in the middle of the river. Not now.
+- **No boat could turn round in it**: flat out with the wheel over, 47 to 51 m, and the river is 48. The rudder hard over costs way now, as it does
+  (`BOAT_HELM`): 36 to 44 m, and 17 to 24 at a third.
+
+**On land.** Flat out at the bank in twenty places: 5 to 7 m up it at most, and half of them have to stay there until somebody comes, as asked
+before. Flat out into the ship, the quay, the stage, the moored boats, a pier and both ends of the river, in each boat: it stays upright, rides up
+0.4 m at most, loses 0 to half its condition and backs off again. The two ends are banks like any other (`tests/river.js` ram).
+
+**Wedged, and nothing offered.** Nose up on the bank the stern's two corners stay in the water, and stuck was one at most; and rocking it back
+and forth started the count again. A launch sat there 36 s, half a metre from where it stuck. It is by whether you get anywhere now: not all
+in the water, and 3 m in 20 s (`window.__oldAground`). Every boat run up the bank in seven places and rocked: off it, or offered the way back,
+all of them (`tests/river.js` wedged), and the same on Saltmouth's beach. Wanted, the police boat is alongside in 20 s with cars along the
+bank, and you are caught at 44 to 64.
+
+**The docks** (`world/cityport.js`). *"I almost think there should be almost like a container ship."* The quay on the east bank south of Third
+Street, three cranes, the *Ashfield Trader* alongside (92 m), a yard of containers behind, and Dock Road round it all, which traffic and patrols
+use. Down a ramp from the quay to the landing stage: six boats, as at Saltmouth, taken the same way. But for the few houses in
+Dock Road's way, every building in the city stands where it stood, and the garages and the stations: the new part takes no numbers from the
+map's own.
+
+**"I can imagine a fire is at a container yard. That'd be super cool."** One building fire in five with the docks in range is there, three in ten of
+those on the ship (`PORT_SHARE`, `SHIP_SHARE`); left to chance it was 40 buildings in 3,600. Nobody is trapped in a container, and none in the
+daily, where somebody always is. The engine from the station: at the yard in 89 s and out at 104, at the ship in 94 and 114.
+
+**The fire crew afloat** start at the stage, their engine on the quay. A river's banks are lined with the backs of houses, so afloat the side to
+the water burns, if nothing stands between: 2 calls of 24 were behind a house or a raised road with none of their windows in reach, so those 12
+buildings of 60 are left out. The boat said SALTMOUTH on its stern.
+
+**The police** after a car parked by the river, 75 s each place (`tests/riverchase.js`, which had stopped telling them where you are): 2 to 6 m
+from it at all four tried, none in the water; the old map, 3 to 6 m at five, and none. After a speedboat, the police boat was alongside in 30 s,
+and that was that.
+
+**Two players** on it, a fire boat and a friend who takes the police boat: each sees the other's boat, the car left on the stage and the fire.
+
+**START was cut in half** on a window 768 px high: the menu squeezed its own buttons to fit. It scrolls instead, and only
+down: on a phone a glow past the edge gave it 29 px sideways as well.
+
+**All five maps** run clean (`tests/allmaps.js`), the daily and a getaway both started by clicking through the menu. The docks add 1 to 3% to
+what is drawn. `tests/riverchase.js` before this said nobody ever reached you, on the old map as well: it was the rig.
+
+Still to do: two patrols can meet head on at a Kilnworth corner, and the engine on Wexbury's apron.

@@ -180,6 +180,9 @@ const SUNK_SHOWN = 4;
 // "The water shouldn't slow you down so much. Like when you're a fire engine or a car ... That's too much friction when you go
 // into the water." 2.0 took 86% of a car's speed a second in deep enough water; `window.__wadeDrag` to try others.
 const WADE_DRAG = 0.7;
+/** The view from behind under a bridge, afloat: this far under its deck, m, looked for this far round the camera, and let up 1 m for each
+ * ROOF_EASE m from its edge (camera3.roofAt). */
+const ROOF_CLEAR = 0.45, ROOF_RINGS = [0, 2.5, 5, 8, 12], ROOF_EASE = 5;
 /** The most a car that has come down hard is drawn up, m (Game._landedLift). */
 const LANDED_MAX = 1.2;
 const _wheelQ = new THREE.Quaternion(), _wheelUp = new THREE.Vector3();
@@ -741,7 +744,27 @@ class Game {
     if (typeof window !== 'undefined') window.addEventListener('contextmenu', (e) => { if (e.target && e.target.tagName === 'CANVAS') e.preventDefault(); });
     const replayBtn = typeof document !== 'undefined' && document.getElementById('replaybtn');
     if (replayBtn) replayBtn.addEventListener('click', () => this.toggleReplay());
-    this.camera3.groundAt = (x, z) => (this.sim.heightAt ? this.sim.heightAt(x, z) : this.groundAt(x, z));
+    // In a boat, or a car in the river, the bridge overhead is not the ground: the view from behind was thrown up on top of it
+    // (world/citygen.js `bedAt`). And kept under it: lower as it comes up to the deck, 1 m for every ROOF_EASE m, not all at once.
+    const afloat = () => { const p = this.player; return !!(p && p.spec && (p.spec.boat || p.wet)) && !window.__oldUnderBridge; };
+    this.camera3.groundAt = (x, z) => {
+      const map = this.world && this.world.__map;
+      if (map && map.bedAt && afloat()) return Math.max(map.bedAt(x, z), map.waterAt(x, z) ?? -Infinity);
+      return this.sim.heightAt ? this.sim.heightAt(x, z) : this.groundAt(x, z);
+    };
+    this.camera3.roofAt = (x, z) => {
+      const map = this.world && this.world.__map;
+      if (!map || !map.deckAt || !afloat()) return null;
+      let low = Infinity;
+      for (const r of ROOF_RINGS) {
+        for (let k = 0; k < (r ? 8 : 1); k++) {
+          const a = (k / 8) * Math.PI * 2, y = map.deckAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
+          // The quay and the landing stage are decks too, but stand in the water: nothing goes under them.
+          if (y > -Infinity && map.bedAt(x + Math.cos(a) * r, z + Math.sin(a) * r) < y - 1) low = Math.min(low, y - map.deckUnder - ROOF_CLEAR + r / ROOF_EASE);
+        }
+      }
+      return low < Infinity ? low : null;
+    };
     this.camera3.snapTo(this.player);
     this.pauseMenu = new PauseMenu(this);
 

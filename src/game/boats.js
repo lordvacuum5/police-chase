@@ -1,4 +1,6 @@
-// Boats, on a map with a sea (Saltmouth): "let's chuck in the boats ... fire boats, police boats".
+// Boats, on a map with a sea (Saltmouth) or a river with room for them (Ashfield): "let's chuck in the boats ... fire boats, police
+// boats", and "on the American map, there's a river ... make it so you can drive a boat underneath [the bridges]". Ashfield's are at the
+// port's landing stage (world/cityport.js), all six; a bridge over the river is not the ground there (`bedAt`, world/citygen.js).
 //
 // Moored alongside the harbour's arms (world/seasidetown.js planMoorings): "there should always be 3 or 4 boats ... on the not the pier
 // but the other bit, the jetty. If you make sure you can drive your car onto the jetty ... you should be able to get in those boats, like
@@ -8,7 +10,7 @@
 // Whose boat (boardRefusal): "make sure you can't get in police or fire ... boats ... but if you are the fire crew, then yeah, you can."
 // The getaway driver takes the launches and the speedboats; the police their boat, moored on the east arm; the fire crew the fire boat,
 // off the lifeboat station; the ambulance none. The fire crew can start afloat (wantsFireBoat), their engine parked by the lifeboat
-// station, and afloat their fires are by the water (_fireCalls).
+// station (Ashfield: the boats' office on the quay), and afloat their fires are by the water (_fireCalls).
 //
 // Afloat with the police after you, the police boat puts out from the harbour mouth and comes for you (POLICE_*): eyes on you while it
 // is near, and alongside you with you stopped for BUST_FOR s, you are caught. Police cars that drive into the sea after you flood
@@ -19,7 +21,7 @@
 // and you're stuck there for like 20 seconds, then a thing pops up saying respawn, and you respawn at the fireboat or police boat
 // station." Not wanted, the getaway driver's boat goes back to the jetty the same way.
 //
-// Not in the daily or a multiplayer game.
+// In a multiplayer game too, each boat known by its mooring (`b0`.. in its colour, net/session.js). Not in the daily.
 
 import * as THREE from 'three';
 import { boatSpec } from './vehicles.js';
@@ -54,8 +56,10 @@ const FIREBOAT_DOUSE = 0.8;
 const FIREBOAT_DOUSE_BUILDING = 0.14;
 /** Stuck against something: astern this long, s. */
 const BACK_FOR = 2.5;
-/** Aground -- no more than one corner of the hull in the water, under AGROUND_SLOW m/s -- this long, s: the way back offered. */
+/** Aground -- not all four corners of the hull in the water, and no more than STUCK_NEAR m got in all that time -- this long, s: the way
+ * back offered. */
 const STUCK_FOR = 20;
+const STUCK_NEAR = 3;
 const AGROUND_SLOW = 1.5;
 /** The fire crew afloat: fires by the water, within this of somewhere the boat can lie, m. The water near enough the land, m; the grid
  * it is looked for on, m; how deep for the boat, m. */
@@ -67,6 +71,8 @@ const SHORE_DEEP = 1.0;
 const SHORE_FACING = 0.6;
 /** shoreFor: how many of those it tries, nearest first; the monitor's nozzle over the water, m (the fire boat's, measured: 2.1). */
 const BOAT_SPOT_TRIES = 10, NOZZLE_UP = 2.1;
+/** Afloat on a river, only fires this much of whose windows the monitor can reach from the water. */
+const BOAT_REACHES = 0.8;
 /** Two boats at one mooring lie this far apart, m (Boats._berth). Every REMOOR s, a mooring whose boat has gone with its player gets another. */
 const BERTH = 11, REMOOR = 4;
 /** A multiplayer guest's fire engine, left by the lifeboat station for the fire boat, this much further up for each crew before them, m. */
@@ -112,8 +118,12 @@ export class Boats {
     const spots = map && map.boatSpots;
     if (!spots || !map.waterAt || game.daily || game.runner || window.__noBoats) return;
     Vehicle.waterAt = map.waterAt;
+    // On the fire boat's stern: it said SALTMOUTH on Ashfield's river.
+    this.port = game.mapDef ? game.mapDef.name.replace(' City', '') : undefined;
     // Which corners of a hull are on the ground (physics/vehicle.js _boatPass).
-    Vehicle.groundAt = game.sim.heightAt;
+    // The bed under them, where the map tells it from the bridges over them.
+    this.ground = map.bedAt && !window.__oldUnderBridge ? map.bedAt : game.sim.heightAt;
+    Vehicle.groundAt = this.ground;
     this.map = map;
     this.mouth = map.harbourMouth || null;
     this.spots = spots;
@@ -204,7 +214,7 @@ export class Boats {
   _make(kind, x, z, heading, police = false, paint = undefined) {
     const g = this.game, level = this.map.waterAt(x, z);
     if (level === null) return null;
-    const mesh = boatModel(kind, paint);
+    const mesh = boatModel(kind, paint, this.port);
     const v = g.createVehicle('offroad', 'offroad', { x, y: level + 0.4, z }, heading, { spec: boatSpec(kind), police, mesh });
     if (!v) return null;
     v.specKey = kind === 'police' ? 'policeboat' : kind === 'fire' ? 'fireboat' : kind;
@@ -233,7 +243,7 @@ export class Boats {
       if (this.fireBoat === took) this.fireBoat = null;
     }
     const g = this.game;
-    const v = g.createVehicle('offroad', 'offroad', { x: car.x, y: car.y, z: car.z }, 0, { spec: boatSpec(kind), police, mesh: boatModel(kind, paint), remote: true });
+    const v = g.createVehicle('offroad', 'offroad', { x: car.x, y: car.y, z: car.z }, 0, { spec: boatSpec(kind), police, mesh: boatModel(kind, paint, this.port), remote: true });
     if (!v) return null;
     v.specKey = car.kind;
     v.isBoat = kind;
@@ -244,12 +254,18 @@ export class Boats {
   update(dt) {
     if (!this.map) return;
     const g = this.game;
-    if (this._boatStart) { this._boatStart = false; this._intoFireBoat(); }
+    if (this._boatStart) {
+      this._boatStart = false;
+      this._intoFireBoat();
+      // Worked out now, not at the first call: up to 0.4 s of it, on a river.
+      if (this.map.waterLine && g.emergency && !g.emergency.mirror) this._waterside();
+    }
     const p = g.player;
     // Boats nobody is in lie still, their lamps off. The police boat is a police car with the police in it, and only then.
     for (const v of this.boats) {
       if (v.removed) continue;
-      if (v !== p) { v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 0 }); v.sirenOn = false; }
+      // Held (both brakes, Vehicle._boatPass), as a boat on its ropes: one nudged off its mooring went 100 m down the river.
+      if (v !== p) { v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 }); v.sirenOn = false; }
       if (v.isBoat === 'police') v.isPolice = v === p;
     }
     this._monitor(dt);
@@ -309,7 +325,9 @@ export class Boats {
   }
 
   /**
-   * Aground: no more than one corner of the hull in the water, barely moving, STUCK_FOR s. The police's or the fire crew's boat: the
+   * Aground: not all in the water and getting nowhere, STUCK_FOR s. It was one corner in the water at most, and slow: nose up on the
+   * bank of Ashfield's river the stern's two stay in, and rocking it back and forth, as anybody would, started the count again. A launch
+   * sat there 36 s, half a metre from where it stuck, with nothing offered (`window.__oldAground`). The police's or the fire crew's boat: the
    * way back to its station offered (a button, and R). The getaway driver's, wanted: nothing, the police are coming. Not wanted: back
    * to the jetty, the same way.
    */
@@ -318,8 +336,17 @@ export class Boats {
     const boat = p && p.isBoat && this.boats.includes(p) && !g.outcome ? p : null;
     if (!boat) { this._stuck = 0; this._offer(null); return; }
     const wet = p.boatWet || 0, speed = p.speed || 0;
-    if (wet <= 1 && speed < AGROUND_SLOW) this._stuck += dt;
-    else if (wet >= 3 || speed > AGROUND_SLOW * 2) { this._stuck = 0; this._toldAground = false; }
+    if (window.__oldAground) {
+      if (wet <= 1 && speed < AGROUND_SLOW) this._stuck += dt;
+      else if (wet >= 3 || speed > AGROUND_SLOW * 2) { this._stuck = 0; this._toldAground = false; }
+    } else {
+      const s = this._stuckAt;
+      if (!s || wet >= 4 || Math.hypot(p.position.x - s.x, p.position.z - s.z) > STUCK_NEAR) {
+        this._stuckAt = { x: p.position.x, z: p.position.z };
+        this._stuck = 0;
+        this._toldAground = false;
+      } else this._stuck += dt;
+    }
     if (this._stuck < (window.__stuckFor || STUCK_FOR)) { this._offer(null); return; }
     const station = p.isBoat === 'police' || p.isBoat === 'fire';
     if (!station && g.heat && g.heat.value > 0) {
@@ -387,8 +414,11 @@ export class Boats {
       if (near && near.length) {
         em._buildingList = () => near;
         em._forestSite = () => null;
+        // On the side to the water, where that is not the side to the road, and everybody putting it out is afloat.
+        const roadside = em._frontOf;
+        if (this._allAfloat()) em._frontOf = (b) => this._waterFace(b) || roadside.call(em, b);
         let ok = false;
-        try { ok = startFire(null, big, 'building', [60, Infinity]); } finally { delete em._buildingList; delete em._forestSite; }
+        try { ok = startFire(null, big, 'building', [60, Infinity]); } finally { delete em._buildingList; delete em._forestSite; delete em._frontOf; }
         if (ok) return true;
       }
       return startFire(at, big, kind, range);
@@ -401,6 +431,22 @@ export class Boats {
    * could be reached (tests/boats.js). On the seafront the road is between the houses and the sea.
    */
   _waterside() {
+    // A river's banks are lined with the backs of houses, their fronts on the next street: on Ashfield's, one building in all of it burnt
+    // on the side to the water. There, with every crew afloat, the side to the water burns.
+    if (this.map.waterLine && this._allAfloat()) {
+      // And with nothing between: of 24 calls, 2 were behind a house or a raised road, none of their windows in reach, and 2 partly so.
+      if (!this._wback) {
+        const em = this.game.emergency;
+        this._wback = em._buildingList().filter((b) => {
+          const face = this._waterFace(b);
+          if (!face) return false;
+          const f = { ...em._buildingPlan(b, face), face };
+          this.shoreFor(f);
+          return f._boatReach === undefined || f._boatReach >= f.slots.length * BOAT_REACHES;
+        });
+      }
+      return this._wback;
+    }
     if (this._wside) return this._wside;
     const em = this.game.emergency, shore = this._shore || (this._shore = this._findShore());
     const all = em._buildingList();
@@ -411,6 +457,31 @@ export class Boats {
       return !!(face && this._facing(face));
     });
     return this._wside;
+  }
+
+  /** Is every fire crew in the game in a fire boat? */
+  _allAfloat() {
+    const g = this.game, p = g.player;
+    if (g.service && g.service.kind === 'fireengine' && p && p.isBoat !== 'fire') return false;
+    return ![...(g.netCars || [])].some(([id, v]) => !String(id).startsWith(AI_ID) && !v.removed && v.isService === 'fireengine');
+  }
+
+  /** The side of building `b` with water in front of it the fire boat can get to, nearest to it; its road the nearest. Null if none. */
+  _waterFace(b) {
+    const em = this.game.emergency, shore = this._shore || (this._shore = this._findShore());
+    if (b.ship) return em._shipFace(b, -1);
+    const r = SHORE_FIRE + Math.max(b.hx, b.hz);
+    if (!shore.some((s) => Math.abs(s.x - b.x) < r && Math.abs(s.z - b.z) < r)) return null;
+    const road = em._frontOfRoad(b), c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    if (!road) return null;
+    let best = null, bd = Infinity;
+    for (const [a, bb] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = a * c + bb * s, nz = -a * s + bb * c, off = a ? b.hx : b.hz, half = a ? b.hz : b.hx;
+      const f = { nx, nz, tx: -nz, tz: nx, fx: b.x + nx * off, fz: b.z + nz * off, half, road: road.road };
+      const q = this._facing(f), d = q ? dist2(q.x, q.z, f.fx, f.fz) : Infinity;
+      if (d < bd) { bd = d; best = f; }
+    }
+    return best;
   }
 
   /** The water in front of a building's side (within SHORE_FACING of straight out from it, SHORE_FIRE m), nearest first. */
@@ -436,7 +507,7 @@ export class Boats {
     const list = f.face && f.face.nx !== undefined ? this._facingAll(f.face) : [];
     const sv = this.game.service, at = this.map.waterAt;
     let best = list[0] || null;
-    if (list.length > 1 && sv && sv._landing && f.slots && f.slots.length && !window.__oldBoatSpot) {
+    if (list.length && sv && sv._landing && f.slots && f.slots.length && !window.__oldBoatSpot) {
       const o = new THREE.Vector3();
       let bestN = -1;
       try {
@@ -452,6 +523,7 @@ export class Boats {
           if (n > bestN) { bestN = n; best = s; }
           if (n === f.slots.length) break;
         }
+        f._boatReach = bestN;
       } finally { delete sv._nozzle; }
     }
     f._boatSpot = best || this.shoreNear(f.x, f.z);
@@ -478,15 +550,24 @@ export class Boats {
    * the grid: not the reservoir up the mountain), with land within SHORE_NEAR m.
    */
   _findShore() {
-    const at = this.map.waterAt, H = this.game.sim.heightAt, step = SHORE_STEP, half = EDGE_FACE - 30;
+    const at = this.map.waterAt, H = this.ground, step = SHORE_STEP, half = EDGE_FACE - 30;
     const n = Math.floor((half * 2) / step) + 1;
     const floats = (x, z) => { const lv = at(x, z); return lv !== null && H(x, z) < lv - SHORE_DEEP; };
     const home = (this.fireBoat && this.fireBoat.home) || (this.spots && this.spots[0]);
     if (!home) return [];
     const seen = new Uint8Array(n * n), out = [];
     let x0 = Math.round((home.x + half) / step), z0 = Math.round((home.z + half) / step);
-    // The mooring's own cell may be shallow: the nearest one that floats.
+    // The mooring's own cell may be shallow, or the quay: the nearest one that floats, out to sea first.
     for (let r = 0; r < 4 && !floats(x0 * step - half, z0 * step - half); r++) z0++;
+    if (!floats(x0 * step - half, z0 * step - half)) {
+      let bd = Infinity, bi = x0, bj = z0;
+      const ci = Math.round((home.x + half) / step), cj = Math.round((home.z + half) / step);
+      for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
+        const d = dist2(i * step - half, j * step - half, home.x, home.z);
+        if (d < bd && floats(i * step - half, j * step - half)) { bd = d; bi = i; bj = j; }
+      }
+      x0 = bi; z0 = bj;
+    }
     const q = [[x0, z0]];
     seen[x0 * n + z0] = 1;
     while (q.length) {
@@ -556,9 +637,17 @@ export class Boats {
   _launch() {
     const g = this.game, p = g.player, at = this.map.waterAt;
     let best = null, bs = -Infinity;
+    const tries = [];
     for (let k = 0; k < 40; k++) {
       const a = (k / 40) * Math.PI * 2, r = POLICE_FROM + (k % 4) * 40;
-      const x = p.position.x + Math.cos(a) * r, z = p.position.z + Math.sin(a) * r;
+      tries.push({ x: p.position.x + Math.cos(a) * r, z: p.position.z + Math.sin(a) * r });
+    }
+    // On a river, up and down it: a ring round you is nearly all dry land.
+    for (const q of this.map.waterLine || []) {
+      const d = dist2(q.x, q.z, p.position.x, p.position.z);
+      if (d > POLICE_FROM && d < POLICE_FROM + 260) tries.push(q);
+    }
+    for (const { x, z } of tries) {
       if (at(x, z) === null || !this._open(x, z, 6)) continue;
       const seen = g.seenByAnyone && g.seenByAnyone({ x, y: at(x, z), z });
       const m = this.mouth ? -Math.hypot(x - this.mouth.x, z - this.mouth.z) : 0;
@@ -579,7 +668,7 @@ export class Boats {
 
   /** Deep enough water all round (x, z) within r. */
   _open(x, z, r) {
-    const at = this.map.waterAt, ground = this.game.sim.heightAt;
+    const at = this.map.waterAt, ground = this.ground;
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, lv = at(px, pz);
       if (lv === null || ground(px, pz) > lv - 1.2) return false;
@@ -591,14 +680,16 @@ export class Boats {
     const g = this.game, v = this.police, p = g.player;
     const dx = p.position.x - v.position.x, dz = p.position.z - v.position.z, d = Math.hypot(dx, dz);
     // Steer at you, and off the land: of three lines ahead, the one with water furthest along it nearest your way.
-    const want = Math.atan2(dx, dz), now = Math.atan2(v.forward.x, v.forward.z);
+    // Round a river's bends by the river (world/citygen.js waterWay).
+    const way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, p.position.x, p.position.z) : p.position;
+    const want = Math.atan2(way.x - v.position.x, way.z - v.position.z), now = Math.atan2(v.forward.x, v.forward.z);
     let aim = want, bestClear = -1;
     for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
       const a = want + off;
       let clear = 0;
       for (let s = 6; s <= LOOK; s += 5) {
         const x = v.position.x + Math.sin(a) * s, z = v.position.z + Math.cos(a) * s, lv = this.map.waterAt(x, z);
-        if (lv === null || g.sim.heightAt(x, z) > lv - 0.9) break;
+        if (lv === null || this.ground(x, z) > lv - 0.9) break;
         clear = s;
       }
       if (clear > bestClear + 4) { bestClear = clear; aim = a; }
@@ -641,11 +732,11 @@ export class Boats {
  * which took a boat from 42-77 draws (twice that with its shadow) to 11-16. `window.__rawBoats` for the models as they come.
  */
 const MODELS = new Map();
-function boatModel(kind, paint) {
+function boatModel(kind, paint, port) {
   const key = kind === 'police' || kind === 'fire' ? kind : `${kind}:${paint}`;
   let m = MODELS.get(key);
   if (!m) {
-    const raw = kind === 'police' ? policeBoatModel() : kind === 'fire' ? fireBoatModel()
+    const raw = kind === 'police' ? policeBoatModel() : kind === 'fire' ? fireBoatModel(port)
       : kind === 'speedboat' ? speedboatModel(paint) : launchModel(paint);
     m = window.__rawBoats ? raw : bake(raw);
     m.userData.lamps = beaconLamps(m);

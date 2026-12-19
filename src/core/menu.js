@@ -752,7 +752,7 @@ function buildModes(onPick) {
         const joinMap = flow.how === 'join' ? mapById(session.map) : null;
         const noBoat = joinMap && !joinMap.boats ? `Not on ${joinMap.name}` : '';
         tile('FIRE ENGINE', 'fire', 'On the roads', () => { setFireVehicle('engine'); go(then); }, { colour: ACCENT.fire[0], cls: fireVehicle() === 'engine' ? 'on' : '' });
-        tile('FIRE BOAT', 'boat', 'From the water · Saltmouth', () => { setFireVehicle('boat'); go(then); }, { colour: ACCENT.fire[0], off: noBoat, cls: fireVehicle() === 'boat' ? 'on' : '' });
+        tile('FIRE BOAT', 'boat', `From the water · ${MAPS.filter((m) => m.boats && !m.hidden).map((m) => m.name.replace(' City', '')).join(', ')}`, () => { setFireVehicle('boat'); go(then); }, { colour: ACCENT.fire[0], off: noBoat, cls: fireVehicle() === 'boat' ? 'on' : '' });
         return;
       }
       const police = dept === 'police';

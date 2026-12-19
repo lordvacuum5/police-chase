@@ -71,6 +71,9 @@ const ORANGE = 0.355, ORANGE_TOP = [0.68, 0.5], ORANGE_PULL = [0.95, 0.85];
 /** A corner of the hull this near the ground under it, m, is on it (Vehicle.groundAt, set by game/boats.js). */
 const BOAT_TOUCH = 0.15;
 const BOAT_SINK = window.__oldBoatSit ? 0.35 : 0.6, BOAT_DAMP = 3.2, BOAT_THRUST = 6.5, BOAT_DRAG = 0.012, BOAT_KEEL = 1.6, BOAT_TURN = 1.1, BOAT_YAW_DAMP = 1.4;
+/** What the rudder hard over costs in way, as a share of BOAT_DRAG's own kind. At none a boat flat out could not be turned round in
+ *  Ashfield's river: it needed 48 m, and the river is 48 m. (tests/river.js turning) */
+const BOAT_HELM = 0.028;
 const BEND_ORANGE = 0.35, WRECK_TOP_LAST = 0.24, WRECK_TORQUE = 0.6;
 const WRECK_SPLUTTER_BENT = 1.4;
 /** Coasting off every pedal: none of the player's lift-off drag (Vehicle._liftOff) on a downhill this steep (sine). */
@@ -756,7 +759,8 @@ export class Vehicle {
       const held = (c.handbrake || 0) >= 0.5 && (c.brake || 0) >= 0.5 && !((c.throttle || 0) > 0) && !window.__oldBoatPark;
       const push = held ? 0 : ((c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45)) * (this.spec.boatPush || 1) * prop;
       if (held) b.addForce({ x: -lv.x * m * 1.5, y: 0, z: -lv.z * m * 1.5 }, true);
-      const dragF = BOAT_DRAG * along * Math.abs(along), dragS = BOAT_KEEL * side;
+      const helm = (window.__boatHelm ?? BOAT_HELM) * (c.steer || 0) * (c.steer || 0);
+      const dragF = (BOAT_DRAG + helm) * along * Math.abs(along), dragS = BOAT_KEEL * side;
       const fx = f.x * (push - dragF) - l.x * dragS, fz = f.z * (push - dragF) - l.z * dragS;
       b.addForce({ x: fx * m, y: 0, z: fz * m }, true);
       // The rudder: more with way on, reversed going astern. And the yaw it has, damped, and the roll and pitch.

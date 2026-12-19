@@ -28,7 +28,12 @@ import { dist2 } from '../util/math.js';
 import { session } from '../net/session.js';
 import { GROUP, groups, raycast } from '../physics/world.js';
 
-const FIRE_NAME = { building: 'Building fire', car: 'Car fire' };
+const FIRE_NAME = { building: 'Building fire', car: 'Car fire', yard: 'Container fire', ship: 'Ship on fire' };
+/** A fire's name: Ashfield's containers and ship by where they are (world/citygen.js portAt), a guest's game knows no more than that. */
+function fireName(g, f) {
+  const map = g.world && g.world.__map;
+  return FIRE_NAME[(f.kind === 'building' && map && map.portAt && map.portAt(f.x, f.z)) || f.kind] || 'Forest fire';
+}
 /** The first call this long after starting, s; the next this long after the last is done. */
 const CALL_FIRST = 15;
 const CALL_EVERY = [30, 55];
@@ -263,7 +268,7 @@ export class ServiceMode {
       this._called = f;
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
-        const what = FIRE_NAME[f.kind] || 'Forest fire';
+        const what = fireName(g, f);
         if (f.kind === 'plane') g.hud.notice('MAJOR INCIDENT', `Plane down ${g.roadName({ x: f.x, z: f.z })}, wreckage alight. Every crew is going: get there and put it out.`, 9);
         else if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
         else g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
@@ -948,7 +953,7 @@ export class ServiceMode {
       // "There's no option to give the fire to another fire engine." And "occasionally ... another fire ... they're not ready to take
       // the fire yet because they're still dealing with the other fire": with no engine back at the station, it is yours.
       const free = g.emergency ? g.emergency.freeEngines().length : 0;
-      el.querySelector('.what').textContent = `${FIRE_NAME[c.f.kind] || 'Forest fire'} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
+      el.querySelector('.what').textContent = `${fireName(g, c.f)} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
       el.querySelector('.far').textContent = free ? `Take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
         : `The other engines are still out at the last one`;
       pass.disabled = !free;

@@ -214,6 +214,7 @@ export function addVerges(game, blocks = null) {
     if (surf(x, z) !== 0) return false;
     // Nor on the railway's sleepers or the dirt tracks, which the grip grid calls grass.
     if (map.clearAt && map.clearAt(x, z)) return false;
+    if (map.bareAt && map.bareAt(x, z)) return false;
     if (quarry && (x - quarry.x) * (x - quarry.x) + (z - quarry.z) * (z - quarry.z) < qr * qr) return false;
     if (nearRoad(x, z)) return false;
     if (onDrive(x, z)) return false;
