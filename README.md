@@ -13452,6 +13452,11 @@ windows in the water's reach on every map, not only on a river (`boats.js _canRe
 goes: 6 of 6 out at Saltmouth, 5 of 5 at Ashfield, in 6 s at most. (That rig first said none went out: it draws nothing, so the boat's model,
 and the nozzle on it, stayed in the middle of the map.)
 
+**No boats for the runner, for now (2026-12-19).** *"If I get into a boat on 1 to level 6, they basically just can't bust me. I can just
+basically drive around forever. So just make it so when you're the fugitive, you can't get into boats at the moment. Make it easy to change
+back."* `RUNNER_BOATS` in `game/boats.js`, false; true puts them back. F by one says they are locked up. The police's and the fire crew's are
+as they were. Still to do, another time: police that can bust you afloat, at every wanted level.
+
 **The models.** *"Generate prompts for the police and fireboats ... two different variants of like civilian boats."* Written by chat
 Claude from `docs/boat-prompts.md` and dropped in as they came (`game/boatmodels.js`): a police RIB in navy and blue-and-yellow
 checks, a red fire boat with FIRE RESCUE down its sides and a monitor on its foredeck, a wooden-decked harbour launch and an open

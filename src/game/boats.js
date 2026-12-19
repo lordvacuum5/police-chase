@@ -92,13 +92,20 @@ export function boatSide(g) {
   return g.soloPolice || g.netChaser ? 'police' : 'runner';
 }
 
+/**
+ * May the runner take a boat? Off for now: "if I get into a boat on 1 to level 6, they basically just can't bust me. I can just basically
+ * drive around forever. So just make it so when you're the fugitive, you can't get into boats at the moment. Make it easy to change back."
+ * To change back: true. (The police and the fire crew have theirs either way. `window.__runnerBoats` is the same, for the rigs.)
+ */
+const RUNNER_BOATS = false;
+
 /** Why you may not take this boat, or null if you may. */
 export function boardRefusal(g, v) {
   const side = boatSide(g), k = v && v.isBoat;
   if (!k) return null;
   if (k === 'police') return side === 'police' ? null : 'That is the police boat';
   if (k === 'fire') return side === 'fire' ? null : 'That is the fire boat';
-  if (side === 'runner') return null;
+  if (side === 'runner') return (window.__runnerBoats ?? RUNNER_BOATS) ? null : 'The boats are locked up for now';
   return side === 'police' ? 'Yours is the police boat' : side === 'fire' ? 'Yours is the fire boat' : 'No boat for the ambulance';
 }
 

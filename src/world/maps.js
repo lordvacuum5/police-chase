@@ -16,7 +16,7 @@ export const MAPS = [
     tag: 'Big city · Motorway · River',
     blurb: 'The biggest map: towers downtown, a river through the middle crossed by '
          + 'bridges, the hilly streets of Ashfield Heights, suburbs of cul-de-sacs, '
-         + 'docks with a container ship and boats to take, a raised motorway with slip '
+         + 'docks with a container ship and boats, a raised motorway with slip '
          + 'roads, and a three-lane ring round it all. Stay in the river too long and the engine floods.',
     // 3 km across: Wexbury and Haldon Vale are 2 km (world/common.js setWorldSize).
     half: 1500,
