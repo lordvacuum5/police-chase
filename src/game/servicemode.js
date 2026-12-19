@@ -54,7 +54,7 @@ const STILL = 1.6;
 const HOSE_MIN = 6;
 const HOSE_MAX = 46;
 /** From the fire boat (game/boats.js), its monitor: further, the fire being ashore and the boat on the water. */
-const BOAT_HOSE_MAX = 80;
+const BOAT_HOSE_MAX = 110;
 // 0.5 lost to a small fire (ten squares, each catching again at 1/6 a second): sprayed on the nearest square for 35 s, it grew.
 // 1.6 over 6.5 m (and a third as much 3.5 m beyond) had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s,
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.

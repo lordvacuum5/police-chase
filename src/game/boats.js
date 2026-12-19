@@ -71,8 +71,11 @@ const SHORE_DEEP = 1.0;
 const SHORE_FACING = 0.6;
 /** shoreFor: how many of those it tries, nearest first; the monitor's nozzle over the water, m (the fire boat's, measured: 2.1). */
 const BOAT_SPOT_TRIES = 10, NOZZLE_UP = 2.1;
-/** Afloat on a river, only fires this much of whose windows the monitor can reach from the water. */
-const BOAT_REACHES = 0.8;
+/**
+ * Afloat, only fires this much of whose windows the monitor can reach from the water, and none of them higher over it than this, m: "I
+ * found it really hard to put out a fire because it was so high up ... too far away, too high up on a building. I couldn't actually reach it."
+ */
+const BOAT_REACHES = 0.8, BOAT_HIGH = 16;
 /** Two boats at one mooring lie this far apart, m (Boats._berth). Every REMOOR s, a mooring whose boat has gone with its player gets another. */
 const BERTH = 11, REMOOR = 4;
 /** A multiplayer guest's fire engine, left by the lifeboat station for the fire boat, this much further up for each crew before them, m. */
@@ -437,13 +440,7 @@ export class Boats {
       // And with nothing between: of 24 calls, 2 were behind a house or a raised road, none of their windows in reach, and 2 partly so.
       if (!this._wback) {
         const em = this.game.emergency;
-        this._wback = em._buildingList().filter((b) => {
-          const face = this._waterFace(b);
-          if (!face) return false;
-          const f = { ...em._buildingPlan(b, face), face };
-          this.shoreFor(f);
-          return f._boatReach === undefined || f._boatReach >= f.slots.length * BOAT_REACHES;
-        });
+        this._wback = em._buildingList().filter((b) => this._canReach(b, this._waterFace(b)));
       }
       return this._wback;
     }
@@ -454,9 +451,19 @@ export class Boats {
       const r = SHORE_FIRE + Math.max(b.hx, b.hz);
       if (!shore.some((s) => Math.abs(s.x - b.x) < r && Math.abs(s.z - b.z) < r)) return false;
       const face = em._frontOf ? em._frontOf(b) : null;
-      return !!(face && this._facing(face));
+      return !!(face && this._facing(face)) && (!!window.__oldBoatHigh || this._canReach(b, face));
     });
     return this._wside;
+  }
+
+  /** Can a fire on side `face` of building `b` be put out from the water: near enough, low enough, nothing in the way? */
+  _canReach(b, face) {
+    if (!face) return false;
+    const f = { ...this.game.emergency._buildingPlan(b, face), face }, s = this.shoreFor(f);
+    if (f._boatReach !== undefined && f._boatReach < f.slots.length * BOAT_REACHES) return false;
+    if (window.__oldBoatHigh || !s) return true;
+    const w = this.map.waterAt(s.x, s.z) ?? 0;
+    return f.slots.every((t) => t.y - w <= BOAT_HIGH);
   }
 
   /** Is every fire crew in the game in a fire boat? */

@@ -95,3 +95,36 @@ export async function beach({ kind = 'launch', kph = 30, secs = 10, back = 8, x 
   }
   return { waterline: cz, up, after: +(cz - p.position.z).toFixed(1), rows };
 }
+
+/**
+ * Fires the fire boat is called to, put out from where the route takes it (`pc.side` fire, `pc.fireVehicle` boat): how high over the
+ * water, how far off, how long with the hose on whatever burns nearest, and whether it went out. "It was so high up ... I couldn't reach it."
+ */
+export async function putOut(n = 5, secs = 70) {
+  const G = g(), em = G.emergency, sv = G.service, B = G.boats, rows = (window.__res = []);
+  window.__noIdleCam = true; window.__putDone = false;
+  if (G.planeCrash) G.planeCrash.update = () => {};
+  em.planeComing = () => false;
+  for (let i = 0; i < 600 && G.player.isBoat !== 'fire'; i++) G._update(1 / 60);     // aboard
+  if (G.player.isBoat !== 'fire') { rows.push('not aboard'); window.__putDone = true; return rows; }
+  const p = G.player;
+  const aim = sv._aimHose;
+  for (let k = 0; k < n; k++) {
+    if (em.fire) em.fire = null;
+    if (!em.startFire()) { rows.push('no fire'); continue; }
+    const f = em.fire, s = B.shoreFor(f), w = B.map.waterAt(s.x, s.z) ?? 0;
+    const row = { kind: f.kind, high: f.slots && Math.round(Math.max(...f.slots.map((t) => t.y)) - w), far: Math.round(Math.hypot(s.x - f.x, s.z - f.z)), reach: f.slots && f._boatReach + '/' + f.slots.length, out: null };
+    p.teleport({ x: s.x, y: w + 0.4, z: s.z }, Math.atan2(f.x - s.x, f.z - s.z));
+    for (let i = 0; i < secs * 60; i++) {
+      sv._aimHose = function () { const c = em.nearestBurning(p.position.x, p.position.z, this.reach); this.aim = c ? { x: c.x, y: c.y ?? (G.groundAt(c.x, c.z)), z: c.z, wall: !c.roof && f.face ? { nx: f.face.nx, nz: f.face.nz } : null } : null; this.spraying = !!c; };
+      G._update(1 / 60);
+      // Nothing is drawn in here, and the nozzle is where the boat's model is: left in the middle of the map, so was the water.
+      p.view.position.copy(p.position); p.view.quaternion.copy(p.body.rotation());
+      if (!em.fire || em.fire !== f || em.fire.out) { row.out = +(i / 60).toFixed(0); break; }
+      if (i % 60 === 0) await new Promise((r) => setTimeout(r));
+    }
+    rows.push(row);
+  }
+  sv._aimHose = aim; window.__putDone = true;
+  return rows;
+}

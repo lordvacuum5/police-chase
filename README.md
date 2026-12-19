@@ -13444,6 +13444,14 @@ other 2. So the water the route goes to is the one, of the 10 nearest in front, 
 reaches most windows: 10 fires of 10 reached all over, 48-55 m off. A building fire on Saltmouth's front, called, accepted, left 20 s,
 then the route followed and the hose on it: out in 6 s.
 
+**Too high to reach (2026-12-19).** *"I found it really hard to put out a fire because it was so high up, like on the new map ... too far
+away, too high up on a building. I couldn't actually reach it."* The buildings behind the front stand up the hill: of Saltmouth's 39, 23 had
+windows more than 16 m over the sea, the worst 39 m; Ashfield had 14 of 60, the worst 22 m. Now none over 16 m (`BOAT_HIGH`), and 80% of the
+windows in the water's reach on every map, not only on a river (`boats.js _canReach`, `window.__oldBoatHigh`): 12 buildings left at Saltmouth,
+44 at Ashfield. The monitor throws 110 m, was 80. `tests/boats.js putOut`, the hose on them as soon as they start, from where the route
+goes: 6 of 6 out at Saltmouth, 5 of 5 at Ashfield, in 6 s at most. (That rig first said none went out: it draws nothing, so the boat's model,
+and the nozzle on it, stayed in the middle of the map.)
+
 **The models.** *"Generate prompts for the police and fireboats ... two different variants of like civilian boats."* Written by chat
 Claude from `docs/boat-prompts.md` and dropped in as they came (`game/boatmodels.js`): a police RIB in navy and blue-and-yellow
 checks, a red fire boat with FIRE RESCUE down its sides and a monitor on its foredeck, a wooden-decked harbour launch and an open
