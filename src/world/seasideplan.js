@@ -149,10 +149,12 @@ export const SLAG = [{ x: 1430, z: 430, r: 58, h: 30 }, { x: 1455, z: 600, r: 62
 
 /**
  * Kilnworth's town: "make the town a bit more open, a bit more like the UK map. So it's kind of different to the other town." It was
- * seven straight rows of terraces 70 m apart, brick to the pavement; now five wide roads, `gap` apart, each bowed, the houses back from
+ * seven straight rows of terraces 70 m apart, brick to the pavement; now six wide roads, `gap` apart, each bowed, the houses back from
  * them in gardens with drives (world/seasidetown.js), and a green in the middle (GREEN).
  */
-export const KILN = { x0: 660, x1: 1170, z0: 800, rows: 5, gap: 105 };
+export const KILN = { x0: 635, x1: 1205, z0: 800, rows: 6, gap: 105 };     // "And maybe make it a touch bigger": was 660-1170, 5 rows
+/** In it, its edges' gardens and all. */
+export const inKilnworth = (x, z) => x > KILN.x0 - 25 && x < KILN.x1 + 35 && z > KILN.z0 - 20 && z < KILN.z0 + KILN.gap * (KILN.rows - 1) + 65;
 /** Kilnworth's green, between its high street and Chapel Street: no houses inside `r`. */
 export const GREEN = { x: 971, z: 957, r: 44 };
 
@@ -581,8 +583,8 @@ export function planRoads(rng) {
   add('Brickworks Lane', 'lane', 7, spline([P(893, 620), P(780, 621), P(690, 617), P(625, 612)], 6), 'works');
   add('Works Road', 'street', 9, spline([P(818, 250), P(960, 262), P(1080, 256), P(1170, 250)], 6), 'works');
   add('Slag Lane', 'track', 6, spline([P(1170, 250), P(1250, 262), P(1340, 285), P(1395, 330), P(1405, 372)], 5), 'slag');
-  // The town: five roads across the valley floor, three down it, the main road the high street.
-  const rowN = ['Furnace Street', 'Foundry Street', 'Union Street', 'Wesley Street', 'Albert Street'];
+  // The town: six roads across the valley floor, four down it, the main road the high street.
+  const rowN = ['Furnace Street', 'Foundry Street', 'Union Street', 'Wesley Street', 'Victoria Terrace', 'Albert Street'];
   // Each row from the one end street to a metre past the other (RoadGraph.stitchCrossings joins what crosses, not what touches): 6 m
   // past them, the junction was made at the row's end and the street bent 5 m over to it and back, and a patrol could not get round
   // the corner of it (tests/beat.js).

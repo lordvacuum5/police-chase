@@ -26,7 +26,7 @@ import { rippleNormals } from './citygen.js';
 import { placeStation, stationFlatten, stationSurfaces, buildStation, stationStop } from './station.js';
 import { Line, Placed } from './wexbury.js';
 import {
-  SEA, baseHeight, coastZ, seaward, seaEdgeX, beachAt, planRoads, planRail, railProfile, nearestK, STATIONS, TUNNEL, TUNNEL_Y, SHELF, EAST_PAD, vnoise,
+  SEA, baseHeight, coastZ, seaward, seaEdgeX, beachAt, planRoads, planRail, railProfile, nearestK, STATIONS, inKilnworth, TUNNEL, TUNNEL_Y, SHELF, EAST_PAD, vnoise,
   DAM, LAKE, lakeR, damGap, ridgeU, FELLS, GAP, SLAG, LOTS,
 } from './seasideplan.js';
 import { planWorks, buildWorks } from './seasideworks.js';
@@ -362,7 +362,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
       { name: 'Kilnworth Reservoir', x: LAKE.x, z: LAKE.z, r: 270 },
       { name: 'the steelworks', x: ctx.works.steel.x, z: ctx.works.steel.z, r: 210 },
       { name: 'the slag heaps', x: (SLAG[0].x + SLAG[1].x) / 2, z: (SLAG[0].z + SLAG[1].z) / 2, r: 150 },
-      { name: 'Kilnworth', x: 915, z: 1010, r: 330 },
+      { name: 'Kilnworth', x: 918, z: 1062, r: 385 },
       { name: 'the Black Carn', x: 100, z: -260, r: 460 },
       ...fells,
       { name: 'Kilnworth Vale', x: 1000, z: 0, r: 900 },
@@ -403,7 +403,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
       edges: graph.edges.filter((e) => !e.dead).length, passages: ctx.passages.length, top: Math.round(hgrid.max), eggs: [...eggs.names, ...works.names],
     },
     trafficCount: 30,
-    fogCull: ['roads', 'markings', 'kerbs', 'pavements', 'town', 'trees', 'road-wear', 'furniture', 'extras', 'railway', 'rocks'],
+    fogCull: ['roads', 'markings', 'kerbs', 'pavements', 'town', 'trees', 'road-wear', 'driveways', 'parked', 'furniture', 'extras', 'railway', 'rocks'],
     update: (game) => { water.userData.update(1 / 60); railway.update(game); dark.update(game); eggs.update(game); works.update(game); },
     step: (dt) => railway.step(dt),
     setNight: (on) => { railway.setNight(on); eggs.setNight(on); works.setNight(on); },
@@ -487,7 +487,7 @@ function paintSurfaces(ctx) {
   for (const e of graph.edges) {
     if (e.dead) continue;
     // Kilnworth's roads have a footway down both sides, and its high street through them a wide one.
-    const mid = e.points[e.points.length >> 1], inKiln = mid.x > 640 && mid.x < 1190 && mid.z > 780 && mid.z < 1300;
+    const mid = e.points[e.points.length >> 1], inKiln = inKilnworth(mid.x, mid.z);
     const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : e.tag === 'kiln' && e.name !== 'Station Road' ? 2.6 : e.tag === 'valley' && inKiln ? 4.5 : 0;
     if (!pave) continue;
     for (const s of e.segs) {

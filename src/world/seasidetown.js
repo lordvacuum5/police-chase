@@ -20,7 +20,7 @@ import { HILL_SINK } from './terrain.js';
 import { runsOf, footing, liftBuilder } from './wexbury.js';
 import { stationTrees } from './station.js';
 import { planDrive, layDrives, onDrive } from './drives.js';
-import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU, forestAt, FORESTS, GREEN } from './seasideplan.js';
+import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU, forestAt, FORESTS, GREEN, KILN, inKilnworth } from './seasideplan.js';
 
 function hash(x, z, k) {
   const s = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -190,8 +190,6 @@ const SHOP_NAMES = [
 ];
 /** Saltmouth's shops; Kilnworth's: the post office, the chemist's, and its own four. */
 const SEA_SHOPS = 16, KILN_SHOPS = [13, 15, 16, 17, 18, 19];
-/** Kilnworth's middle, its terraces and its high street through them. */
-export const inKilnworth = (x, z) => x > 640 && x < 1190 && z > 780 && z < 1300;
 
 function shopSigns(signs) {
   if (!signs.length || typeof document === 'undefined') return null;
@@ -971,8 +969,8 @@ export function buildTrees(ctx) {
   }
   for (const st of ctx.stations || []) for (const p of stationTrees(st)) addTreeT(ctx, b, pieces, p.x, p.z, rand(rng, 0.75, 1.0), true);
   // Kilnworth's gardens, and round the edge of its green.
-  for (let z = 785; z < 1260; z += 15) {
-    for (let x = 640; x < 1200; x += 15) {
+  for (let z = KILN.z0 - 15; z < KILN.z0 + KILN.gap * (KILN.rows - 1) + 40; z += 15) {
+    for (let x = KILN.x0 - 20; x < KILN.x1 + 30; x += 15) {
       const px = x + rand(rng, -5, 5), pz = z + rand(rng, -5, 5), gr = Math.hypot(px - GREEN.x, pz - GREEN.z);
       if (rng() < 0.42 || gr < GREEN.r - 9 || graph.overlapsRoad(px, pz, 2, 2, 0, 5.5) || onDrive(ctx.driveStrips, px, pz, 1.5)) continue;
       addTreeT(ctx, b, pieces, px, pz, rand(rng, 0.6, 0.95), true);

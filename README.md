@@ -13695,7 +13695,8 @@ the Black Carn is 522. It is 350 m over the highest ground now, where that is mo
 
 **Kilnworth.** *"Make the town a bit more open, a bit more like the UK map. So it's kind of different to the other town."* Seven straight
 rows of brick terraces 70 m apart are five wide bowed roads 105 m apart, houses back from them in gardens with drives and parked cars,
-trees, some of them rendered, a wide-pavemented high street and a green with the chapel on it.
+trees, some of them rendered, a wide-pavemented high street and a green with the chapel on it. *"And maybe make it a touch bigger"*: then a
+sixth road to the south (Victoria Terrace) and 60 m wider, 570 by 525 m.
 Patrols there, 80 s each by the green and by Mill Street (`tests/beat.js` beat, the game's own runaways off): 50 and 47 km/h, never stopped for nothing, 8.4 and
 6.6% of the time off the road, 1 knock and 0; the terraces were 32 km/h, 7%, 6.9%, 0 and up to 12% and 3.
 
