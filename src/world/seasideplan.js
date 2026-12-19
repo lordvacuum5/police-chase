@@ -488,13 +488,15 @@ export function planRoads(rng) {
   ROWS.forEach((r, i) => {
     const a0 = -0.95 + rand(-0.05, 0.05), a1 = 0.85 + rand(-0.05, 0.05);
     let parts = runs(arc(r, a0, a1), inTown);
+    // One way for the traffic, this row the one way and the next the other (game/traffic.js).
+    const way = i === ROWS.length - 1 ? {} : { oneWay: i % 2 ? -1 : 1 };
     for (const pts of parts) {
       // Broken here and there: an old town's rows do not all go through.
       if (i > 0 && i < ROWS.length - 1 && pts.length > 30 && rng() < 0.55) {
         const cut = Math.floor(rand(0.3, 0.7) * pts.length);
-        add(rowNames[i], 'lane', i === ROWS.length - 1 ? 7 : 5.6, pts.slice(0, cut - 3), 'town');
-        add(rowNames[i], 'lane', 5.6, pts.slice(cut + 3), 'town');
-      } else add(rowNames[i], 'lane', i === ROWS.length - 1 ? 7 : 5.6, pts, 'town');
+        add(rowNames[i], 'lane', i === ROWS.length - 1 ? 7 : 5.6, pts.slice(0, cut - 3), 'town', way);
+        add(rowNames[i], 'lane', 5.6, pts.slice(cut + 3), 'town', way);
+      } else add(rowNames[i], 'lane', i === ROWS.length - 1 ? 7 : 5.6, pts, 'town', way);
     }
   });
   // The spokes: lanes and steep cobbled alleys up the hill, from the Esplanade, each over a few rows.
@@ -510,7 +512,7 @@ export function planRoads(rng) {
     }
     for (const run of runs(pts, inTown)) {
       const steep = rng() < 0.45;
-      add(spokeNames[sn++ % spokeNames.length], steep ? 'alley' : 'lane', steep ? 4.6 : 5.6, run, 'town', { maxGrade: 0.15 });
+      add(spokeNames[sn++ % spokeNames.length], steep ? 'alley' : 'lane', steep ? 4.6 : 5.6, run, 'town', { maxGrade: 0.15, oneWay: sn % 2 ? 1 : -1 });
     }
   }
   // Fore Street: the way up from the harbour through the old town to the top, and on out to the Carn Road.
@@ -574,16 +576,30 @@ export function planRoads(rng) {
   add('Slag Lane', 'track', 6, spline([P(1170, 250), P(1250, 262), P(1340, 285), P(1395, 330), P(1405, 372)], 5), 'slag');
   // The terraces: straight rows across the valley floor, back streets down them, the main road the high street.
   const rowN = ['Furnace Street', 'Foundry Street', 'Coke Street', 'Union Street', 'Wesley Street', 'Victoria Terrace', 'Albert Street'];
+  // Each row from the one end street to a metre past the other (RoadGraph.stitchCrossings joins what crosses, not what touches): 6 m
+  // past them, the junction was made at the row's end and the street bent 5 m over to it and back, and a patrol could not get round
+  // the corner of it (tests/beat.js).
+  const bow = (k) => 2 - 2 * (2 * k / (KILN.rows - 1) - 1) ** 2;
+  const ends = [[], []], rows = [];
   for (let k = 0; k < KILN.rows; k++) {
-    const z = KILN.z0 + k * KILN.gap;
-    add(rowN[k], 'lane', 6.5, spline([P(KILN.x0 - 6, z + 2), P((KILN.x0 + KILN.x1) / 2, z - 2 + (k % 2) * 4), P(KILN.x1 + 6, z)], 6), 'kiln');
+    const z = KILN.z0 + k * KILN.gap, w = P(KILN.x0 + bow(k), z + 2), e = P(KILN.x1 + bow(k), z);
+    ends[0].push(w); ends[1].push(e);
+    const past = k === 0 || k === KILN.rows - 1 ? 0 : 1;
+    rows.push(spline([P(w.x - past, w.z), P((KILN.x0 + KILN.x1) / 2, z - 2 + (k % 2) * 4), P(e.x + past, e.z)], 6));
+    add(rowN[k], 'lane', 6.5, rows[k], 'kiln');
   }
-  const zEnd = KILN.z0 + KILN.gap * (KILN.rows - 1);
-  for (const [name, x] of [['Canal Street', KILN.x0], ['Mill Street', 780], ['Chapel Street', 1040], ['Engine Street', KILN.x1]]) {
-    add(name, 'lane', 6.5, spline([P(x, KILN.z0 - 6), P(x + 2, (KILN.z0 + zEnd) / 2), P(x, zEnd + 6)], 6), 'kiln');
+  // The row's z where a back street meets it.
+  const on = (row, x) => { const i = Math.max(1, row.findIndex((p) => p.x >= x)), a = row[i - 1], b = row[i]; return P(x, a.z + (b.z - a.z) * (x - a.x) / (b.x - a.x)); };
+  // By points between the rows, not at them: two lines that cross at a point of one of them are not seen to cross.
+  const side = (end, x, dz) => [end[0], ...rows.slice(1).map((r, i) => P(x + bow(i + 0.43), KILN.z0 + (i + 0.43) * KILN.gap + dz)), end[KILN.rows - 1]];
+  add('Canal Street', 'lane', 6.5, spline(side(ends[0], KILN.x0, 2), 6), 'kiln');
+  for (const [name, x] of [['Mill Street', 780], ['Chapel Street', 1040]]) {
+    const a = on(rows[0], x), b = on(rows[KILN.rows - 1], x);
+    add(name, 'lane', 6.5, spline([P(x, a.z - 1), P(x + 2, (a.z + b.z) / 2), P(x, b.z + 1)], 6), 'kiln');
   }
+  add('Engine Street', 'lane', 6.5, spline(side(ends[1], KILN.x1, 0), 6), 'kiln');
   // Over the railway on the level, to the goods yard.
-  add('Station Road', 'lane', 7, spline([P(KILN.x1 + 6, KILN.z0 + KILN.gap * 3), P(1250, 1012), P(1330, 1016), P(1420, 1020)], 6), 'kiln');
+  add('Station Road', 'lane', 7, spline([P(ends[1][3].x + 1, ends[1][3].z), P(1250, 1012), P(1330, 1016), P(1420, 1020)], 6), 'kiln');
 
   return roads;
 }

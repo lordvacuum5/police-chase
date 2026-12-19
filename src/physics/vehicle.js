@@ -59,6 +59,14 @@ const WRECK_TOP_BENT = 0.33;
  * `window.__oldBend` for before.
  */
 const BULL_SAVE = 0.7;
+/**
+ * Nor anything taken off the engine before the orange: "With the damage, it shouldn't slow you down or give any effect until it ... says
+ * into its orange ... and then it shouldn't be quite as fast." A crushed front held the top speed to FRONT_TOP, and cut out, from 3% of
+ * damage. Now from ORANGE (where the bar turns, hud.js), whatever is crushed, the top speed is held to ORANGE_TOP of top gear's and the
+ * engine pulls ORANGE_PULL of what it did: the first of each as it turns, the second (or what a crushed front is worth, if that is less)
+ * by the red (WRECK_FROM). No splutter before it either. `window.__oldDent` for before.
+ */
+const ORANGE = 0.355, ORANGE_TOP = [0.68, 0.5], ORANGE_PULL = [0.95, 0.85];
 /** Vehicle._boatPass: how deep the hull sits, m; its bob's damping; push, m/s^2 at full throttle; drag along and sideways; rudder. */
 /** A corner of the hull this near the ground under it, m, is on it (Vehicle.groundAt, set by game/boats.js). */
 const BOAT_TOUCH = 0.15;
@@ -1295,8 +1303,10 @@ export class Vehicle {
     if (this._splutterFor > 0) { this._splutterFor -= dt; return; }
     if (!this.zoned || window.__oldDamage) return;
     const front = this.zoneDamage('front'), wreck = this.wreckage;
+    if (this.damage < ORANGE && !window.__oldDent) return;
     if ((front < 0.08 && wreck <= 0) || this.controls.throttle < 0.3) return;
-    if (Math.random() < dt * Math.max(SPLUTTER_RATE * smoothstep(0.08, 0.6, front), (window.__oldPull ? WRECK_SPLUTTER : WRECK_SPLUTTER_BENT) * wreck)) {
+    const amber = window.__oldDent ? 1 : lerp(0.25, 1, smoothstep(ORANGE, WRECK_FROM, this.damage));
+    if (Math.random() < dt * Math.max(SPLUTTER_RATE * amber * smoothstep(0.08, 0.6, front), (window.__oldPull ? WRECK_SPLUTTER : WRECK_SPLUTTER_BENT) * wreck)) {
       this._splutterFor = SPLUTTER_FOR[0] + Math.random() * (SPLUTTER_FOR[1] - SPLUTTER_FOR[0]);
       this.splutterAt = performance.now();
     }
@@ -1719,13 +1729,17 @@ export class Vehicle {
       // worst. Not a lowered limiter: the gearbox never reached it to change up, and the car stayed in a low gear. Not more
       // drag: doubled, it took 2 km/h off; the cars here never reach the top that drag sets.
       const front = this.zoneDamage('front'), wreck = this.wreckage;
-      if (front > 0.03 || wreck > 0) {
+      const dent = !!window.__oldDent;
+      if (dent ? front > 0.03 || wreck > 0 : this.damage >= ORANGE) {
         const sp = this.spec, vTop = eng.redline * TAU / 60 / (sp.gears[sp.gears.length - 1] * sp.finalDrive) * sp.wheelRadius;
         const ft = window.__frontTop || FRONT_TOP;
         const last = window.__oldPull ? WRECK_TOP : window.__oldBend ? WRECK_TOP_BENT : WRECK_TOP_LAST;
-        const share = Math.min(front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1, lerp(1, last, wreck));
+        const crushed = front > 0.03 ? lerp(ft[0], ft[1], smoothstep(0.03, 0.6, front)) : 1;
+        const amber = smoothstep(ORANGE, WRECK_FROM, this.damage);
+        const share = Math.min(dent ? crushed : lerp(ORANGE_TOP[0], Math.min(ORANGE_TOP[1], crushed), amber), lerp(1, last, wreck));
         if (this.speed > vTop * share) engineTorque = Math.min(engineTorque, 0);
-        if (wreck > 0 && engineTorque > 0 && !window.__oldBend) engineTorque *= lerp(1, WRECK_TORQUE, wreck);
+        if (!dent && engineTorque > 0) engineTorque *= lerp(ORANGE_PULL[0], ORANGE_PULL[1], amber) * lerp(1, WRECK_TORQUE / ORANGE_PULL[1], wreck);
+        else if (wreck > 0 && engineTorque > 0 && !window.__oldBend) engineTorque *= lerp(1, WRECK_TORQUE, wreck);
       }
       if (this._splutterFor > 0 && engineTorque > 0) engineTorque = 0;
     } else engineTorque *= lerp(1, this.spec.wreckPower ?? 0.10, smoothstep(0.28, 1.0, this.damage));

@@ -81,6 +81,17 @@ const DRIFT_SLIP = 0.25;
 const TURN_BACK = 1.75;          // radians, about 100 degrees
 const TURN_BACK_EASE = 0.75;
 /**
+ * A road climbing this hard is one up a mountain, with a drop beside it (RoadGraph `maxGrade`, the map's own limit for it). On one: no
+ * cutting across the verge; a turn round at this, m/s, and only on ground that is there; and the ground itself no wall -- the uphill side
+ * of the Carn Road's hairpins read as one, braked for and steered away from, which is towards the drop.
+ */
+const STEEP_ROAD = 0.1, STEEP_TURN = 4;
+/** And bends under STEEP_BEND m of radius taken on this share of its grip: a patrol ran wide of the hairpins at 45 km/h on all of it. */
+const STEEP_BEND = 40, STEEP_SHARE = 0.62;
+/** How far ahead along one its bends are looked for, m, and the share of its grip any unit takes them on (Driver._bendAhead). */
+const BEND_LOOK = 75, BEND_GRIP = 0.8;
+const RAY_BUILT = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP), RAY_WALLS = groups(0xFFFF, GROUP.BUILDING);
+/**
  * How much of the rubber band's extra grip the driver counts on when it picks a
  * speed, once it is going quickly. The tyres get all of it; the difference is
  * margin. See _mu().
@@ -396,6 +407,17 @@ export class Driver {
      */
     this.pathSkip = PATH_SKIP;
     this.pathAdvance = 0;
+    /** On a mountain road (markRoad), and what the sweeps count there. */
+    this.onSteep = false;
+    this.nearSteep = false;
+    this.offEdge = 0;
+    this.bendCap = Infinity;
+    this._drop = Infinity;
+    this._markT = 0;
+    this._seesGround = RAY_GROUNDS;
+    this._seesSolid = RAY_SOLID;
+    /** A route that sets off behind the car is kept until it has turned round to it: a patrol, a fire engine (see _trackPath). */
+    this.holdRoute = false;
     /** The motorway it is on (ai/motorway.js), for a police car: set by its Officer. */
     this.motorway = null;
     this._mw = null;
@@ -548,6 +570,89 @@ export class Driver {
     this.crossTrack = 0;
   }
 
+  /** Four times a second: is it on a mountain road, and how far past the edge of it, m (`offEdge`)? See STEEP_ROAD. */
+  markRoad(graph, dt) {
+    this._markT -= dt;
+    if (this._markT > 0) return this.onSteep;
+    this._markT = 0.25;
+    const p = this.v.position, was = graph.queryY;
+    graph.queryY = p.y - 0.9;
+    const s = graph.nearestEdge(p.x, p.z, 40);
+    graph.queryY = was;
+    this.offEdge = s ? s.dist - s.edge.width * 0.5 : 40;
+    this.onSteep = !!s && graph.steepRoad(s.edge) && this.offEdge < 8 && !window.__oldSteepRoad;
+    this.laneHeld = !!graph.holdLane && !window.__oldBeat;
+    // Off it but by it, or up on the rock over a tunnel's mouth: still no place to cut across (Officer._keepToHill).
+    this.nearSteep = this.onSteep || (!!s && !window.__oldSteepRoad && this.offEdge < 40
+      && (graph.steepRoad(s.edge) || (s.edge.tunnel && this.offEdge > 3)));
+    const on = !!s && !window.__oldSteepRoad && (s.edge.maxGrade || 0) >= STEEP_ROAD && this.offEdge < 1.5;
+    this._seesGround = on ? RAY_BUILT : RAY_GROUNDS;
+    this._seesSolid = on ? RAY_WALLS : RAY_SOLID;
+    this.bendCap = this.onSteep && this.v.forwardSpeed > 4 ? this._bendAhead(graph, s) : Infinity;
+    return this.onSteep;
+  }
+
+  /**
+   * How fast it may be going now for the bends of the mountain road it is on, the next BEND_LOOK m of it, whatever it is driving at. A
+   * route knows its own corners (planSpeed); a unit going for you, or for a spot ahead of you, only saw open air at the end of the
+   * straight, and came into a hairpin at 60-80 km/h and off the outside of it.
+   */
+  _bendAhead(graph, snap) {
+    const v = this.v, mu = Math.min(this._mu(), 1.3), aB = this._stopAccel(mu * 9.81 * 0.6);
+    let e = snap.edge, s = snap.along, gone = 0, cap = Infinity;
+    const t0 = graph.pointAt(e, s);
+    let k = t0.tx * v.forward.x + t0.tz * v.forward.z >= 0 ? 1 : -1;
+    // Over 15 m at a time: a bend is drawn in straight bits up to 14 m long.
+    const h0 = Math.atan2(t0.tx * k, t0.tz * k), was = [h0, h0, h0];
+    while (gone < BEND_LOOK) {
+      s += k * 5; gone += 5;
+      if (s < 0 || s > e.length) {
+        // On over a join with one way on; a junction is the route's business.
+        const n = graph.nodes[k > 0 ? e.b : e.a], on = n ? n.edges.filter((id) => id !== e.id && !graph.edges[id].cut && !graph.edges[id].dead) : [];
+        if (on.length !== 1) break;
+        const over = k > 0 ? s - e.length : -s;
+        e = graph.edges[on[0]];
+        k = e.a === n.id ? 1 : -1;
+        s = k > 0 ? over : e.length - over;
+      }
+      const p = graph.pointAt(e, s), h = Math.atan2(p.tx * k, p.tz * k), turn = Math.abs(angleDelta(was.shift(), h));
+      was.push(h);
+      if (turn < 0.15) continue;
+      const vc = cornerSpeedLimit(Math.min(15, gone) / turn, mu * BEND_GRIP);
+      cap = Math.min(cap, Math.sqrt(vc * vc + 2 * aB * Math.max(0, gone - 15)));
+    }
+    return cap;
+  }
+
+  /** On a mountain road: how far the way it is travelling goes on before the ground falls away, m, up to `maxDist`. */
+  _dropAhead(maxDist) {
+    const v = this.v, at = v.sim && v.sim.terrainAt;
+    if (!at || !this.onSteep) return Infinity;
+    this._travelDir(_probe);
+    const nose = v.spec.dims.l * 0.5;
+    let was = at(v.position.x + _probe.x * nose, v.position.z + _probe.z * nose);
+    for (let s = 2; s <= maxDist; s += 2) {
+      const y = at(v.position.x + _probe.x * (nose + s), v.position.z + _probe.z * (nose + s));
+      if (was - y > 0.8) return s - 2;
+      was = y;
+    }
+    return Infinity;
+  }
+
+  /** How far from its nose (or its tail, `sgn` -1) the ground goes on, up to `maxDist` m, before it falls away or climbs like a bank. */
+  _groundRuns(maxDist, sgn = 1) {
+    const v = this.v, at = v.sim && v.sim.terrainAt;
+    if (!at || !this.onSteep) return maxDist;
+    const l = Math.hypot(v.forward.x, v.forward.z) || 1, fx = v.forward.x / l * sgn, fz = v.forward.z / l * sgn, nose = v.spec.dims.l * 0.5;
+    let was = at(v.position.x + fx * nose, v.position.z + fz * nose);
+    for (let s = 1; s <= maxDist; s++) {
+      const y = at(v.position.x + fx * (nose + s), v.position.z + fz * (nose + s));
+      if (Math.abs(y - was) > 0.4) return s - 1;
+      was = y;
+    }
+    return maxDist;
+  }
+
   get hasPath() { return this.path.length > 1; }
 
   /** Distance remaining along the current path, in metres; no further than past `enough`, where that is all that is asked. */
@@ -641,7 +746,12 @@ export class Driver {
     // The loop still has its job -- a waypoint behind the car has to be dropped,
     // or pure pursuit turns as hard as it can to get back to it -- so it keeps
     // skipping, just not past a corner it has not driven yet.
-    const limit = Math.min(this.path.length - 1, best + 14);
+    //
+    // Nor any of a route that sets off the other way, until the car has come round to it. Every point of one is behind the car, so it was
+    // all skipped, PATH_SKIP a frame, before the car had begun to turn: a patrol told to turn round had no route left a second later,
+    // picked another, and so on, round and round. "They aren't very good."
+    const away = this.holdRoute && v.speed < 9 && !window.__oldSteepRoad && dx * v.forward.x + dz * v.forward.z < -0.2;
+    const limit = away ? this.pathIndex : Math.min(this.path.length - 1, best + 14);
     let eaten = 0;
     while (this.pathIndex < limit) {
       const q = this.path[this.pathIndex];
@@ -989,7 +1099,9 @@ export class Driver {
       // A car not in a hurry (a patrol) takes a tight turn -- a junction, not a
       // bend in the road -- on a share of its grip, not all of it. See
       // Officer's PATROL_CORNER.
-      let vc = cornerSpeedLimit(R, mu * (R < TIGHT_TURN ? (this.cornerShare || 1) : 1));
+      // So is a mountain road's hairpin, whoever it is: wide of it there is a boulder, or nothing.
+      const steep = R < STEEP_BEND && b.edge && (b.edge.maxGrade || 0) >= STEEP_ROAD && !b.edge.inTown && !window.__oldSteepRoad;
+      let vc = cornerSpeedLimit(R, mu * (R < TIGHT_TURN || steep ? Math.min(this.cornerShare || 1, steep ? STEEP_SHARE : 1) : 1));
       if (b.edge && b.edge.jump) vc = Math.min(vc, b.edge.speed * 1.1);
       else if (b.speed) {
         vc = Math.min(vc, b.speed * this.limitScale * lerp(1.0, 1.35, skill.aggression - 0.7));
@@ -1052,7 +1164,7 @@ export class Driver {
       // RAY_SOLID reported the full 60 m clear. "They still seem to crash into
       // trees a lot." The clamp this replaced used RAY_GROUNDS and did see them.
       const toi = sweepBox(v.world, _arcAt, _arcDir, span,
-        this.treeBlind ? RAY_SOLID : RAY_GROUNDS, v.body, hw);
+        this.treeBlind ? this._seesSolid : this._seesGround, v.body, hw);
       if (toi < span) return acc + toi;
       acc += span;
       x = q.x; z = q.z;
@@ -1081,12 +1193,12 @@ export class Driver {
       const hw = this.halfWidth;
       for (const lateral of [-hw, 0, hw]) {
         _probe.copy(_origin).addScaledVector(v.left, lateral);
-        const hit = raycast(v.world, _probe, dir, maxDist, RAY_GROUNDS, v.body);
+        const hit = raycast(v.world, _probe, dir, maxDist, this._seesGround, v.body);
         if (hit && hit.toi < best) best = hit.toi;
       }
       return best;
     }
-    return sweepBox(v.world, _origin, dir, maxDist, RAY_GROUNDS, v.body, this.halfWidth);
+    return sweepBox(v.world, _origin, dir, maxDist, this._seesGround, v.body, this.halfWidth);
   }
 
   /**
@@ -1183,6 +1295,7 @@ export class Driver {
       this._travelDir(_probe);
       this._clearTravel = this.clearAhead(_probe, Math.max(RUNOUT_PROBE, need));
       this._runout = this.roadRunout(RUNOUT_PROBE);
+      this._drop = this.onSteep ? this._dropAhead(Math.min(60, need)) : Infinity;
     }
 
     // Stopping distance in what it can see. On a path that is `_pathClear`, which
@@ -1204,6 +1317,10 @@ export class Driver {
     // Stopping distance along the line of travel.
     c.sTravel = Math.sqrt(2 * aStop * Math.max(0, this._clearTravel - keep)) * bold;
     limit = Math.min(limit, c.sTravel);
+    // And of a drop, as if it were a wall; and the mountain road's own bends (markRoad).
+    c.sDrop = this.onSteep && this._drop < Infinity ? Math.sqrt(2 * aBrake * 0.7 * Math.max(0, this._drop - 3)) : Infinity;
+    c.sBend = this.onSteep ? this.bendCap : Infinity;
+    limit = Math.min(limit, c.sDrop, c.sBend);
 
     // How much road is left in front of us, which is the junction question:
     // arriving somewhere the carriageway ends in thirty metres means being
@@ -1341,6 +1458,13 @@ export class Driver {
     // is the half that stops it arriving too fast to turn at all.
     if (!this.noTurnBack && Math.abs(alpha) > TURN_BACK) {
       c.sBack = cornerSpeedLimit(this.arcFloor, mu) * TURN_BACK_EASE;
+      // No room to come round in one: all but stopped, for _turnRound to do it in three. At 4 m/s on full lock a patrol car wants 15 m
+      // of width, and the Carn Road and its verge are 20 with the car already over to one side.
+      if (this.onSteep) {
+        this._swingT = (this._swingT || 0) - 1;
+        if (this._swingT <= 0) { this._swingT = 12; this._noSwing = this._swingBlocked(alpha > 0 ? 1 : -1, Math.abs(alpha) - TR_DONE); }
+        c.sBack = Math.min(c.sBack, this._noSwing ? 1.5 : STEEP_TURN);
+      }
       limit = Math.min(limit, c.sBack);
     }
     return limit;
@@ -1839,7 +1963,7 @@ export class Driver {
     if (tr.phase === 'fwd') {
       // Full lock toward the goal side; creep, because the point is the swing.
       out.steer = tr.side;
-      const room = this.clearAhead(v.forward, 4);
+      const room = Math.min(this.clearAhead(v.forward, 4), this._groundRuns(4));
       if ((room < TR_GAP || moved > TR_LEG) && tr.t > 0.3) {
         tr.phase = 'back'; tr.legs++; tr.from = { x: v.position.x, z: v.position.z };
       }
@@ -1849,7 +1973,7 @@ export class Driver {
     } else {
       // Backing up swings the nose the other way, so the lock is opposite.
       out.steer = -tr.side;
-      const room = this._clearBehind(4);
+      const room = Math.min(this._clearBehind(4), this._groundRuns(4, -1));
       if ((room < TR_GAP || moved > TR_LEG) && tr.t > 0.3) {
         tr.phase = 'fwd'; tr.legs++; tr.from = { x: v.position.x, z: v.position.z };
       }
@@ -1868,7 +1992,8 @@ export class Driver {
   _swingBlocked(side, angle) {
     const v = this.v;
     const lock = v.spec.steering.maxAngle;
-    const R = v.spec.wheelbase / Math.tan(lock);
+    // (On a mountain road the circle it really drives, lock still coming on and all: 4 m by the sum, nearer 7 on the road.)
+    const R = v.spec.wheelbase / Math.tan(lock) * (this.onSteep ? 1.7 : 1);
     const steps = Math.min(30, Math.ceil(R * Math.max(0.2, angle)));
     let h = Math.atan2(v.forward.x, v.forward.z);
     let x = v.position.x, z = v.position.z;
@@ -1879,8 +2004,13 @@ export class Driver {
       const nz = z + Math.cos((h + nh) * 0.5);
       _plan.set(x + Math.sin(h) * nose, v.position.y + 0.5, z + Math.cos(h) * nose);
       _probe.set(nx - x, 0, nz - z).normalize();
-      const toi = sweepBox(v.world, _plan, _probe, 1, RAY_GROUNDS, v.body, this.halfWidth);
+      const toi = sweepBox(v.world, _plan, _probe, 1, this._seesGround, v.body, this.halfWidth);
       if (toi < 0.95) return true;
+      // Nor over the edge, on a mountain road.
+      if (this.onSteep && v.sim.terrainAt) {
+        const ex = nx + Math.sin(nh) * nose, ez = nz + Math.cos(nh) * nose, fall = 0.6 + Math.hypot(ex - v.position.x, ez - v.position.z) * 0.2;
+        if (Math.abs(v.sim.terrainAt(ex, ez) - v.sim.terrainAt(v.position.x, v.position.z)) > fall) return true;
+      }
       x = nx; z = nz; h = nh;
     }
     return false;
@@ -2028,7 +2158,7 @@ export class Driver {
     _origin.copy(v.position).addScaledVector(v.forward, -v.spec.dims.l * 0.5);
     _origin.y += 0.6;
     _probe.copy(v.forward).negate();
-    return sweepBox(v.world, _origin, _probe, maxDist, RAY_GROUNDS, v.body, this.halfWidth);
+    return sweepBox(v.world, _origin, _probe, maxDist, this._seesGround, v.body, this.halfWidth);
   }
 
   /**
@@ -2096,7 +2226,10 @@ export class Driver {
     // been checked against the scenery with the car's real footprint, and in a
     // tight yard the push only shoves the car off the line it was given.
     // Nor much of it on the motorway: it pushed for the roomier side, which at a slip road is the mouth of it.
-    deltaRad += this.avoidBias + (this._pureSteer ? 0 : this.wallBias * (this._mw ? 0.2 : 1));
+    // Nor on its own lane in Saltmouth's old town (RoadGraph.holdLane): the route is clear of every wall, and the house on the inside of
+    // a bend shoved a patrol car 20 degrees the other way, over the kerb on the outside. `window.__oldBeat` as it was.
+    const onLane = this.laneHeld && this._laneKeep && !this.allowOffRoad && this.hasPath && Math.abs(this.crossTrack) < 3;
+    deltaRad += this.avoidBias + (this._pureSteer ? 0 : this.wallBias * (this._mw || onLane ? 0.2 : 1));
 
     // Scale against the lock currently available, not the absolute maximum.
     // The car limits steering by speed, so normalising by maxAngle would make
@@ -2302,7 +2435,9 @@ export class Driver {
       // parked tractor, a car with a plan and no throttle sat there for good:
       // "the police cars don't know it's there ... [they] just hit it." If the
       // plan was wrong it stalls, says so (localStalled) and plans again.
-      const creep = this._pureSteer || this._rounding ? CREEP_SPEED : CREEP_SPEED * clamp01((room - CREEP_KEEP) / 3);
+      // (At the top of a drop, no creeping: stopped, and off backwards. A unit coming round by you on a hairpin crept off the edge of it.)
+      const creep = this.onSteep && this._drop < 4 ? 0
+        : this._pureSteer || this._rounding ? CREEP_SPEED : CREEP_SPEED * clamp01((room - CREEP_KEEP) / 3);
       if (creep > speed) {
         caps.creep = creep;
         speed = creep;
@@ -2780,7 +2915,7 @@ export class Driver {
     for (const ang of [-0.42, 0, 0.42]) {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       _probe.set(_run.x * ca - _run.z * sa, 0, _run.x * sa + _run.z * ca);
-      const toi = sweepBox(v.world, _origin, _probe, reach, RAY_GROUNDS, v.body, hw);
+      const toi = sweepBox(v.world, _origin, _probe, reach, this._seesGround, v.body, hw);
       // Only the straight-ahead sweep is allowed to set the braking distance.
       //
       // The angled pair point twenty-four degrees off, which on any ordinary
@@ -2817,7 +2952,7 @@ export class Driver {
     for (const ang of [-1.45, 1.45]) {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       _probe.set(_run.x * ca - _run.z * sa, 0, _run.x * sa + _run.z * ca);
-      const toi = sweepBox(v.world, _origin, _probe, DODGE_LOOK, RAY_GROUNDS, v.body, hw);
+      const toi = sweepBox(v.world, _origin, _probe, DODGE_LOOK, this._seesGround, v.body, hw);
       if (ang < 0) this.roomLeft = toi; else this.roomRight = toi;
     }
 
@@ -2827,7 +2962,7 @@ export class Driver {
       for (const ang of [-1.05, 1.05]) {
         const ca = Math.cos(ang), sa = Math.sin(ang);
         _probe.set(_run.x * ca - _run.z * sa, 0, _run.x * sa + _run.z * ca);
-        const toi = sweepBox(v.world, _origin, _probe, reach, RAY_GROUNDS, v.body, hw);
+        const toi = sweepBox(v.world, _origin, _probe, reach, this._seesGround, v.body, hw);
         if (ang < 0) leftClear = toi; else rightClear = toi;
       }
     }
@@ -2894,7 +3029,7 @@ export class Driver {
     // courtyard, which is where it was reported from.
     const trees = this.wallSeesTrees || !this._onCarriageway();
     this.wallNear = sweepBox(v.world, _origin, _probe, reach,
-      trees ? RAY_GROUNDS : RAY_SOLID, v.body, hw);
+      trees ? this._seesGround : this._seesSolid, v.body, hw);
 
     // A trunk on the line the car is turning onto, off the road.
     //

@@ -577,6 +577,9 @@ export function buildSeafront(ctx) {
       const toArm = ctx.moorings && (ctx.harbour.arms.some((a) => Math.abs(mx - a.pts[0].x) < 9) || Math.abs(mx + 575) < 9);
       const nearPier = Math.abs(mx - ctx.harbour.pier.x) < 8 || Math.abs(mx + 650) < 40 || toArm;
       const gap = since % 95 < 9 || nearPier;
+      // Where the road kinks, a short bit of it can come out across the road: three stood on the Esplanade.
+      const on = graph.nearestEdge(mx, mz, 14);
+      if (on && on.dist < on.edge.width / 2 + 0.4) continue;
       if (!gap) {
         const g = at(mx, mz), st = b.vertexCount;
         b.addBox(0.6, 0.85, len + 0.1, mx, 0.42, mz, 0xcfc8b8, rot);
@@ -739,6 +742,7 @@ function boulderGeo(seed) {
   return g;
 }
 
+const ROCK_BACK = 2.2;
 /**
  * Boulders along the Carn Road wherever the ground falls away from it, and round the outside of every hairpin: "so you can't just
  * like skip any kind of windy bits". So too down the Gap Road's hairpins and the Dam Road. Not along the shelf's edge, where the drop
@@ -794,7 +798,9 @@ export function buildRocks(ctx) {
         // edge". Where it falls away, or round the outside of a bend, one in three spots.
         if (!(drop > 4 || outside) || rng() > 0.34) continue;
         const r = rand(rng, 0.75, 1.35);
-        const bx = x + nx * side * (off + r * 0.6), bz = z + nz * side * (off + r * 0.6);
+        // Back off the tarmac, ROCK_BACK m more than they were. Right at its edge, the one outside a hairpin stopped every police car
+        // that took the bend a little wide: up against it, nose on, until it gave up and backed off.
+        const back = off + r * 0.6 + (window.__oldRocks ? 0 : ROCK_BACK), bx = x + nx * side * back, bz = z + nz * side * back;
         if (onShelf(bx, bz) || graph.overlapsRoad(bx, bz, r * 1.4, r * 1.4, 0, -0.2)) continue;
         if (Math.abs(at(bx, bz) - g0) > 3) continue;
         boulder(bx, bz, r);

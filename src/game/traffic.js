@@ -179,7 +179,17 @@ export function trafficPaint(id) {
 const RAMP_COST = 2.5;
 // And kept off a road a map says is not for them (Saltmouth's Carn Road: "ideally there wouldn't be really any civilian cars going up
 // there"), unless there is no other way at all.
-const rampDear = (e) => (e.kind === 'ramp' ? RAMP_COST : e.noTraffic ? 40 : 1);
+const rampDear = (e, from) => (e.kind === 'ramp' ? RAMP_COST : e.noTraffic ? 40 : narrow(e) ? (from === (e.oneWay < 0 ? e.b : e.a) ? LANE_COST : WRONG_WAY) : 1);
+/**
+ * Saltmouth's old town: a lane of 5.6 m. Two cars that met in one stood there, and the next ones behind them: the traffic at the bottom
+ * of Fore Street was at a standstill 23% of the time with no police anywhere near (tests/jam.js). Kept out of them altogether, there was
+ * none at all in the west of the town, its streets joined up by nothing else. So: no car made in one, through one only to get somewhere
+ * the streets do not, and one way (`edge.oneWay`, seasideplan.js), the next lane along going the other. `window.__oldLaneTraffic`.
+ */
+const LANE_COST = 2, WRONG_WAY = 30;
+/** Standing this long, s, on Saltmouth, whatever it is behind, and out of sight: gone. */
+const HELD_GONE = 40;
+const narrow = (e) => !!e.inTown && e.width < 6 && !window.__oldLaneTraffic;
 /** A car up on the motorway goes somewhere else up there this often (Traffic._route). */
 const STAY_UP = 0.8;
 /** A gliding car this near another going its way, m, takes that one's pace; this near, stops (Traffic._queue). */
@@ -260,6 +270,7 @@ export class Traffic {
         || (map.trafficFar && !up && far > TRAFFIC_GONE && !this._behind(p, -0.8))
         || (c.v.disabled && far > TRAFFIC_NEAR)
         || (c.stuckFor > 20 && far > 80)
+        || (c.heldFor > HELD_GONE && far > 40 && g.graph.holdLane)
         // Level six (game/lockdown.js): "no more traffic spawns, and ... it kind of just despawns ... once it's relatively far away".
         || (g.heat && g.heat.lockdown && far > LOCK_GONE)
         || p.y < -10;
@@ -446,7 +457,7 @@ export class Traffic {
     // to them, "from all directions. It almost feels intentional."
     const near = map.trafficFar ? CITY_NEAR : TRAFFIC_NEAR;
     for (const n of gr.nodes) {
-      if (!n.edges.length || spur.has(n.id)) continue;
+      if (!n.edges.length || spur.has(n.id) || n.edges.every((id) => narrow(gr.edges[id]))) continue;
       const d = dist2(n.x, n.z, w.x, w.z);
       const far = n.elevated ? deckFar : ground;
       if (d < near || d > far) continue;
@@ -463,9 +474,9 @@ export class Traffic {
       if (nearest(n) < near) continue;
       // Out along any of its roads, not the first: on the motorway that was all one way.
       // Never on to a ramp: they were heaped there already (rampDear).
-      const outs = n.edges.map((id) => gr.edges[id]).filter((e) => !e.cut && e.kind !== 'ramp' && through(e));
+      const outs = n.edges.map((id) => gr.edges[id]).filter((e) => !e.cut && e.kind !== 'ramp' && through(e) && !narrow(e));
       const pickE = outs.length ? outs[Math.floor(g.rng() * outs.length)] : null;
-      const place = g._placeOnRoad(n, pickE ? (e) => e === pickE : (e) => through(e) && e.kind !== 'ramp');
+      const place = g._placeOnRoad(n, pickE ? (e) => e === pickE : (e) => through(e) && e.kind !== 'ramp' && !narrow(e));
       if (!place) continue;
       if (this._closedOff(place.position)) continue;
       let crowd = 0;
@@ -667,14 +678,14 @@ export class Traffic {
   _giveWay(c) {
     const v = c.v, d = c.driver, pts = d.path, gr = this.game.graph;
     if (!pts || window.__giveWay === false) return Infinity;
-    let node = null, along = 0, x = v.position.x, z = v.position.z;
+    let node = null, into = null, along = 0, x = v.position.x, z = v.position.z;
     for (let i = d.pathIndex; i < pts.length - 1 && along < JUNCTION_LOOK; i++) {
       const a = pts[i], b = pts[i + 1];
       along += Math.hypot(b.x - x, b.z - z); x = b.x; z = b.z;
       const e1 = a.edge, e2 = b.edge;
       if (!e1 || !e2 || e1 === e2) continue;
       const id = e1.a === e2.a || e1.a === e2.b ? e1.a : e1.b, n = gr.nodes[id];
-      if (n && n.edges.length >= 3) { node = n; break; }
+      if (n && n.edges.length >= 3) { node = n; into = e2; break; }
     }
     if (!node) return Infinity;
     const p = v.position, f = v.forward, mine = Math.hypot(node.x - p.x, node.z - p.z);
@@ -683,7 +694,11 @@ export class Traffic {
     for (const o of this.game.vehicles) {
       if (o === v || o.dormant || o.removed) continue;
       const q = o.position, theirs = Math.hypot(node.x - q.x, node.z - q.z);
-      if (theirs > JUNCTION_LOOK || Math.abs(q.y - p.y) > 3 || Math.abs(o.forward.x * f.x + o.forward.z * f.z) > 0.7) continue;
+      if (theirs > JUNCTION_LOOK || Math.abs(q.y - p.y) > 3) continue;
+      // Coming the other way it is no matter, unless it turns into the same road as this one: two that did met nose to nose in the mouth
+      // of Harbour Street and stood there, Fore Street queued both ways (tests/jam.js).
+      const facing = o.forward.x * f.x + o.forward.z * f.z;
+      if (facing > 0.7 || (facing < -0.7 && !this._turnsInto(o, into))) continue;
       const inBox = theirs < JUNCTION_BOX;
       // Coming to it, not leaving it.
       const coming = (node.x - q.x) * o.linvel.x + (node.z - q.z) * o.linvel.z > 0 && o.speed > 1.5;
@@ -698,6 +713,20 @@ export class Traffic {
       return Math.sqrt(2 * 3.4 * Math.max(0, mine - JUNCTION_BOX - 1.5));
     }
     return Infinity;
+  }
+
+  /** Is this traffic car about to turn into that road? (Saltmouth, with its one-way lanes.) */
+  _turnsInto(o, edge) {
+    if (!this.game.graph.holdLane || !o.isTraffic) return false;
+    const c = this.recordOf(o), d = c && c.driver, at = d && d.path && d.path[d.pathIndex];
+    if (!at || at.edge === edge) return false;
+    let along = 0;
+    for (let i = d.pathIndex; i < d.path.length - 1 && along < JUNCTION_LOOK; i++) {
+      const a = d.path[i], b = d.path[i + 1];
+      if (b.edge === edge) return true;
+      along += Math.hypot(b.x - a.x, b.z - a.z);
+    }
+    return false;
   }
 
   /** The pace it keeps at a point of its route, m/s. */
@@ -814,6 +843,7 @@ export class Traffic {
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
     } else v.setControls(d.followPath(dt, cap));
 
+    c.heldFor = v.speed < 0.5 && c.pullFor <= 0 && !c.atCordon ? (c.heldFor || 0) + dt : 0;
     c.stuckFor = v.speed < 0.5 && c.pullFor <= 0 && !d.heldBy && !c.atCordon ? c.stuckFor + dt : 0;
     if (v.grounded >= 4 && v.up.y > 0.9) {
       const up = v.position.y - g.sim.heightAt(v.position.x, v.position.z);

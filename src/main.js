@@ -125,6 +125,13 @@ const MAX_SUBSTEPS = 5;
  * and room for a couple of other players' cars in multiplayer.
  */
 const MAX_VEHICLES = 40;
+/** This many wrecked police cars do not count against the board (Game.carCount). */
+const WRECKS_FREE = 8;
+/**
+ * The board cut to hold the frame rate (Game._trackPerformance) put back BOARD_STEP at a time after BOARD_AFTER s at BOARD_FPS or more; each
+ * time it is cut again, twice as long. One slow moment took the police down for the rest of the day: nothing ever put it back.
+ */
+const BOARD_FPS = 45, BOARD_AFTER = 20, BOARD_STEP = 6;
 /**
  * Level six (game/lockdown.js): the board's limit in a lockdown, and the police it sends, by machine. "Just try and basically fit as
  * many police cars as possible, really, without it lagging ... adjust the amount of police cars for phone or PC." The frame-rate
@@ -1217,7 +1224,23 @@ class Game {
     // slow machine whose limit had come down to 14 that left a five-star chase about six cars. "To level 5 ... there were 6 police
     // cars on him for the entire duration."
     const service = this.emergency ? this.emergency.count() : 0;
-    return this.vehicles.length - (this.traffic ? this.traffic.cars.length : 0) - service;
+    const n = this.vehicles.length - (this.traffic ? this.traffic.cars.length : 0) - service;
+    // Nor the boats at their moorings (game/boats.js), nor the police cars you have wrecked: "wanted level 5, I was driving around on a
+    // new map ... only like 5 police cars with me, and I managed to wreck every single one of them ... there were no more police cars
+    // spawning." Going round and round the garage, the wrecks never got the 200 m from you that clears one away, every one of them kept
+    // its place on the board, and Saltmouth's six boats had six more of them. (As many as WRECKS_FREE wrecks; Dispatcher clears away
+    // the rest. `window.__oldBoard`: as before. tests/levelfive.js.)
+    if (window.__oldBoard) return n;
+    // Nor what is parked with nobody in it: the police station's cars, a car you got out of, one whose driver was arrested or gave up.
+    // On a machine cut to 14 places, where the police may have ten, they had five, and five stars was 4.6 cars, 2 at the least.
+    let boats = 0, wrecks = 0;
+    const left = this.steal && this.steal.left;
+    for (const v of this.vehicles) {
+      if (v.removed || v === this.player) continue;
+      if (v.isBoat || v.stationCar || v.parkedForGood || (left && left.includes(v))) boats++;
+      else if (v.isPolice && v.disabled && !v.isTraffic) wrecks++;
+    }
+    return n - boats - Math.min(wrecks, WRECKS_FREE);
   }
 
   /** Is there room for a car of `spec` at this position and heading? See createVehicle. */
@@ -2064,7 +2087,8 @@ class Game {
       if (d < minD || d > maxD) continue;
       // Prefer somewhere with room to get moving.
       if (n.edges.filter((id) => !g.edges[id].cut).length < 2 && i < 50) continue;
-      place = this._placeOnRoad(n);
+      // (A patrol, not set down in one of the old town's alleys: RoadGraph.tightLane.)
+      place = this._placeOnRoad(n, tier === 0 && i < 60 && !window.__oldBeat ? (e) => !g.tightLane(e) : null);
       // Never where you are looking: a car that has to drive in from out of
       // sight is a car arriving, not one appearing.
       if (place && this.seenByAnyone(place.position)) place = null;
@@ -5210,6 +5234,15 @@ class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
+  /** The board back up, a few places at a time, once the machine has been keeping up (BOARD_FPS). Every half second, _trackPerformance. */
+  _trackBoard() {
+    if (window.__oldBoard || this.vehicleLimit >= MAX_VEHICLES || (this.heat && this.heat.lockdown)) { this._boardGood = 0; return; }
+    this._boardGood = this.fps >= BOARD_FPS ? (this._boardGood || 0) + 0.5 : 0;
+    if (this._boardGood < (this._boardWait || BOARD_AFTER)) return;
+    this._boardGood = 0;
+    this.vehicleLimit = Math.min(MAX_VEHICLES, this.vehicleLimit + BOARD_STEP);
+  }
+
   /** Drop quality automatically rather than letting the frame rate collapse. */
   _trackPerformance(dt) {
     this.fpsAccum += dt;
@@ -5220,6 +5253,7 @@ class Game {
       this.fpsAccum = 0;
       this.fpsTimer += 0.5;
       this._trackResolution();
+      this._trackBoard();
 
       if (this.fpsTimer > 3) {
         if (this.fps < 40 && this.quality === 2) {
@@ -5258,10 +5292,12 @@ class Game {
           // and a machine that cannot hold even that drops to fourteen on the
           // next check.
           this.vehicleLimit = 22;
+          this._boardWait = (this._boardWait || BOARD_AFTER / 2) * 2;
           this.radio('[graphics] fewer units to hold frame rate');
           this.fpsTimer = 0;
         } else if (this.fps < 26 && this.quality === 0 && !(this.heat && this.heat.lockdown) && this.vehicleLimit > 14) {
           this.vehicleLimit = 14;
+          this._boardWait = (this._boardWait || BOARD_AFTER / 2) * 2;
           this.radio('[graphics] fewer units again to hold frame rate');
           this.fpsTimer = 0;
         }

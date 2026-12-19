@@ -58,6 +58,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
 
   // ---------------------------------------------------------------- roads
   TM.roads = performance.now();
+  // Streets a few metres wide between houses: a patrol on its route holds its lane, whatever stands beside it (Driver.steerToward).
+  graph.holdLane = true;
   const plan = planRoads(makeRng(seed + 5));
   const nodeAt = new Map();
   const node = (p) => {
@@ -76,6 +78,13 @@ export function buildSeaside(sim, scene, seed = 61724) {
     e.name = r.name;
     e.tag = r.tag;
     if (r.maxGrade) e.maxGrade = r.maxGrade;
+    if (r.oneWay) e.oneWay = r.oneWay;
+    // Streets up a hill, with houses either side, not a mountain road (RoadGraph.steepRoad); and its lanes and cobbled alleys no way to
+    // go on purpose for a patrol or a fire engine (RoadGraph.tightLane).
+    if (r.tag === 'town' || r.tag === 'fore') e.inTown = true;
+    // Nor the alleys for the traffic, 4.6 m wide, where two cars cannot pass; and its lanes only to get to the streets past them
+    // (game/traffic.js rampDear). `window.__oldLaneTraffic`, before the map is made.
+    if (e.inTown && e.kind === 'alley' && !window.__oldLaneTraffic) e.noTraffic = true;
     // "Ideally there wouldn't be really any civilian cars going up there" (game/traffic.js keeps off them). Steeper than the
     // other maps' roads, as a mountain road is: 15%, up the face itself -- "it should be ultra steep".
     if (r.tag === 'carn') { e.noTraffic = true; e.maxGrade = 0.15; }
@@ -305,6 +314,12 @@ export function buildSeaside(sim, scene, seed = 61724) {
   seaPoly.push({ x: -1560, z: 1600 });
   const lakePoly = lakeOutline(0.99).filter((p, k) => k % 2 === 0);
   const fells = FELLS.map((f) => ({ name: f.name, x: f.x, z: f.z, r: f.r * 0.7 }));
+  // The long roads in lengths, for whoever finds their way by junctions (roadgraph.js splitLong). Last: nothing above is built on them.
+  if (!window.__oldLongRoads) graph.splitLong(240, (e) => !e.tunnel && !cross.some((c) => c.edge === e.id));
+  // Kilnworth's terraces, the main road where it runs between them, and the sea front: a patrol slows down there (Officer._beatPace).
+  const kiln = new Set();
+  for (const e of graph.edges) if (!e.dead && e.tag === 'kiln') { kiln.add(e.a); kiln.add(e.b); }
+  for (const e of graph.edges) if (!e.dead && (e.tag === 'kiln' || e.tag === 'esplanade' || (kiln.has(e.a) && kiln.has(e.b)))) e.calm = true;
   return {
     graph,
     surface,

@@ -13452,3 +13452,111 @@ and copied, its pieces merged one to a material: 11-16 draws a boat, the six at 
 boatModel`, `window.__rawBoats`). The chase camera sits further back and higher in a boat (`chaseFit`).
 
 Still to do: the police boat chases in a straight line, and when you are across the harbour arm from it it stays against the arm.
+
+## Damage free until orange; five stars keeps coming; fire engines, ambulances and police over Saltmouth's mountain; its old town (2026-12-19)
+
+**Damage.** *"It shouldn't slow you down or give any effect until it ... [is] orange on the thing, and then ... it shouldn't be quite as
+fast."* Speed, grip and steering are as new up to where the bar turns orange (0.355), and go from there to the same worst as before at
+1.0 (`physics/vehicle.js` ORANGE, `window.__oldDent`). City, flat out 30 s, top km/h: at 0.34, 131 before, 159 now, the same as
+undamaged; 0.37, 153; 0.55, 123; 0.69, 101; 0.85, 78; 1.0, 55.
+
+**Five stars with nobody left.** *"I managed to wreck every single one of them ... there were like 4 police cars, and there were no
+more police cars spawning. Is it because I was basically just going around in circles ... trying to repair constantly?"* Yes. A wreck
+was only cleared away once you were 200 m from it, and each kept its place on the board (`vehicleLimit`); so did Saltmouth's six moored
+boats and the police station's parked cars. And the limit, cut from 40 to 22 and 14 when the frame rate dips, was never put back. Now
+up to 8 wrecks, boats and parked cars take no place (`Game.carCount`); of more than 4 wrecks the oldest goes after 15 s, out of sight or
+over 45 m off (`Dispatcher._clearWrecks`); and the limit comes back 6 at a time after 20 s at 45 fps (`Game._trackBoard`).
+`window.__oldBoard` puts it all back. `tests/levelfive.js`, round and round a garage, a car wrecked every few seconds, 15 wanted:
+
+| Map, limit, length | | Cars on you | Least | Refused, board full | Sent |
+|---|---|---|---|---|---|
+| Saltmouth, 22, 150 s | before | 3.0 | 1 | 92 | 24 |
+| | now | 13.5 | 12 | 38 | 74 |
+| City, 22, 150 s | before | 11.4 | 8 | 80 | 28 |
+| | now | 15 | 13 | 8 | 47 |
+| Saltmouth, 14, 100 s | now, parked cars still counted | 4.6 | 2 | 55 | 24 |
+| | now | 9.2 | 8 | 46 | 32 |
+
+**Fire engines and ambulances.** *"It was just doing circles in a bit of empty grass. It had no idea what it was doing ... go up the
+windy road and then through the tunnel and then the other way again."* To a place part way along a road the route ended at the nearer
+junction and the last stretch was bare points with no road on them, so it was driven as open ground: aiming 26 m ahead, it cut across
+every hairpin of the Carn Road, 1.2 km of it being "the last stretch". It is one route now, right to the spot
+(`RoadGraph._toPoint`, `window.__oldToPoint`), down the middle of a mountain road, the 1.2 km edges cut up at 240 m
+(`window.__oldLongRoads`), slow into the hairpins, no turning where there is a drop (`Driver.markRoad`, `window.__oldSteepRoad`), and not
+by the old town's alleys. A boulder 0.9 m from the tarmac on the outside of a hairpin stopped everybody, old and new: the boulders stand
+2.2 m further back (`window.__oldRocks`). Three short bits of the Esplanade's sea wall stood across the road where it kinks; gone.
+`tests/overmountain.js`:
+
+- Car fires on the mountain road: 12 of 12 reached, 0 circles. Before, 2 of the first 5 were not reached in 300 s.
+- Fire engine, 8 places, out and back, half of them the far side: 16 of 16, 52 km/h, 140 s slow in all, 6 put back on the road. Before,
+  2 of 12 never got there one way, 818 s slow.
+- Ambulance, 12 out and back: 24 of 24, 52 km/h, 11 put back, nearly all of them turning round in the old town to set off home.
+
+**Police on the mountain.** Patrols held 62% of their grip into the hairpins, kept to the road, and one whose route was lost asks for the
+same place again. West town to Kilnworth: never got there in 240 s, 24 routes lost, before; 260 s, no stops, 0.2% of it off the road
+now; and 314 s back. A patrol with two wheels off the edge used to be driven round to face the road and went down 60 m of mountain: it
+backs up now (`Officer._offMountain`). Chased over it (`tests/beat.js` chase, 2 min, a 70 km/h ghost slowing for the bends):
+
+| | Behind, m | Falls | Hits | Off the road |
+|---|---|---|---|---|
+| 3 stars, west to east, before | 8 | 8 | 81 | 33% |
+| now | 10 | 0 | 79 | 17% |
+| 5 stars, east to west, before | 75 | 11 | 26 | 48% |
+| now | 10 | 3 | 57 | 31% |
+
+**Patrols in the old town.** *"The routing system when they're like patrolling with the police cars in the towns and especially on the
+windy roads, they aren't very good."* By the streets, not the alleys (4.6 m) and lanes (5.6 m) unless that is where it is going
+(`RoadGraph.tightLane`); 36 km/h on the streets, 25 in the lanes; to somewhere ahead of it, not behind, so it does not turn round in a
+5.6 m street (`Officer._beatTo`); and on its own lane it no longer steers away from the houses: the route is clear of every wall, and the
+house on the inside of a bend pushed a car doing 56 km/h over the kerb on the outside (`RoadGraph.holdLane`). `window.__oldBeat`.
+Sixteen trips across it (`tests/beat.js` trips, 110 s each):
+
+| | Got there | km/h | Stopped | Off the road | Wrong side | Knocks | Reversing |
+|---|---|---|---|---|---|---|---|
+| before | 11 of 16 | 36 | 11% | 17% | 17% | 7 | 115 s |
+| now | 14 of 16, the other 2 still on the way | 28 | 5% | 4% | 4% | 1 | 29 s |
+
+**The old town's traffic jam.** With no police at all, the ordinary cars where you start stood still 37% of the time, and at the bottom of
+Fore Street 23%, one of them for 115 s: two that met in a 5.6 m lane stayed there, nose to nose, and everybody behind them. The lanes are
+one way for the traffic now, each the other way to the next (`edge.oneWay`, `game/traffic.js` narrow; the player and the police go as they
+like), no car is made in one, none goes in the alleys, and a car gives way to one coming the other way that turns into the same road. Stood
+behind something for 40 s out of sight, it goes. `tests/jam.js`, 150 s, 28 cars or so within 400 m:
+
+| | Stood still, before | now | km/h, before | now |
+|---|---|---|---|---|
+| Where you start (-785, 319) | 37% | 1.8% | 15 | 40 |
+| Bottom of Fore Street (-600, 250) | 23% | 0.7% | 26 | 36 |
+| The middle of the town (-500, 150) | not measured | 6.2% | | 34 |
+
+Keeping them out of the lanes altogether was tried first: 0% and 54 km/h, and no traffic at all where you start, the streets there being
+joined up by nothing else. `window.__oldLaneTraffic`.
+
+**Kilnworth's streets.** Each terrace ran 6 m past the street at its end, the junction was made at the terrace's end, and the street bent
+5 m over to it and back. A patrol could not get round the corner: wide on to the pavement, stopped at a wall, 4 s, back, and again. The
+rows end at the street now (`seasideplan.js`); a patrol does 43 km/h there and along the sea front (`edge.calm`).
+
+Saltmouth only. Tried on every map, the city's patrols went from 58 km/h to 42 and from 1% of the time off the road to 6.
+
+Parked up in six places for 90 s, three patrols round you (`tests/beat.js` beat):
+
+| Where | | km/h | Stopped | Off the road | Knocks |
+|---|---|---|---|---|---|
+| Old town, west | before | 28 | 12% | 22.5% | 4 |
+| | now | 36 | 1% | 1% | 0 |
+| Old town, Fore Street | before | 26 | 21% | 3.3% | 7 |
+| | now | 34 | 2% | 0.4% | 1 |
+| Foot of the Carn Road | before | 29 | 14% | 24.2% | 1 |
+| | now | 31 | 12% | 8.6% | 1 |
+| Far side of the mountain | before | 49 | 7% | 1.9% | 3 |
+| | now | 56 | 0% | 0.1% | 0 |
+| Kilnworth, high street | before | 35 | 11% | 9.5% | 6 |
+| | now | 32 | 7% | 6.9% | 0 |
+| Kilnworth, east | before | 35 | 13% | 11.6% | 8 |
+| | now (two goes) | 31, 30 | 8%, 12% | 5.3%, 1.8% | 0, 3 |
+
+**The other maps**, for anything broken on the way. City patrols 58 km/h before, 53 now, no knocks either way. A 90 km/h ghost in the city was
+with a police car 65% of the time and 66%; at 120, 21% and 22%. Haldon's patrols 54 and 55 km/h. Wexbury's fire engine, 16 trips: 1 not
+there in 240 s both times, the same one, stuck beside two more engines on the station's apron; 399 s slow before, 320 now.
+
+Still to do: two patrols can meet head on at a Kilnworth corner,
+and the engine on Wexbury's apron.

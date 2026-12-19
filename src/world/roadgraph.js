@@ -51,7 +51,7 @@ function roundCorners(pts, radius) {
 }
 
 /** Map tags a road keeps when stitching splits it -- see stitchCrossings. */
-const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder', 'fade'];
+const CARRIED = ['aroad', 'village', 'farm', 'crest', 'name', 'maxGrade', 'noTraffic', 'tag', 'tunnel', 'shoulder', 'fade', 'inTown', 'oneWay'];
 
 /**
  * How far behind the car a route's lead-in starts -- see _pathAhead.
@@ -855,6 +855,54 @@ export class RoadGraph {
   }
 
   /**
+   * Once the map is built: every road of `ok` longer than 1.5 x `max` m made into lengths of about `max`, with a node between. The road
+   * is as it was, its ground, its paint and all; the first length keeps its number. Everything that thinks in junctions -- a police car
+   * sent after you, where one may come from, where a patrol goes -- had on Saltmouth's mountain nothing for 1.2 km at a time, and on the
+   * Forest Road for 2.7: sent to the nearest junction, it went to the top or the bottom of the hairpins you were in the middle of.
+   * Cut where the road is straightest near each length. Returns how many were added.
+   */
+  splitLong(max, ok = () => true) {
+    let made = 0;
+    for (const e of this.edges.slice()) {
+      if (e.dead || e.cut || e.elevated || e.length <= max * 1.5 || !ok(e)) continue;
+      // Not one whose far end has lights: they know it by its number and its end (trafficlights.js).
+      if ((this.junctionPlan || []).some((j) => j.signal && j.node.id === e.b)) continue;
+      const pts = e.points, n = Math.round(e.length / max), at = [];
+      for (let k = 1; k < n; k++) {
+        const want = e.length * k / n;
+        let best = -1, bs = Infinity;
+        for (let i = 1; i < pts.length - 1; i++) {
+          const off = Math.abs(e.segs[i].start - want);
+          if (off > max * 0.25) continue;
+          const a = e.segs[i - 1], b = e.segs[i];
+          const turn = Math.abs(Math.atan2((a.b.x - a.a.x) * (b.b.z - b.a.z) - (a.b.z - a.a.z) * (b.b.x - b.a.x), (a.b.x - a.a.x) * (b.b.x - b.a.x) + (a.b.z - a.a.z) * (b.b.z - b.a.z)));
+          const s = turn * 400 + off;
+          if (s < bs) { bs = s; best = i; }
+        }
+        if (best > 0 && best !== at[at.length - 1]) at.push(best);
+      }
+      if (!at.length) continue;
+      const end = this.nodes[e.b], trimB = e.trimB;
+      const nodes = at.map((i) => { const q = this.addNode(pts[i].x, pts[i].z, 'road'); q.midRoad = true; return q; });
+      // The first length is the road itself, cut short.
+      end.edges.splice(end.edges.indexOf(e.id), 1);
+      this.setEdgePoints(e, pts.slice(0, at[0] + 1));
+      e.b = nodes[0].id; nodes[0].edges.push(e.id);
+      e.trimB = 0; e.coarse = undefined;
+      for (let k = 0; k < at.length; k++) {
+        const to = k + 1 < at.length ? at[k + 1] : pts.length - 1;
+        const ne = this.addEdge(nodes[k], k + 1 < at.length ? nodes[k + 1] : end, e.kind, pts.slice(at[k] + 1, to), { width: e.width, lanes: e.lanes, speed: e.speed, bridge: e.bridge, y: e.y });
+        for (const p of CARRIED) if (e[p] !== undefined) ne[p] = e[p];
+        if (e.pave !== undefined) ne.pave = e.pave;
+        ne.trimA = 0; ne.trimB = k + 1 < at.length ? 0 : trimB;
+        made++;
+      }
+    }
+    if (made) this.reindex();
+    return made;
+  }
+
+  /**
    * After finalise(): roads laid once the rest of the map is built -- Haldon
    * Vale's quarry track and haul road (world/countryextras.js), which follow
    * rock that does not exist until then. The index and the routing scratch
@@ -1142,6 +1190,13 @@ export class RoadGraph {
    */
   pathFromPosition(x, z, dirX, dirZ, goalId, laneOffset = 0, speedCap = Infinity, speed = 0,
     corner = 9, opts = null) {
+    this._midSteep = !!(opts && opts.midSteep);
+    const pts = this._pathFrom(x, z, dirX, dirZ, goalId, laneOffset, speedCap, speed, corner, opts);
+    this._midSteep = false;
+    return pts;
+  }
+
+  _pathFrom(x, z, dirX, dirZ, goalId, laneOffset, speedCap, speed, corner, opts) {
     const straight = this._pathAhead(x, z, dirX, dirZ, goalId, laneOffset, speedCap, corner, opts);
     const turn = this._turnHere(x, z, dirX, dirZ, goalId, laneOffset, speedCap, speed, corner, opts);
     let best = straight, bestT = straight.length ? pathTime(straight) : Infinity;
@@ -1173,12 +1228,15 @@ export class RoadGraph {
    * (tests/emergency.js hurt()). Falls back to the nearest junction when `to` is nowhere near a road.
    */
   pathToPoint(x, z, dirX, dirZ, to, laneOffset = 0, speedCap = Infinity, speed = 0, corner = 9, opts = null) {
-    const snap = this.nearestEdge(to.x, to.z, 40);
+    // The road it is on, where whoever asks knows (a spot to spray from): the nearest, up a flight of hairpins, may be the leg above.
+    const snap = to.edge && !to.edge.dead && !window.__oldToPoint ? { edge: to.edge, along: to.along, ...this.pointAt(to.edge, to.along) }
+      : this.nearestEdge(to.x, to.z, 40);
     if (!snap) {
       const n = this.nearestNode(to.x, to.z, to.y !== undefined ? to.y : null);
       return n ? this.pathFromPosition(x, z, dirX, dirZ, n.id, laneOffset, speedCap, speed, corner, opts) : [];
     }
     const e = snap.edge;
+    if (!window.__oldToPoint) return this._toPoint(x, z, dirX, dirZ, snap, laneOffset, speedCap, speed, corner, opts);
     let best = null, bestL = Infinity;
     for (const end of [e.a, e.b]) {
       const pts = this.pathFromPosition(x, z, dirX, dirZ, end, laneOffset, speedCap, speed, corner, opts);
@@ -1199,6 +1257,64 @@ export class RoadGraph {
       if (L < bestL) { bestL = L; best = out; }
     }
     return best || [];
+  }
+
+  /**
+   * pathToPoint's route: to each end of the road and on along it, as one line, the quicker of the two; or, on that road already, straight
+   * along it.
+   *
+   * The last stretch used to be the road's bare points put on the end of the route, with no road and no speed on them, so the driver took
+   * it for open ground: it looked 26 m ahead instead of 6, and cut across every hairpin of the Carn Road, 1.2 km of it being "the last
+   * stretch" to a fire half way up. "It was just doing circles in a bit of empty grass." And a car on the same road was sent to one end
+   * of it and back.
+   */
+  _toPoint(x, z, dirX, dirZ, snap, laneOffset, speedCap, speed, corner, opts) {
+    const e = snap.edge;
+    this._midSteep = !!(opts && opts.midSteep);
+    let best = null, bestT = Infinity;
+    const take = (pts, extra = 0) => {
+      if (pts.length < 2) return;
+      const t = pathTime(pts) + extra;
+      if (t < bestT) { bestT = t; best = pts; }
+    };
+    const here = this.nearestEdge(x, z);
+    if (here && here.edge === e && here.dist < e.width * 0.5 + 12) {
+      const sgn = snap.along >= here.along ? 1 : -1;
+      const d = this.edgeDirection(e, here.along, { x: 0, z: 1 });
+      const facing = (d.x * dirX + d.z * dirZ) * sgn >= 0;
+      const turn = !facing && !(opts && (opts.noUTurn || opts.noTurnHere));
+      if (facing || turn) {
+        const back = Math.max(0, Math.min(e.length, here.along - sgn * 25));
+        const pts = this._alongEdge(e, back, snap.along, laneOffset);
+        this._midSteep = false;
+        take(resample(roundCorners(simplify(pts, SIMPLIFY_TOL()), corner), 14),
+          facing ? 0 : (opts && opts.uTurnCost !== undefined ? opts.uTurnCost : UTURN_COST) + speed * UTURN_PER_MS);
+      }
+    }
+    for (const end of [e.a, e.b]) {
+      take(this.pathFromPosition(x, z, dirX, dirZ, end, laneOffset, speedCap, speed, corner, { ...(opts || {}), tail: { edge: e, along: snap.along } }));
+    }
+    return best || [];
+  }
+
+  /** From node `id`, an end of `tail.edge`, along that road to `tail.along`: points as _rawPathPoints gives them. */
+  _tailPoints(id, tail, laneOffset = 0) {
+    const e = tail.edge;
+    return this._alongEdge(e, e.a === id ? 0 : e.length, tail.along, laneOffset);
+  }
+
+  /** A road's points from one distance along it to another, either way, in the lane for that way. */
+  _alongEdge(e, from, to, laneOffset = 0) {
+    const sgn = to >= from ? 1 : -1;
+    const off = this._laneOff(e, laneOffset);
+    const at = [from];
+    const inner = e.segs.map((s) => s.start).filter((s) => (s - from) * sgn > 0.5 && (to - s) * sgn > 0.5);
+    if (sgn < 0) inner.reverse();
+    at.push(...inner, to);
+    return at.map((s) => {
+      const p = this.pointAt(e, s), tx = p.tx * sgn, tz = p.tz * sgn;
+      return { x: p.x + -tz * off * DRIVE_SIDE, z: p.z + tx * off * DRIVE_SIDE, speed: e.speed, edge: e };
+    });
   }
 
   /**
@@ -1253,6 +1369,10 @@ export class RoadGraph {
     // not back the way it came.
     if (!(along > 0.5 || (along > -0.2 && speed < TURN_SPEED))) return null;
 
+    if (opts && opts.tail) {
+      const raw = this._rawPathPoints(route, laneOffset).concat(this._tailPoints(goalId, opts.tail, laneOffset).slice(1));
+      return raw.length >= 2 ? resample(roundCorners(simplify(raw, SIMPLIFY_TOL()), corner), 14) : null;
+    }
     const pts = this.pathToPoints(route, laneOffset, true, corner);
     return pts.length >= 2 ? pts : null;
   }
@@ -1319,7 +1439,7 @@ export class RoadGraph {
     // Lead-in: follow the current carriageway to the junction ahead.
     const endAlong = forward ? e.length : 0;
     const sgn = forward ? 1 : -1;
-    const off = laneOffset === 0 ? 0 : Math.min(laneOffset, e.width * 0.5 - 1.6);
+    const off = this._midSteep && this.steepRoad(e) ? 0 : laneOffset === 0 ? 0 : Math.min(laneOffset, e.width * 0.5 - 1.6);
     // From a little way behind the car, not from the car. roundCorners keeps
     // a fillet under half the distance to the points either side of it, and the
     // first point was the car itself -- so as a unit closed on a junction and
@@ -1347,7 +1467,10 @@ export class RoadGraph {
       });
     }
 
-    if (aheadId === goalId) return lead;
+    // `opts.tail`: on past the goal, part way along a road (pathToPoint), rounded with the rest as one line.
+    const tail = opts && opts.tail;
+    const asOne = (pts) => resample(roundCorners(simplify(pts, SIMPLIFY_TOL()), corner), 14);
+    if (aheadId === goalId) return tail ? asOne(lead.concat(this._tailPoints(goalId, tail, laneOffset).slice(1))) : lead;
     // A car that never turns round may not go to the junction ahead and
     // straight back down this road either.
     const route = this.route(aheadId, goalId, speedCap, opts && opts.noUTurn ? { ...opts, noBack: e.id } : opts);
@@ -1368,8 +1491,8 @@ export class RoadGraph {
     // slow for, braked at 9 m, turned on full lock at an 8 m radius and ran
     // out onto the grass.
     const tailRaw = this._rawPathPoints(route, laneOffset);
-    const whole = lead.concat(tailRaw.slice(1));
-    return resample(roundCorners(simplify(whole, SIMPLIFY_TOL()), corner), 14);
+    if (tail) tailRaw.push(...this._tailPoints(goalId, tail, laneOffset).slice(1));
+    return asOne(lead.concat(tailRaw.slice(1)));
   }
 
   /**
@@ -1412,7 +1535,7 @@ export class RoadGraph {
     const cuts = !!(opts && opts.cuts);
     const minWidth = (opts && opts.minWidth) || 0;
     const noBack = opts && opts.noBack !== undefined ? opts.noBack : -1;
-    // opts.weight(edge): a multiplier on what each road costs, 1 or more (the daily challenge's own
+    // opts.weight(edge, the node it is driven from): a multiplier on what each road costs, 1 or more (the daily challenge's own
     // preferences, so that its routes are not always the quickest way: daily.js, pickRoute).
     const weight = (opts && opts.weight) || null;
     if (startId === goalId) return [startId];
@@ -1487,7 +1610,7 @@ export class RoadGraph {
         // charge the router took marginal ones for small savings and the road rig
         // went from 14 contacts to 23 at a 150 km/h ghost for no gain in distance.
         // With it, a cut has to be worth taking before it is taken.
-        const cost = (e.length / Math.min(e.speed, speedCap) + (e.cut && !e.jump ? CUT_PENALTY : e.jump ? 3 : 0)) * (weight ? weight(e) : 1);
+        const cost = (e.length / Math.min(e.speed, speedCap) + (e.cut && !e.jump ? CUT_PENALTY : e.jump ? 3 : 0)) * (weight ? weight(e, cur) : 1);
         const tentative = g[cur] + cost;
         if (seen[nxt] !== stamp || tentative < g[nxt]) {
           seen[nxt] = stamp;
@@ -1743,6 +1866,15 @@ export class RoadGraph {
     return resample(roundCorners(OLD_CORNERS() ? raw : simplify(raw, SIMPLIFY_TOL()), corner), 14);
   }
 
+  /**
+   * How far over to its side a route runs on `e`. With `opts.midSteep` (a fire engine: Responder), down the middle of a mountain road,
+   * where there is no traffic: in its lane the inside of the Carn Road's hairpins is an 11 m bend, and it stopped and backed at each.
+   */
+  _laneOff(e, laneOffset) {
+    if (laneOffset === 0 || e.cut || (this._midSteep && this.steepRoad(e))) return 0;
+    return Math.max(0, Math.min(laneOffset, e.width * 0.5 - 1.6));
+  }
+
   _rawPathPoints(path, laneOffset = 0) {
     const out = [];
     if (!path || path.length < 2) return out;
@@ -1755,8 +1887,7 @@ export class RoadGraph {
       // Down the middle of a cut, and never past the middle of any narrow edge.
       // There is no left-hand side of a gap between two houses, and a three-metre
       // one would otherwise be driven on the wrong side of itself.
-      const off = laneOffset === 0 || e.cut ? 0
-        : Math.max(0, Math.min(laneOffset, e.width * 0.5 - 1.6));
+      const off = this._laneOff(e, laneOffset);
 
       for (let j = 0; j < pts.length; j++) {
         if (i > 0 && j === 0) continue;   // avoid duplicating junction points
@@ -1780,6 +1911,12 @@ export class RoadGraph {
     }
     return out;
   }
+
+  /** A road up a mountain: one the map lets climb at 10% or more, not a street in a town on a hill. */
+  steepRoad(e) { return (e.maxGrade || 0) >= 0.1 && !e.inTown; }
+
+  /** Saltmouth's old town: an alley or a lane a car only just fits down. */
+  tightLane(e) { return !!e.inTown && (e.kind === 'alley' || e.width < 6); }
 
   /** A random node, weighted toward a given road kind. Used to seed patrols. */
   randomNode(rng, kindFilter = null) {

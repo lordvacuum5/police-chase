@@ -27,6 +27,10 @@ const MAKE_WAY_RANGE = 70, MAKE_WAY_HOLD = 4;
  * route is rounded with. See RoadGraph.pathToPoints.
  */
 const LANE_CORNER = 9;
+/** Where it is going further than this, m, from any junction: routed to the place on its road (Officer._goTo). */
+const LONG_ROAD = 60;
+/** On a mountain road, this near them, m, it may leave it to get at them. */
+const STEEP_CLOSE = 25;
 /**
  * A unit boxed in among buildings that has given up on the direct line keeps
  * to the road route until it has covered this far, or for this long. See the
@@ -643,16 +647,18 @@ export class Officer {
    * Route to a node, starting from where this car actually is rather than from
    * the junction behind it. Returns false if no route exists.
    */
-  _routeTo(goalId, laneOffset = 2.4) {
+  _routeTo(goalId, laneOffset = 2.4, to = null, onward = false) {
     const v = this.vehicle;
     // A unit in a hurry takes the road, not its lane. Routed down the middle,
     // a right-angle junction is a wider turn and nothing runs out onto the
     // grass on the far side of it: on tests/turnin.js, fourteen junctions,
     // the lane gave 52 frames on the grass and the middle none, and got round
     // 0.13 s quicker. A patrol car keeps to its side.
-    if (this.driver.allowOffRoad && laneOffset > 0 && !window.__laneRoute) laneOffset = 0;
-    const pts = this.game.graph.pathFromPosition(
-      v.position.x, v.position.z, v.forward.x, v.forward.z, goalId, laneOffset,
+    if ((this.driver.allowOffRoad || (this.driver.onSteep && this.role !== ROLE.PATROL)) && laneOffset > 0 && !window.__laneRoute) laneOffset = 0;
+    // `to`: on to a point part way along a road, not only to the junction (_goTo).
+    const gr = this.game.graph;
+    const pts = gr[to ? 'pathToPoint' : 'pathFromPosition'](
+      v.position.x, v.position.z, v.forward.x, v.forward.z, to || goalId, laneOffset,
       Infinity, v.speed,
       // How the corner is taken. A unit in a hurry is allowed the width of the
       // road (see Driver.allowOffRoad), and takes the turn as a driver in a
@@ -668,8 +674,11 @@ export class Officer {
         cuts: this.driver.allowOffRoad && this._wantsShortcut(),
         jumps: this.driver.allowOffRoad && !window.__noJumps,
         head: { x: v.forward.x, z: v.forward.z },
+        noUTurn: onward,
         minWidth: v.spec.dims.w
           + (this.game.graph.cutRoom === undefined ? CUT_CLEARANCE : this.game.graph.cutRoom),
+        // On its beat, by the streets: up the old town's lanes (RoadGraph.tightLane) it was on the wrong side, over the kerb or backing up.
+        weight: this.role === ROLE.PATROL && gr.holdLane && !window.__oldBeat ? (e) => (gr.tightLane(e) ? (e.maxGrade >= 0.1 ? 8 : 2.5) : 1) : null,
       },
     );
     if (pts.length < 2) return false;
@@ -926,7 +935,12 @@ export class Officer {
     // through back gardens.
     const searchingRoad = this.role === ROLE.SEARCH && !this._wentIn
       && !(this._searchSpot && this._searchSpot.direct);
-    this.driver.allowOffRoad = this.role !== ROLE.PATROL && !searchingRoad;
+    // Nor up a mountain (Driver.markRoad), until it is right on them: what is off the Carn Road's line is the drop to the leg below.
+    this.driver.markRoad(this.game.graph, dt);
+    const steep = this.driver.nearSteep && this._keepToHill(dt, target);
+    this.driver.allowOffRoad = this.role !== ROLE.PATROL && !searchingRoad && !steep;
+    // (Saltmouth only, with the rest of what a patrol does differently there: the city's, already good at 58 km/h, came out at 42.)
+    this.driver.holdRoute = this.role === ROLE.PATROL && !!this.game.graph.holdLane;
     // A unit that may use the width of the road turns like one: see
     // Driver.arcFloor. A patrol car on its beat keeps the tight one and takes
     // its junctions properly.
@@ -951,7 +965,8 @@ export class Officer {
     // metres wide on the way out and swung back across. See PATROL_CORNER.
     // Not on Haldon Vale, where it measured slightly worse: its junctions are
     // hedged lanes meeting at an angle, not town corners.
-    this.driver.cornerShare = this.role === ROLE.PATROL && !this.game.sim.terrainAt
+    // (On Saltmouth it did help: its town corners are tight ones.)
+    this.driver.cornerShare = this.role === ROLE.PATROL && (!this.game.sim.terrainAt || (this.game.mapDef.id === 'seaside' && !window.__oldBeat))
       ? (window.__patrolCorner === undefined ? PATROL_CORNER : window.__patrolCorner) : 1;
     switch (this.role) {
       case ROLE.PURSUE:    controls = this._pursue(dt, target); break;
@@ -1067,21 +1082,59 @@ export class Officer {
       // minute and a half without meeting one, and the game never starts.
       const anchor = this.game.player ? this.game.player.position : this.position;
       let to = null;
+      // Its route lost on the way (knocked off it, backed out of something): the same place again, not another.
+      const was = !this.driver.hasPath && g.holdLane && !window.__oldSteepRoad && this._beatGoal !== undefined ? g.nodes[this._beatGoal] : null;
+      if (was && this.distanceTo(was) > 60 && dist2(was.x, was.z, anchor.x, anchor.z) < 900 && (this._beatTries = (this._beatTries || 0) + 1) < 5) {
+        if (this._beatTo(was.id) || this._routeTo(was.id, 3.0)) return this.driver.followPath(dt, Math.min(this._beatPace(), this._signalCap()));
+      }
+      this._beatTries = 0;
       // Not up a lane that only goes to a farm, to turn round in the yard
       // (traffic.js spurNodes), as traffic is not.
       const spur = spurNodes(g);
-      for (let i = 0; i < 14; i++) {
+      let asked = 0;
+      for (let i = 0; i < (g.holdLane ? 24 : 14); i++) {
         const n = g.randomNode(this.game.rng);
         if (spur.has(n.id)) continue;
-        if (dist2(n.x, n.z, anchor.x, anchor.z) < 650) { to = n; break; }
+        if (g.holdLane && !window.__oldBeat && i < 12 && n.edges.every((id) => g.tightLane(g.edges[id]))) continue;
+        if (dist2(n.x, n.z, anchor.x, anchor.z) >= 650) continue;
+        to = n;
+        if (!g.holdLane || window.__oldBeat || asked++ >= 6) break;
+        if (this._beatTo(n.id)) {
+          this._beatGoal = n.id;
+          return this.driver.followPath(dt, Math.min(this._beatPace(), this._signalCap()));
+        }
       }
       if (!to) to = g.randomNode(this.game.rng);
+      this._beatGoal = to.id;
       this._routeTo(to.id, 3.0);
     }
     // Patrols obey the limit; that difference in pace is how you spot them.
     // They obey the signals too, and only they do: a unit running to a shout
     // or already in a pursuit has blue lights on and goes through.
-    return this.driver.followPath(dt, Math.min(22, this._signalCap()));
+    return this.driver.followPath(dt, Math.min(this._beatPace(), this._signalCap()));
+  }
+
+  /**
+   * On its beat on Saltmouth, somewhere it can get to by carrying on, not by turning round where it is. Half of all its trouble in the old
+   * town was turning round in the road: 15 m of swing in a street of 5.6 with a house either side, over the kerb and back three times.
+   * True if it has a route that gets there.
+   */
+  _beatTo(goalId) {
+    const g = this.game.graph, n = g.nodes[goalId];
+    if (!g.holdLane || window.__oldBeat) return false;
+    if (!this._routeTo(goalId, 3.0, null, true)) return false;
+    const q = this.driver.path[this.driver.path.length - 1];
+    return dist2(q.x, q.z, n.x, n.z) < 20;
+  }
+
+  /**
+   * How fast a patrol goes where it is, m/s: slower among the houses of Saltmouth's old town, where at 60 km/h two of them met head on,
+   * and in Kilnworth's terraces and along the front (`calm`).
+   */
+  _beatPace() {
+    const d = this.driver, here = d.path[Math.min(d.path.length - 1, d.pathIndex + 1)], e = here && here.edge;
+    if (!e || window.__oldBeat) return 22;
+    return !e.inTown ? (e.calm ? 12 : 22) : this.game.graph.tightLane(e) ? 7 : 10;
   }
 
   /**
@@ -1555,14 +1608,21 @@ export class Officer {
     // hundred metres away has nothing to gain from re-solving the same road
     // twice a second; it needs to get going.
     const far = this.distanceTo(point) > 150;
-    const shifted = this.goalNode !== goal.id
+    // A long way from any junction -- half way up the Carn Road, out on the Forest Road -- to the place on its road, not to the
+    // junction: they went to the top of the hairpins, or the bottom, and round again. (Saltmouth. On Haldon it made no difference.)
+    let at_ = goal;
+    if (g.holdLane && !window.__oldGoTo && dist2(goal.x, goal.z, point.x, point.z) > LONG_ROAD) {
+      const on = point.y !== undefined ? g.nearestEdgeTo(point, 30) : g.nearestEdge(point.x, point.z, 30);
+      if (on && on.dist < on.edge.width * 0.5 + 12) at_ = { x: on.x, z: on.z, edge: on.edge, along: on.along };
+    }
+    const shifted = at_ !== goal ? !this._goalAt || dist2(this._goalAt.x, this._goalAt.z, at_.x, at_.z) > (far ? 70 : 35) : this.goalNode !== goal.id
       && (!this._goalAt || dist2(this._goalAt.x, this._goalAt.z, goal.x, goal.z) > (far ? 70 : 35));
     // Not while it is going off the edge of the motorway (world/jumps.js): there is no road under it to plan from.
     const at = this.driver.hasPath ? this.driver.path[Math.min(this.driver.pathIndex + 1, this.driver.path.length - 1)] : null;
     const going = !!(at && at.edge && at.edge.jump) && Math.abs(this.driver.crossTrack || 0) < 14;
     if (!going && (this.repathTimer <= 0 || !this.driver.hasPath || shifted)) {
-      this._routeTo(goal.id, 2.4);
-      this._goalAt = { x: goal.x, z: goal.z };
+      this._routeTo(goal.id, 2.4, at_ !== goal ? at_ : null);
+      this._goalAt = { x: at_.x, z: at_.z };
       this.repathTimer = far ? 4.5 : 1.4;
     }
 
@@ -1655,6 +1715,7 @@ export class Officer {
     if (this.role === ROLE.HOLD) return null;
     if (!sim || !sim.surfaceAt || sim.surfaceAt(v.position.x, v.position.z) !== 0) {
       this.offRoadFor = 0;
+      this._backing = false;
       this._bogged = false;
       this._bogFrom = null;
       return null;
@@ -1667,6 +1728,11 @@ export class Officer {
     // rescue for one that has genuinely bogged down. Without the distinction
     // the corner cutting would be dragged straight back onto the tarmac the
     // moment it began.
+    if (this.driver.allowOffRoad && this.driver.onSteep && this.driver.offEdge > 1.5 && this.driver._drop < 5 && v.speed < 9) {
+      // On the verge, going for you, with the drop right in front of it: off it first.
+      const back = this._offMountain(dt, true);
+      if (back) return back;
+    }
     if (this.driver.allowOffRoad) {
       // A unit checking a field is meant to be in the field, going slowly
       // through a gateway or round a hedge. Only one that has actually stopped
@@ -1714,6 +1780,8 @@ export class Officer {
     }
 
     const g = this.game.graph;
+    const hill = !window.__oldSteepRoad && this._offMountain(dt);
+    if (hill !== undefined) return hill;
     const snap = g.nearestEdge(v.position.x, v.position.z);
     if (!snap) return null;
 
@@ -1739,6 +1807,77 @@ export class Officer {
     // last-resort wall clamp inside driveTo now covers the genuinely solid
     // case while leaving the kerb alone.
     return this.driver.driveTo(_aim, 13, dt, { allowHandbrake: false, lane: false });
+  }
+
+  /**
+   * By a mountain road: keep to it? Yes, but for a target right here, or one that has left the road itself on ground this can cross: then
+   * after it, or the hillside is somewhere to sit and be looked at.
+   */
+  _keepToHill(dt, target) {
+    if (!target) return true;
+    const t = target.position, d = this.distanceTo(t), dy = Math.abs(t.y - this.vehicle.position.y);
+    if (d < STEEP_CLOSE && dy < 5) return false;
+    this._hillT = (this._hillT || 0) - dt;
+    if (this._hillT <= 0) {
+      this._hillT = 0.5;
+      const g = this.game.graph, was = g.queryY;
+      g.queryY = t.y - 0.9;
+      const s = g.nearestEdge(t.x, t.z, 60);
+      g.queryY = was;
+      this._hillOff = !s || s.dist - s.edge.width * 0.5 > 6;
+    }
+    return !(this._hillOff && d < 150 && dy < 5 + d * 0.2);
+  }
+
+  /**
+   * Off the road on a mountain (RoadGraph `maxGrade`): undefined when it is not, null to carry on as it was, else the controls that bring
+   * it back. The way back everywhere else -- at 47 km/h for a point ten metres on along the road's line, its route thrown away -- was off
+   * the outside of the Carn Road's hairpins: a patrol with two wheels on the verge there went down 60 m of mountain, and from the leg it
+   * landed on, down to the next.
+   */
+  _offMountain(dt, edge = false) {
+    const v = this.vehicle, d = this.driver, g = this.game.graph, at = this.game.sim.terrainAt;
+    if (!at) return undefined;
+    // Coming round on the verge, which is level for 6 m: let it. (Not half way through backing up to it: at 4 m from the edge it backed
+    // up to 3.9, turned to go forward, and was at 4 again, back and forth there for good.)
+    if (!edge && !this._backing && d.onSteep && d.offEdge < 4 && d.hasPath && v.speed < 7) return null;
+    let best = null, bc = Infinity;
+    for (const e of g.edgesNear(v.position.x, v.position.z, 70)) {
+      if (e.dead || e.cut || e.elevated || !g.steepRoad(e)) continue;
+      for (const s of e.segs) {
+        const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, l2 = dx * dx + dz * dz || 1;
+        const t = clamp(((v.position.x - s.a.x) * dx + (v.position.z - s.a.z) * dz) / l2, 0, 1), x = s.a.x + dx * t, z = s.a.z + dz * t;
+        // Down to a road sooner than up to one.
+        const c = dist2(v.position.x, v.position.z, x, z) + 3 * Math.max(0, at(x, z) - v.position.y - 1);
+        if (c < bc) { bc = c; best = { e, x, z, along: s.start + t * s.len }; }
+      }
+    }
+    if (!best || bc > 120) return undefined;
+    // Over the edge and pointing away from it: back the way it came, straight. Driven round to face it, it was 10 m further down the
+    // face by the time it did.
+    const ax = best.x - v.position.x, az = best.z - v.position.z, al = Math.hypot(ax, az) || 1;
+    const away = (ax * v.forward.x + az * v.forward.z) / al;
+    // (Only with a fall ahead of it. On the flat of the shelf there is the room to come round.)
+    const falls = edge || this._backing || at(v.position.x + v.forward.x * 14, v.position.z + v.forward.z * 14) < at(v.position.x, v.position.z) - 1.5;
+    if (falls && d.offEdge > 1 && al < 22 && v.forwardSpeed < 9 && away < (this._backing ? 0 : edge ? 0.1 : -0.35)) {
+      this._backing = true;
+      d.reverseTimer = 0;
+      // (Brake, from a standstill, is astern: Driver.driveTo's own backing off.)
+      const c = d.out;
+      c.throttle = 0; c.handbrake = 0;
+      c.brake = v.forwardSpeed < -5 ? 0 : 1;
+      c.steer = 0;
+      return c;
+    }
+    this._backing = false;
+    // The way its route goes, else the way it points; a little on along the road itself, round the bend with it.
+    const t = g.pointAt(best.e, best.along), q = d.hasPath ? d.path[Math.min(d.path.length - 1, d.pathIndex + 2)] : null;
+    const far = dist2(v.position.x, v.position.z, best.x, best.z);
+    const k = (q && dist2(q.x, q.z, best.x, best.z) < 60 ? (q.x - best.x) * t.tx + (q.z - best.z) * t.tz : v.forward.x * t.tx + v.forward.z * t.tz) >= 0 ? 1 : -1;
+    const p = g.pointAt(best.e, best.along + k * Math.min(10, 3 + far * 0.5));
+    // Picked up from where it is once it is back.
+    if (d.hasPath) { if (far > 25) { d.setPath([]); this.repathTimer = 0; } else d.setPath(d.path.slice(d.pathIndex)); }
+    return d.driveTo(p, far > 8 ? 6 : 8, dt, { allowHandbrake: false, lane: false });
   }
 
   /**

@@ -209,6 +209,8 @@ const SHORT_DAILY = { units: 5, pursue: 4, intercept: 1, pit: true, box: false }
 const SHORT_CONTACT_GAP = 7;
 /** A unit that has got less than this far, m, for 14 s, more than 200 m from anyone, is taken off (Dispatcher.update). */
 const STRAND_MOVED = 6;
+/** Wrecks near you: this many left lying about, each for this long at least, s; cleared no nearer than this, m (Dispatcher._clearWrecks). */
+const WRECKS_KEPT = 4, WRECK_STAYS = 15, WRECK_NEAR = 45;
 /**
  * After a person, from three stars: a car out of a side road ahead every CUT_EVERY s (by star), and from four a stinger thrown out behind a
  * unit that is ahead of you, every STINGER_EVERY s. "1, 2, 8": cut off from side roads, the radio saying where, and stingers from cars.
@@ -712,6 +714,8 @@ export class Dispatcher {
       }
     }
 
+    this._clearWrecks(dt);
+
     // Retire units that are hopelessly out of it, so the roster stays useful.
     // A wreck blocking a side street is fine for a while -- it is a hazard the
     // chase has to deal with -- but a permanently dead unit that the roster
@@ -846,6 +850,30 @@ export class Dispatcher {
         this.trimTimer = 3;
         this.retire(pick);
       }
+    }
+  }
+
+  /**
+   * Wrecks cleared away near you too, once there are a few: the oldest first, off the screen, WRECK_NEAR m off at least. One only ever
+   * went when you were 200 m from it (below), so going round and round one place, "basically just going around in circles ... trying to
+   * repair constantly, and kind of just ramming them", they all stayed. One a second at most. (Game.carCount.)
+   */
+  _clearWrecks(dt) {
+    this.wreckTimer = (this.wreckTimer || 0) - dt;
+    if (window.__oldBoard || this.wreckTimer > 0 || this.game.daily) return;
+    this.wreckTimer = 1;
+    const g = this.game, wrecks = this.units.filter((u) => !u.human && u.vehicle.disabled && u.role !== ROLE.HOLD);
+    for (const u of wrecks) if (u._wreckAt === undefined) u._wreckAt = this.clock;
+    if (wrecks.length <= WRECKS_KEPT) return;
+    wrecks.sort((a, b) => a._wreckAt - b._wreckAt);
+    for (const u of wrecks) {
+      if (this.clock - u._wreckAt < WRECK_STAYS) break;
+      const p = u.vehicle.position;
+      if (g.watcherDistance(p) < WRECK_NEAR || g.inView(p)) continue;
+      // (Another player near it, in a multiplayer game, sees it whichever way you look.)
+      if (g.humanPositions().some((h) => dist2(h.x, h.z, p.x, p.z) < 170)) continue;
+      this.retire(u);
+      return;
     }
   }
 

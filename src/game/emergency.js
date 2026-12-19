@@ -23,7 +23,7 @@ import * as THREE from 'three';
 import { Driver, SKILL } from '../ai/driver.js';
 import { Officer } from '../ai/officer.js';
 import { dist2, angleDelta, clamp } from '../util/math.js';
-import { addCone, GROUP, groups, RAPIER } from '../physics/world.js';
+import { addCone, GROUP, groups, RAPIER, raycast, RAY_GROUNDS } from '../physics/world.js';
 import { session } from '../net/session.js';
 
 /** A hit this hard, m/s of speed changed at once, is a serious crash (Vehicle.lastHit.dv). About 55 km/h stopped dead. */
@@ -47,6 +47,12 @@ const REPATH = 10;
 const CALL_CORNER = 30;
 /** After coming off its route, this long at a crawl, s. */
 const LOST_CRAWL = 2.5;
+/** And its hairpins braked for sooner and taken gentler: braking, m/s/s (4 on the level); done this far short of the bend, m; of CORNER_G. */
+const STEEP_BRAKE = 2.6, STEEP_SHORT = 5, STEEP_CORNER = 0.85;
+/** Off its route and this far, m, past the edge of every road: back to the road first, at this, m/s, for this long, s (Responder._rejoin). */
+const REJOIN_OFF = 6, REJOIN_PACE = 5, REJOIN_FOR = 14;
+/** Out on the grass this long, s, with nobody to see: put back on its road (Responder._unstick). */
+const ASTRAY_FOR = 12;
 /**
  * A fire this near a road has it closed: a police car and cones CORDON_OUT m either side, put down out of sight. Every fire now: they are
  * no more than FIRE_ROAD (34) from one, and 26 left some with none ("sometimes when a fire happens, the police roadblock doesn't appear").
@@ -60,6 +66,8 @@ const CORDON_SEEN_WAIT = 8;
 const CONE_R = 0.34, CONE_H = 1.0, CONE_OUT = 5.5, CONE_GAP = 1.8;
 /** A cordon's car pulls aside for a responder coming through within this, m. */
 const CORDON_MAKE_WAY = 70;
+/** For a fire in a tunnel, or by one: this far, m, past its mouth. */
+const TUNNEL_CLEAR = 30;
 /** A cordon's officer knows a car it has in plain view within this, m. */
 const CORDON_SEE = 45;
 /** The most each goes on a call, m/s (PACE was for both: 86 km/h in a fire engine). */
@@ -173,7 +181,7 @@ const AMB_BAYS = [18.5, 23, 14];
  * The roads they take: down an alley only if there is truly no other way. Wexbury's fire engine was routed down Pump Alley (7 m)
  * and spent a minute and a half wedged at the mouth of it.
  */
-const BIG_ROADS = { weight: (e) => (e.kind === 'alley' || e.width < 8 ? 8 : 1) };
+const BIG_ROADS = { midSteep: true, weight: (e) => (e.inTown && (e.kind === 'alley' || e.width < 6) ? 24 : e.kind === 'alley' || e.width < 8 ? 8 : 1) };
 const NO_UTURN = { ...BIG_ROADS, noUTurn: true };
 const LEAVING = { noTurnRound: true };
 /** A fire engine on its way: no turn-round where it is, but back down the road from the junction ahead is allowed (RoadGraph). */
@@ -571,7 +579,12 @@ export class Emergency {
       // Along the roads, on through a junction if the fire's road runs out first: a fire near the end of a short road had no room for
       // one (it skipped any less than 22 m out), "sometimes when a fire happens, the police roadblock doesn't appear".
       const sides = [];
-      const at = this._walkOut(s.edge, s.along, sgn, out, window.__oldCordonSides ? null : sides);
+      let at = this._walkOut(s.edge, s.along, sgn, out, window.__oldCordonSides ? null : sides);
+      // Never in a tunnel: a car across it has nowhere to make way to, and the engine it was for sat behind it. At the mouth, clear of it.
+      if (at && at.edge.tunnel && !window.__oldToPoint) {
+        at = this._walkOut(at.edge, at.along, at.sgn, (at.sgn > 0 ? at.edge.length - at.along : at.along) + TUNNEL_CLEAR);
+        if (at && at.edge.tunnel) at = null;
+      }
       // Not two on one spot (a second ring, a side road reached both ways).
       const dup = (c) => this.cordonPlan.some((o) => o.edge === c.edge && Math.abs(o.along - c.along) < 20)
         || this.cordons.some((k) => k.edge === c.edge && dist2(k.x, k.z, ...(() => { const q = this.game.graph.pointAt(c.edge, c.along); return [q.x, q.z]; })()) < 20);
@@ -667,13 +680,22 @@ export class Emergency {
     }
   }
 
+  /** Is there level, clear ground for a cordon's car to pull forward on to, to the left (`side` 1) or the right of the road, looking out? */
+  _roomAside(p, ox, oz, w, side, gy) {
+    const h = Math.atan2(ox, oz) + Math.PI * 0.4 * side, dx = Math.sin(h), dz = Math.cos(h), far = w * 0.5 + 3.2, y = gy(p.x, p.z);
+    for (let s = 2; s <= far; s += 1.5) if (Math.abs(gy(p.x + dx * s, p.z + dz * s) - y) > 0.5 + s * 0.12) return false;
+    return !raycast(this.game.world, { x: p.x, y: y + 0.9, z: p.z }, { x: dx, y: 0, z: dz }, far, RAY_GROUNDS, null);
+  }
+
   /** The car (at `carAt`, to drive in: no cones yet; else in place, across the road) and the cones, at `p` (`c.sgn`: away from the fire). */
   _buildCordon(c, p, carAt = null) {
     const g = this.game, e = c.edge, w = e.width;
     // Out: away from the fire along the road. Across: the road's left, looking out.
     const ox = p.tx * c.sgn, oz = p.tz * c.sgn, nx = -oz, nz = ox;
     const gy = (x, z) => (g.roadY ? g.roadY(x, z, e) : g.groundAt(x, z));
-    const heading = Math.atan2(ox, oz) + Math.PI * 0.4;
+    // Nose to whichever side it has room to pull on to: always the one, by the Carn Tunnel's mouth that was the rock, and the fire
+    // engine it was to let by stood behind it.
+    const heading = Math.atan2(ox, oz) + Math.PI * (window.__oldToPoint || this._roomAside(p, ox, oz, w, 1, gy) || !this._roomAside(p, ox, oz, w, -1, gy) ? 0.4 : -0.4);
     const at = carAt || { x: p.x, z: p.z, heading };
     const kind = c.kind || 'patrol';
     const v = g.createVehicle(kind, kind, { x: at.x, y: gy(at.x, at.z) + 0.95, z: at.z }, at.heading, { police: true, spawn: true });
@@ -2282,9 +2304,16 @@ class Responder {
   _drive(to, dt, stop, cap = PACE) {
     const g = this.game, v = this.v, d = this.driver;
     if (!this.oldDrive) cap = Math.min(cap, TOP[this.kind] || PACE, this._cornerCap());
+    this._whereabouts(dt);
+    d.markRoad(g.graph, dt);
+    d.holdRoute = !this.oldDrive;
     // Off the line where it helps, as a police car on a call: "they don't need to follow the roads that much ... It can cut corners".
     // Through gardens and between buildings never (no cuts in the route), and not when merely driving home.
-    d.allowOffRoad = !this.oldDrive && !!v.sirenOn && !window.__noResponderCut;
+    // Nor on a mountain road, where what is off the line is a drop.
+    // Saltmouth's old town is steep, bent and narrow: at 65 km/h down Fore Street a fire engine went wide, into a garden.
+    const town = this.onEdge && this.onEdge.edge.inTown && !window.__oldToPoint;
+    if (town) cap = Math.min(cap, g.graph.tightLane(this.onEdge.edge) ? 6 : 11);
+    d.allowOffRoad = !this.oldDrive && !!v.sirenOn && !window.__noResponderCut && !(this.steep && !window.__oldToPoint) && !town;
     const gap = dist2(v.position.x, v.position.z, to.x, to.z) - v.spec.dims.l * 0.5;
     if (gap < stop) { this._hold(); return true; }
     d.avoid(g.vehicles, dt, null);
@@ -2292,11 +2321,21 @@ class Responder {
     // happened to be pointing mid-swing, came every 0.6 s, and the turn-round (Driver._turnRound, RoadGraph's U-turn) is only
     // offered under 3 m/s: a fire engine on full lock round a Wexbury junction for half a minute, "just kind of going around in
     // circles". Measured at Albion Road / Chapel Street (tests/emergency.js corner()).
-    if (d.needsRepath) { d.needsRepath = false; d.setPath([]); if (!window.__noLost) this.lost = LOST_CRAWL; }
+    if (d.needsRepath) {
+      d.needsRepath = false; d.setPath([]);
+      if (!window.__noLost) this.lost = LOST_CRAWL;
+      if (this.offRoad > REJOIN_OFF && !window.__oldToPoint && !(this.rejoin > 0)) this.rejoin = REJOIN_FOR;
+    }
     if (this.lost > 0) { this.lost -= dt; cap = Math.min(cap, 2.5); if (v.speed > 3.5) this.repath = Math.min(this.repath, 0.3); }
+    // The last of it: straight at the spot where there is nothing in between; else on along its road. It was always straight at it from
+    // 40 m: into the corner of a building on Kilnworth's streets, and off the side of the mountain from the leg of road above it.
     if (gap < 40) {
-      v.setControls(d.driveTo({ x: to.x, z: to.z }, Math.max(3, Math.min(12, gap * 0.35)), dt));
-      return false;
+      const pace = Math.max(3, Math.min(12, gap * 0.35));
+      if (window.__oldToPoint || this._openTo(to, gap, dt)) {
+        v.setControls(d.driveTo({ x: to.x, z: to.z }, pace, dt));
+        return false;
+      }
+      if (d.hasPath) cap = Math.min(cap, Math.max(pace, d.remaining(60) * 0.35));
     }
     this.repath -= dt;
     if (!d.hasPath || this.repath <= 0) {
@@ -2320,7 +2359,7 @@ class Responder {
       const longOne = this.kind === 'fireengine' && !!window.__engineNoTurnHere;
       const home = this.kind === 'fireengine' && this.state === 'back' && !call && !window.__oldHomeTurn;
       // A point with no road given (an EMS call, home): along its road to it (RoadGraph.pathToPoint), not to the nearest junction.
-      const route = (fx, fz) => (e ? g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
+      const route = (fx, fz) => (e && window.__oldToPoint ? g.graph.pathFromPosition(v.position.x, v.position.z, fx, fz, n.id, call ? 0 : 3.0, Infinity, v.speed,
         call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : home ? HOME_ROADS : BIG_ROADS)
         : g.graph.pathToPoint(v.position.x, v.position.z, fx, fz, to, call ? 0 : 3.0, Infinity, v.speed,
           call ? (window.__callCorner || CALL_CORNER) : 9, leaving ? NO_UTURN : longOne ? NO_TURN_HERE : home ? HOME_ROADS : BIG_ROADS));
@@ -2336,14 +2375,72 @@ class Responder {
         }
       }
       g.graph.queryY = null;
-      if (pts && pts.length > 1) d.setPath(this._onTo(pts, n, to));
+      if (pts && pts.length > 1) d.setPath(window.__oldToPoint ? this._onTo(pts, n, to) : pts);
     }
+    if (this.rejoin > 0 && this._rejoin(dt)) return false;
     // Out of the bay forwards: no three-point turn backing it into the station wall.
     // Nor a fire engine anywhere (a 10 m engine backing and filling across a lined road), as its routes never ask it to.
     const out = (this.leftHomeAt !== undefined && g.clock - this.leftHomeAt < 10) || (this.kind === 'fireengine' && window.__engineNoTurnRound) ? LEAVING : undefined;
     if (this._backOff(dt)) return false;
     v.setControls(d.hasPath ? d.followPath(dt, this._yield(dt, this._follow(cap)), out) : d.driveTo({ x: to.x, z: to.z }, 12, dt, out));
     return false;
+  }
+
+  /** Where it is, four times a second: the nearest road at its level (`onEdge`), how far past the edge of it (`offRoad`, m), and whether that is a steep one. */
+  _whereabouts(dt) {
+    this._whereT = (this._whereT || 0) - dt;
+    if (this._whereT > 0) return;
+    this._whereT = 0.25;
+    const gr = this.game.graph, p = this.v.position;
+    gr.queryY = p.y - 0.9;
+    const s = gr.nearestEdge(p.x, p.z, 80);
+    gr.queryY = null;
+    this.onEdge = s;
+    this.offRoad = s ? s.dist - s.edge.width * 0.5 : 80;
+    this.steep = !!s && gr.steepRoad(s.edge);
+  }
+
+  /**
+   * Can it be driven straight at from here? The end of its road, or no further by road than straight; or open ground, no steeper than a
+   * road, with nothing on it. Asked four times a second.
+   */
+  _openTo(to, gap, dt) {
+    const g = this.game, v = this.v, d = this.driver;
+    this._openT = (this._openT || 0) - dt;
+    if (this._openT > 0 && this._openAt === to) return this._open;
+    this._openT = 0.25; this._openAt = to;
+    const dx = to.x - v.position.x, dz = to.z - v.position.z, l = Math.hypot(dx, dz) || 1;
+    const left = d.hasPath ? d.remaining(80) : 0;
+    const end = d.hasPath ? d.path[d.path.length - 1] : null;
+    // Its road ends here, and the spot is off it; or the rest of the road is as good as straight.
+    if (gap < 4 || (end && left < 3)) return (this._open = true);
+    if (end && dist2(end.x, end.z, to.x, to.z) < 6 && left < l * 1.06 + 1) return (this._open = true);
+    if (this.steep) return (this._open = false);
+    let y0 = g.groundAt(v.position.x, v.position.z);
+    for (let s = 3; s < l; s += 3) {
+      const y = g.groundAt(v.position.x + dx * s / l, v.position.z + dz * s / l);
+      if (Math.abs(y - y0) > 0.9) return (this._open = false);
+      y0 = y;
+    }
+    return (this._open = d.clearAhead({ x: dx / l, y: 0, z: dz / l }, gap) > gap - 1.5);
+  }
+
+  /**
+   * Off the road and off its route: to the nearest of the road first, slowly, and only then on. Every 0.6 s more than 22 m off its line
+   * the line was thrown away, it crawled for a moment, and the new one set off whichever way its nose then pointed: minutes of it on the
+   * moor below the Carn Road's hairpins. "It was just doing circles in a bit of empty grass. It had no idea what it was doing."
+   */
+  _rejoin(dt) {
+    const v = this.v, d = this.driver, s = this.onEdge;
+    this.rejoin -= dt;
+    if (!s || this.offRoad < 0.5) { this.rejoin = 0; this.lost = 0; d.setPath([]); this.repath = 0; return false; }
+    // A little along the road from the nearest of it, the way its route goes.
+    const p = d.hasPath ? d.path[Math.min(d.path.length - 1, d.pathIndex + 3)] : s;
+    const t = this.game.graph.pointAt(s.edge, s.along), k = (p.x - s.x) * t.tx + (p.z - s.z) * t.tz >= 0 ? 1 : -1;
+    const q = this.game.graph.pointAt(s.edge, s.along + k * Math.min(12, 4 + this.offRoad * 0.4));
+    d.needsRepath = false;
+    v.setControls(d.driveTo({ x: q.x, z: q.z }, REJOIN_PACE, dt));
+    return true;
   }
 
   /**
@@ -2405,8 +2502,10 @@ class Responder {
     const d = this.driver, pts = d.path, v = this.v;
     if (!pts || pts.length < 3) return Infinity;
     let best = Infinity, run = 0;
-    const g = CORNER_G[this.kind] || 5;
-    for (let i = Math.max(1, d.pathIndex); i < pts.length - 1 && run < 45; i++) {
+    // Into the Carn Road's first hairpin at 37 km/h for the 27 it is taken at, a fire engine ran wide, stopped and backed up.
+    const steep = this.steep && !window.__oldToPoint;
+    const g = (CORNER_G[this.kind] || 5) * (steep ? STEEP_CORNER : 1), slow = steep ? STEEP_BRAKE : 4;
+    for (let i = Math.max(1, d.pathIndex); i < pts.length - 1 && run < (steep ? 70 : 45); i++) {
       run += dist2(pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z);
       // The bend over the next 8 m of route.
       let j = i, s = 0;
@@ -2420,8 +2519,8 @@ class Responder {
       const radius = s / da;
       const vCorner = Math.sqrt(g * radius);
       // Braking down to it in the distance there is.
-      const dist = dist2(v.position.x, v.position.z, pts[i].x, pts[i].z);
-      best = Math.min(best, Math.sqrt(vCorner * vCorner + 2 * 4 * dist));
+      const dist = Math.max(0, dist2(v.position.x, v.position.z, pts[i].x, pts[i].z) - (steep ? STEEP_SHORT : 0));
+      best = Math.min(best, Math.sqrt(vCorner * vCorner + 2 * slow * dist));
     }
     return Math.max(3, best);
   }
@@ -2470,8 +2569,13 @@ class Responder {
   _unstick(dt) {
     const g = this.game, v = this.v, d = this.driver;
     const driving = (this.state === 'going' || this.state === 'back') && d.hasPath;
+    // Driving about on the grass, well off every road, is as good as stuck: never slow enough to count, a fire engine was out there for
+    // four minutes.
+    this.astray = driving && !window.__oldToPoint && this.offRoad > 10 ? (this.astray || 0) + dt : 0;
+    const astray = this.astray > ASTRAY_FOR && !g.seenByAnyone(v.position);
+    if (astray) { this.stuckFor = STUCK_FOR; this.astray = 0; }
     // Crawling on purpose after a missed turn (LOST_CRAWL) is not stuck.
-    if (!driving || v.speed > (this.lost > 0 ? 0.8 : 2.5)) { this.stuckFor = 0; return; }
+    else if (!driving || v.speed > (this.lost > 0 ? 0.8 : 2.5)) { this.stuckFor = 0; return; }
     this.stuckFor = (this.stuckFor || 0) + dt;
     // A fire engine never while anyone can see it: "they get stuck and then they suddenly teleport back onto the road, and it looks
     // really bad."
@@ -2497,6 +2601,7 @@ class Responder {
     if (v.gear < 0) v.gear = 1;
     d.reverseTimer = 0;
     this.repath = 0;
+    this.rejoin = 0; this.lost = 0; this._whereT = 0;
     this.unstuck = (this.unstuck || 0) + 1;
   }
 
