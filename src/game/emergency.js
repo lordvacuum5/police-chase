@@ -20,6 +20,7 @@
 // Cheap on purpose: two to four vehicles, one fire at a time drawn with one instanced mesh of flames, one of scorched ground,
 // and two point clouds (smoke, water), whose buffers are made once.
 import * as THREE from 'three';
+import { ENGINE_BAYS } from './landmarks.js';
 import { Driver, SKILL } from '../ai/driver.js';
 import { Officer } from '../ai/officer.js';
 import { dist2, angleDelta, clamp } from '../util/math.js';
@@ -116,6 +117,19 @@ const STATION_AGAIN = 60;
 const CELL = 7;
 const FIRE_SMALL = [10, 18];
 const FIRE_BIG = [28, 42];
+/**
+ * A forest fire nobody has got water on (`wild`): "if the fire engines don't get there within like a certain amount of time, the fire
+ * starts rapidly spreading ... the forest fire should have been absolutely massive." This long after the call, s (one or the other end, or
+ * between: "sometimes"); up to this many squares (fewer with others in the game, each square being sent to them twice a second); how fast
+ * each spreads, of a second; the share of those that are embers, landing EMBER_JUMP squares off, over a road as like as not. It goes on into
+ * the trees past the hoses' reach (`deep` squares): those burn themselves down in DEEP_FOR s, DEEP_LAST with nothing left by the road.
+ */
+const WILD_AFTER = [70, 130], WILD_SIZE = 240, WILD_SIZE_NET = 130, WILD_SPREAD = 0.34, EMBERS = 0.16, EMBER_JUMP = [2, 4];
+// (90-150 s at first: round Saltmouth's mountain the first engine took 260 s, and found the trees burnt down.)
+const DEEP_FOR = [260, 420], DEEP_LAST = 12;
+/** "That fire engine should call for backup": one engine for this many squares burning, asked for this often, s, once one is there. Nobody
+ *  there this long after it took off, s: Control sends one more. A train or a plane crash: this many at once. */
+const PER_ENGINE = 14, BACKUP_EVERY = 12, WILD_ALONE = 100, MAJOR_ENGINES = 3;
 const SPREAD = 0.18;
 const CATCH = 1 / 6;
 /** An engine sprays what is within this, m; puts out this much of a square a second. */
@@ -133,6 +147,8 @@ const BURN_OUT_AFTER = 300;
 const AMB_EVERY = [150, 330];
 
 const FLAMES_PER = 5;
+/** The smoke: how many puffs, how big, m; a wild fire's, seen over the hill. */
+const SMOKE_N = 280, SMOKE_SIZE = 14, SMOKE_WILD = 24;
 /** In the fire: damage a second at first, at most, and how long to get there, s (Emergency._burn). */
 const BURN_RATE = 0.04, BURN_MAX = 0.14, BURN_RAMP = 4;
 /**
@@ -233,10 +249,10 @@ export class Emergency {
     if (lm.fire && lm.fire.site) {
       const f = lm.fire;
       this.station = f;
-      // Three, one in front of each bay: "just keep the 3 fire engines just there. You don't need to spawn the other 2 in." Made at the
-      // station when called, they appeared in front of a player waiting there.
-      // With you in one (Game.serviceMode), the other two: yours is the middle bay's.
-      this.engineBays = [-6, -12, 0].map((u) => spot(f, u, -6));
+      // Six, one in front of each bay: "make the actual fire station just have 6 fire engines ... make it the actual fire station bigger".
+      // (It was three.) There all along: made at the station when called, they appeared in front of a player waiting there.
+      // With you in one (Game.serviceMode), the other five: yours is the first here, where it has always been.
+      this.engineBays = ENGINE_BAYS.map((u) => spot(f, u, -6));
       for (const [i, b] of this.engineBays.entries()) if (!(mine === 'fireengine' && i === 0) && !this.mirror) this.engines.push(new Responder(game, 'fireengine', b));
     }
     this._buildFx();
@@ -518,7 +534,7 @@ export class Emergency {
     ], { road }, true, { every: 1, final: true });
     if (g.service && g.service.kind === 'fireengine') g.service._mine = f;
     if (g.service && g.service.criticalCall) g.service.criticalCall(f);
-    if (!this.noBackup) this.dispatchEngines(this.engines.length);
+    if (!this.noBackup) this.dispatchEngines(MAJOR_ENGINES);
     // The ambulances up the road, waiting for it to be out; yours told where (ServiceMode.fireCall).
     const tr = f.trapped;
     f.ambs = [];
@@ -667,7 +683,7 @@ export class Emergency {
       // was taken away with the cones, as soon as nobody was looking, ambulance there or not.) At most CORDON_HOLD s after it went out.
       const held = this.rescue && this.rescue.state === 'safe' && g.clock - (this._outAt || 0) < CORDON_HOLD;
       for (const k of this.cordons.slice()) {
-        if (this.fire || held) continue;
+        if ((this.fire || held) && !k.overrun) continue;
         if (k.v && !k.v.removed && !window.__oldCordonGo) this._backOnPatrol(k);
         if (g.seenByAnyone({ x: k.x, y: 0, z: k.z }) || (k.v && !k.v.removed && g.seenByAnyone(k.v.position))) continue;
         this._removeCordon(k);
@@ -1098,7 +1114,7 @@ export class Emergency {
   }
 
   /** Off the roads and out of the water: somewhere a fire can be. */
-  _burnable(x, z) {
+  _burnable(x, z, deep = false) {
     const g = this.game, map = g.world.__map;
     if (map && map.clearAt && map.clearAt(x, z)) return false;
     // Off the road, but within a hose's reach of one: the engines stay on the roads ("one of them just hit a tree and got stuck in a
@@ -1106,7 +1122,7 @@ export class Emergency {
     const any = g.graph.nearestEdge(x, z, 30);
     if (any && any.dist < any.edge.width * 0.5 + 4) return false;
     const s = this._sprayRoad(x, z);
-    if (!s || s.dist > FIRE_ROAD) return false;
+    if (!deep && (!s || s.dist > FIRE_ROAD)) return false;
     if (g.garage && g.garage.covers(x, z, 4)) return false;
     if (g.landmarks && g.landmarks.covers(x, z, 4)) return false;
     return true;
@@ -1202,9 +1218,67 @@ export class Emergency {
     let trees = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) trees += this._treesIn(i + a, j + b);
     if (f.kind === 'forest' && f.cells.size && !trees) return;
-    if (f.cells.size && !this._burnable(x, z)) return;
+    if (f.cells.size && !this._burnable(x, z, f.wild)) return;
+    const s = f.wild ? this._sprayRoad(x, z) : null, deep = !!f.wild && (!s || s.dist > FIRE_ROAD);
+    // Nor in a house: a garden's tree is one of its trees too.
+    if (f.wild && this._buildingList().some((b) => dist2(b.x, b.z, x, z) < Math.max(b.hx, b.hz) + 4)) return;
     const y = this.game.groundAt ? this.game.groundAt(x, z) : 0;
-    f.cells.set(key, { i, j, x, z, y, heat: 0.15, burning: true, phase: Math.random() * 10, tall: Math.min(1, trees / 3) });
+    f.cells.set(key, { i, j, x, z, y, heat: 0.15, burning: true, phase: Math.random() * 10, tall: Math.min(1, trees / 3),
+      deep, fuel: deep ? DEEP_FOR[0] + Math.random() * (DEEP_FOR[1] - DEEP_FOR[0]) : 0 });
+  }
+
+  /** A forest fire nobody got to in time takes off; whoever is at it calls for more engines; the police too near it move. */
+  _wildUpdate(f, dt, burning) {
+    const g = this.game;
+    if (f.kind !== 'forest' || !f.called || g.daily || window.__noWild) return;
+    if (f.wildIn === undefined) f.wildIn = window.__wildAfter ?? (WILD_AFTER[0] + Math.random() * (WILD_AFTER[1] - WILD_AFTER[0]));
+    const road = g.roadName({ x: f.x, z: f.z }), fireCrew = g.service && g.service.kind === 'fireengine';
+    if (!f.wild) {
+      if (f.wet) return;
+      f.wildIn -= dt;
+      if (f.wildIn > 0) return;
+      f.wild = true;
+      f.wildT = 0;
+      f.askIn = 0;
+      f.size = session.active ? WILD_SIZE_NET : WILD_SIZE;
+      g.say('fireWild', [
+        (x) => `Control, all units, the fire ${x.road} is out of control and spreading through the trees. Stay well back.`,
+        (x) => `Control, all units, be advised, the forest fire ${x.road} is spreading fast. Keep the roads clear for the fire crews.`,
+      ], { road }, true, { every: 1, final: true });
+      if (fireCrew && g.service._mine === f && g.hud) g.hud.notice('OUT OF CONTROL', `The forest fire ${road} is spreading fast. Get there.`, 6);
+      return;
+    }
+    f.wildT += dt;
+    f.askIn -= dt;
+    if (f.askIn > 0) return;
+    f.askIn = 2;
+    this._overrun(f);
+    // Somebody there to see it: one of the engines, or you with your hose on it.
+    const there = this.engines.some((e) => e.fire && e.state === 'there') || (fireCrew && f.wet);
+    const out = this.engines.filter((e) => e.fire && (e.state === 'going' || e.state === 'there')).length + (fireCrew && f.wet ? 1 : 0);
+    if (this.noBackup || (!there && (f.wildT < WILD_ALONE || out > 1))) return;
+    const want = there ? Math.ceil(burning / PER_ENGINE) : 2;
+    if (want <= out) return;
+    const n = this.dispatchEngines(want - out);
+    if (!n) return;
+    f.askIn = BACKUP_EVERY;
+    if (!there || f.backup) return;
+    f.backup = true;
+    g.say('fireBackup', [
+      (x) => `Control, all units, the fire crew ${x.road} say it is far bigger than reported. More engines are on the way.`,
+      (x) => `Control, all units, fire crews ${x.road} are calling for backup. They can't hold it on their own.`,
+    ], { road }, true, { every: 1, final: true });
+    if (fireCrew && g.hud) g.hud.toast(`Backup called · ${n > 1 ? `${n} more engines are` : 'another engine is'} on the way`, 'good');
+  }
+
+  /** The fire at a cordon's feet: that one away, and the road closed again further out. */
+  _overrun(f) {
+    const hit = this.cordons.filter((k) => !k.overrun && this.nearestBurning(k.x, k.z, 24));
+    if (!hit.length) return;
+    for (const k of hit) k.overrun = true;
+    let r = 0;
+    for (const c of f.cells.values()) if (c.burning) r = Math.max(r, dist2(c.x, c.z, f.x, f.z));
+    this._planCordon(f, [r + CORDON_OUT]);
   }
 
   /** A building's window (or roof) `idx`. */
@@ -1327,28 +1401,39 @@ export class Emergency {
       return;
     }
     f.t += dt;
-    let burning = 0;
+    let burning = 0, near = 0;
     const sprayed = f.t < BURN_OUT_AFTER ? 0 : 0.004;
     for (const c of f.cells.values()) {
       if (!c.burning) continue;
       burning++;
+      if (!c.deep) near++;
+      if (c.doused) f.wet = true;
       if (!c.doused) c.heat = Math.min(1, c.heat + CATCH * dt);
       c.heat -= sprayed * dt;
+      // Past the hoses' reach, in the trees: burnt down by itself.
+      if (c.deep) {
+        if (f.nearOut) c.fuel = Math.min(c.fuel, DEEP_LAST * (0.3 + 0.07 * (c.phase % 10)));
+        c.fuel -= dt;
+        if (c.fuel <= 0) c.heat -= (CATCH + 0.2) * dt;
+      }
       c.doused = false;
       // Soot up the front, the longer it has burnt.
       if (c.wall || c.roof) c.char = Math.min(1, (c.char || 0) + dt / 40);
-      if (c.heat > 0.6 && Math.random() < SPREAD * dt) {
+      if (c.heat > 0.6 && Math.random() < (f.wild ? WILD_SPREAD : SPREAD) * dt) {
         if (f.kind === 'building') this._spreadSlot(f, c.i);
         else if (f.major || f.kind === 'car') {
           const o = f.spots[Math.floor(Math.random() * f.spots.length)];
           if (!f.cells.has(o.key)) f.cells.set(o.key, { ...o, heat: 0.2, burning: true, phase: Math.random() * 10 });
         } else {
           const n = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]][Math.floor(Math.random() * 8)];
-          this._ignite(c.i + n[0], c.j + n[1]);
+          const far = f.wild && Math.random() < EMBERS ? EMBER_JUMP[0] + Math.floor(Math.random() * (EMBER_JUMP[1] - EMBER_JUMP[0] + 1)) : 1;
+          this._ignite(c.i + n[0] * far, c.j + n[1] * far);
         }
       }
       if (c.heat <= 0.06) { c.burning = false; c.heat = 0; }
     }
+    f.nearOut = !!f.wild && !near;
+    this._wildUpdate(f, dt, near);
     if (!f.called && f.t >= f.reportAt && f.major) {
       f.called = true;
       this._trainCall(f);
@@ -1498,7 +1583,7 @@ export class Emergency {
   sprayFrom(r, from) {
     const f = this.fire, g = this.game;
     if (!f) return null;
-    const cells = [...f.cells.values()].filter((c) => c.burning)
+    const cells = [...f.cells.values()].filter((c) => c.burning && !c.deep)
       .sort((a, b) => dist2(a.x, a.z, from.x, from.z) - dist2(b.x, b.z, from.x, from.z));
     const taken = (at) => this.engines.some((o) => o !== r && o.state !== 'home' && o.v && (
       (o.aim && dist2(o.aim.x, o.aim.z, at.x, at.z) < SPOT_APART) || dist2(o.v.position.x, o.v.position.z, at.x, at.z) < SPOT_APART));
@@ -1520,7 +1605,7 @@ export class Emergency {
         if (along < 2 || along > e.length - 2) continue;
         const pt = pointAlong(e, along);
         const at = { x: pt.x, z: pt.z, edge: e, along };
-        if (!taken(at) && this.nearestBurning(at.x, at.z, REACH - 4)) return at;
+        if (!taken(at) && this.nearestBurning(at.x, at.z, REACH - 4, true)) return at;
       }
     }
     return first;
@@ -1545,13 +1630,13 @@ export class Emergency {
     return best;
   }
 
-  /** The burning square nearest a point within `reach`, or null. */
-  nearestBurning(x, z, reach = Infinity) {
+  /** The burning square nearest a point within `reach`, or null. `road`: only those a hose on a road can get to. */
+  nearestBurning(x, z, reach = Infinity, road = false) {
     const f = this.fire;
     if (!f) return null;
     let best = null, bd = reach;
     for (const c of f.cells.values()) {
-      if (!c.burning) continue;
+      if (!c.burning || (road && c.deep)) continue;
       const d = dist2(c.x, c.z, x, z);
       if (d < bd) { bd = d; best = c; }
     }
@@ -1815,7 +1900,7 @@ export class Emergency {
 
   _buildFx() {
     const scene = this.game.scene;
-    const cap = FIRE_BIG[1] + 4;
+    const cap = FIRE_BIG[1] + 4, woods = WILD_SIZE + 4;
     // Flames: one card each, turned to the camera every frame, additive. Two crossed cards showed their edges and read as flat X
     // shapes: "the fire doesn't look very good".
     const geo = new THREE.PlaneGeometry(1, 1);
@@ -1823,7 +1908,7 @@ export class Emergency {
     const flameMat = new THREE.MeshBasicMaterial({
       map: flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
     });
-    this.flames = new THREE.InstancedMesh(geo, flameMat, cap * FLAMES_PER);
+    this.flames = new THREE.InstancedMesh(geo, flameMat, woods * FLAMES_PER);
     this.flames.frustumCulled = false;
     this.flames.count = 0;
     this.flames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1835,7 +1920,7 @@ export class Emergency {
     sg.rotateX(-Math.PI / 2);
     this.scorch = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({
       color: 0x1b1712, map: scorchTexture(), transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-    }), cap);
+    }), woods);
     this.scorch.renderOrder = 1;
     this.scorch.frustumCulled = false;
     this.scorch.count = 0;
@@ -1846,7 +1931,7 @@ export class Emergency {
     this.glow = new THREE.InstancedMesh(gg, new THREE.MeshBasicMaterial({
       map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
-    }), cap);
+    }), woods);
     this.glow.renderOrder = 2;
     this.glow.frustumCulled = false;
     this.glow.count = 0;
@@ -1858,11 +1943,11 @@ export class Emergency {
     this.embers.renderOrder = 4;
     this._emberP = Array.from({ length: 220 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
     // Smoke and water: points, their positions in buffers made once.
-    this.smoke = points(scene, 160, smokeTexture(), 0x3a3633, 14, 0.42, THREE.NormalBlending);
+    this.smoke = points(scene, SMOKE_N, smokeTexture(), 0x3a3633, SMOKE_SIZE, 0.42, THREE.NormalBlending);
     this.water = points(scene, 360, dotTexture(), 0xcfe8ff, 0.7, 0.85, THREE.NormalBlending);
     this.smoke.renderOrder = 5;
     this.water.renderOrder = 4;
-    this._smokeP = Array.from({ length: 160 }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+    this._smokeP = Array.from({ length: SMOKE_N }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
     // A building's front: soot up the wall over each window that has burnt, and the windows lit orange from inside.
     const wg = new THREE.PlaneGeometry(1, 1);
     wg.translate(0, 0.5, 0);
@@ -2072,18 +2157,26 @@ export class Emergency {
 
     // Smoke off the burning squares.
     const sp = this._smokeP;
-    let emit = burningCells.length ? Math.min(40, burningCells.length * 3) * dt : 0;
+    const wild = burningCells.length > 60;
+    let emit = burningCells.length ? Math.min(wild ? 26 : 40, burningCells.length * 3) * dt : 0;
+    // Ordinary fires keep to the 160 puffs they have always had.
+    const puffs = wild ? SMOKE_N : 160;
+    const ms = this.smoke.material;
+    ms.size += ((wild ? SMOKE_WILD : SMOKE_SIZE) - ms.size) * Math.min(1, dt * 0.4);
+    let at = 0;
     for (const o of sp) {
+      at++;
       if (o.life > 0) {
         o.life -= dt;
         o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
         o.vx += 0.6 * dt;
-      } else if (emit > Math.random()) {
+      } else if (at < puffs && emit > Math.random()) {
         emit -= 1;
         const c = burningCells[Math.floor(Math.random() * burningCells.length)];
         o.life = 6 + Math.random() * 4;
         o.x = c.x + (Math.random() - 0.5) * CELL; o.y = c.y + 2.5; o.z = c.z + (Math.random() - 0.5) * CELL;
         o.vx = (Math.random() - 0.5) * 0.8; o.vy = 2.2 + Math.random() * 1.6; o.vz = (Math.random() - 0.5) * 0.8;
+        if (wild) { o.vy += 3 + Math.random() * 2; o.life += 2; }
       }
     }
     writePoints(this.smoke, sp);
@@ -2706,9 +2799,14 @@ class Responder {
       if (this.fire) {
         // To a spot on the road in reach of the fire, and never off it. One the other engines have not taken, so they do not pile into
         // each other ("the fire engines kept on crashing into each other").
-        const c = em.nearestBurning(v.position.x, v.position.z);
-        if (!c) { this.goHome(); return; }
-        const inReach = !!em.nearestBurning(v.position.x, v.position.z, REACH - 4);
+        const c = em.nearestBurning(v.position.x, v.position.z, Infinity, true);
+        if (!c) {
+          // Only what is burning itself down in the trees: the one there waits for it, the rest on the way go back.
+          if (em.fire && dist2(v.position.x, v.position.z, em.fire.x, em.fire.z) < 200 && em.nearestBurning(v.position.x, v.position.z)) this._hold();
+          else this.goHome();
+          return;
+        }
+        const inReach = !!em.nearestBurning(v.position.x, v.position.z, REACH - 4, true);
         // In reach and held up behind another engine, or stopped there a moment for whatever reason: spray from where it is. "One will
         // just stop in the middle of the road and it's not spraying right, and then the other one will come behind it and just start
         // ramming it and just trying to get past. What it should do is this should kind of spread out, and then they should all kind of
@@ -2716,7 +2814,7 @@ class Responder {
         this.slowFor = inReach && v.speed < 1.2 ? (this.slowFor || 0) + dt : 0;
         if (inReach && (this.slowFor > 2 || this._heldUp(em))) { this.state = 'there'; this._hold(); return; }
         if (inReach && v.speed < 4 && this.aim && dist2(v.position.x, v.position.z, this.aim.x, this.aim.z) < 25) { this.state = 'there'; this._hold(); return; }
-        if (!this.aim || !em.nearestBurning(this.aim.x, this.aim.z, REACH - 4)) {
+        if (!this.aim || !em.nearestBurning(this.aim.x, this.aim.z, REACH - 4, true)) {
           this.aim = em.sprayFrom(this, v.position);
           this.repath = 0;
           if (!this.aim) { this.goHome(); return; }
@@ -2742,11 +2840,11 @@ class Responder {
           for (const o of em.fire.cells.values()) {
             if (o !== c && o.burning && dist2(o.x, o.z, c.x, c.z) < CELL * 1.6 && Math.abs(o.y - c.y) < 4) { o.heat -= DOUSE * 0.35 * dt; o.doused = true; }
           }
-        } else if (em.nearestBurning(v.position.x, v.position.z)) {
+        } else if (em.nearestBurning(v.position.x, v.position.z, Infinity, true)) {
           this.state = 'going';
           this.aim = null;
           v.sirenOn = false;
-        } else this.goHome();
+        } else if (!em.nearestBurning(v.position.x, v.position.z)) this.goHome();
         return;
       }
       // A car alight: they are got out once the fire crews have put it out.

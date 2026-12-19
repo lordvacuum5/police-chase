@@ -36,6 +36,14 @@ function centre(game) {
   return (game.world && game.world.__map && game.world.__map.landmarkCentre) || { x: 0, z: 0 };
 }
 
+/**
+ * The fire station's six bays, where each stands along its front, m, yours first (game/emergency.js): "make the actual fire station just have
+ * 6 fire engines ... make it the actual fire station bigger and just add 6, not another one." On the lot it has always had (40 by 30 m), so
+ * nothing else on any map moves: a wider engine house, its offices upstairs, the doors 5.2 m apart (6 before; an engine is 2.5 wide).
+ */
+export const ENGINE_BAYS = [-6, -11.2, -0.8, -16.4, 4.4, 9.6];
+const BAY_W = 5.2;
+
 const TARMAC = 0x5f6268;
 const LINE_WHITE = 0xd8dadd;
 
@@ -277,7 +285,7 @@ export class Hospital extends Landmark {
 }
 
 /**
- * The fire station, American: red brick, three apparatus bays with their roll-up doors facing the road and a concrete apron
+ * The fire station, American: red brick, six apparatus bays with their roll-up doors facing the road and a concrete apron
  * in front, the hose tower at the back corner, a flagpole.
  */
 export class FireStation extends Landmark {
@@ -296,39 +304,39 @@ export class FireStation extends Landmark {
     const parts = this._begin('firestation');
     const { group, flat, b, glass, y0 } = parts;
     const BRICK = 0x9a3a2c, STONE = 0xd8d2c4, DOOR = 0xe8e6e0, RED = 0xc4161c, ROOF = 0x55585e;
-    // The engine house: u -16..10, v 0..14, two storeys high.
-    this._block(b, 26, 8.5, 14, -3, 7, BRICK);
-    b.addBox(26.4, 0.6, 14.4, -3, y0 + 8.8, 7, STONE);
-    b.addBox(26.6, 0.5, 0.4, -3, y0 + 5.3, -0.1, STONE);                 // the band over the doors
-    // The three bays: doors in white panels, red frames.
-    for (const du of [-12, -6, 0]) {
-      b.addBox(4.8, 5, 0.25, du, y0 + 2.5, -0.08, RED);
-      b.addBox(4.2, 4.6, 0.3, du, y0 + 2.3, -0.12, DOOR);
-      for (let k = 1; k < 5; k++) glass.addBox(4.0, 0.06, 0.32, du, y0 + 0.9 * k, -0.14, 0xb9bcc0);
-      glass.addBox(3.4, 0.5, 0.33, du, y0 + 3.7, -0.15, 0x3d5f7a);
+    // The engine house: u -19.2..12.4, v 0..14, two storeys high.
+    this._block(b, 31.6, 8.5, 14, -3.4, 7, BRICK);
+    b.addBox(32, 0.6, 14.4, -3.4, y0 + 8.8, 7, STONE);
+    b.addBox(32.2, 0.5, 0.4, -3.4, y0 + 5.3, -0.1, STONE);               // the band over the doors
+    // The six bays: doors in white panels, red frames.
+    for (const du of ENGINE_BAYS) {
+      b.addBox(4.5, 5, 0.25, du, y0 + 2.5, -0.08, RED);
+      b.addBox(3.9, 4.6, 0.3, du, y0 + 2.3, -0.12, DOOR);
+      for (let k = 1; k < 5; k++) glass.addBox(3.7, 0.06, 0.32, du, y0 + 0.9 * k, -0.14, 0xb9bcc0);
+      glass.addBox(3.2, 0.5, 0.33, du, y0 + 3.7, -0.15, 0x3d5f7a);
       // The apron's lines out to the road.
-      for (const s of [-2.3, 2.3]) flat.addQuadY(du + s - 0.07, -this.D * 0.5, du + s + 0.07, -this.D * 0.5, du + s + 0.07, -0.2, du + s - 0.07, -0.2, y0 + 0.012, 0xe0b43a);
+      for (const s of [-BAY_W / 2 + 0.12, BAY_W / 2 - 0.12]) flat.addQuadY(du + s - 0.07, -this.D * 0.5, du + s + 0.07, -this.D * 0.5, du + s + 0.07, -0.2, du + s - 0.07, -0.2, y0 + 0.012, 0xe0b43a);
     }
-    // The office end, with windows upstairs and down.
-    glass.addBox(1.4, 2.4, 0.2, 6, y0 + 1.2, -0.1, 0x39434d);
-    this._windows(glass, 'front', 4.5, 10, 0, 2, y0, 4.2);
-    this._windows(glass, 'back', -16, 10, 14.06, 2, y0, 4.2);
+    // The offices upstairs, windows either side of the name; their door at the foot of the tower.
+    for (const u of [-17.4, -15.2, 8.4, 10.6]) glass.addBox(1.4, 1.5, 0.2, u, y0 + 6.9, -0.06, 0x3d5f7a);
+    glass.addBox(1.4, 2.4, 0.2, 14.7, y0 + 1.2, 7.7, 0x39434d);
+    this._windows(glass, 'back', -19, 12, 14.06, 2, y0, 4.2);
     // The hose tower.
-    this._block(b, 4.5, 16, 4.5, 14, 10, BRICK);
-    b.addBox(5, 0.6, 5, 14, y0 + 16.3, 10, STONE);
-    b.addBox(4.7, 1.6, 4.7, 14, y0 + 15, 10, ROOF);
-    for (let f = 1; f < 4; f++) glass.addBox(1.2, 1.4, 0.15, 14, y0 + f * 4, 7.7, 0x3d5f7a);
+    this._block(b, 4.5, 16, 4.5, 14.7, 10, BRICK);
+    b.addBox(5, 0.6, 5, 14.7, y0 + 16.3, 10, STONE);
+    b.addBox(4.7, 1.6, 4.7, 14.7, y0 + 15, 10, ROOF);
+    for (let f = 1; f < 4; f++) glass.addBox(1.2, 1.4, 0.15, 14.7, y0 + f * 4, 7.7, 0x3d5f7a);
     // The flagpole and its flag.
-    const FU = -this.L * 0.5 + 2, FV = -2;
+    const FU = this.L * 0.5 - 2, FV = -2;
     this._block(b, 0.18, 10, 0.18, FU, FV, 0xcfd2d6);
     b.addBox(0.05, 1.3, 2.2, FU, y0 + 9.2, FV + 1.2, 0x2b3f8c);
     // The name over the doors, and the badge.
-    this._sign(group, wordCanvas('FIRE STATION', '#f3efe4', '#9a3a2c'), 15, 1.6, -6, y0 + 6.7, -0.35);
-    this._sign(group, badgeCanvas(), 2.6, 2.6, 7.2, y0 + 6.6, -0.35);
+    this._sign(group, wordCanvas('FIRE STATION', '#f3efe4', '#9a3a2c'), 15, 1.6, -3.4, y0 + 6.9, -0.35);
+    this._sign(group, badgeCanvas(), 2.6, 2.6, 6.2, y0 + 6.9, -0.35);
 
     this._finish(parts);
-    this._solid(-3, 7, y0 + 4.25, 26, 8.5, 14);
-    this._solid(14, 10, y0 + 8, 4.5, 16, 4.5);
+    this._solid(-3.4, 7, y0 + 4.25, 31.6, 8.5, 14);
+    this._solid(14.7, 10, y0 + 8, 4.5, 16, 4.5);
     this._solid(FU, FV, y0 + 5, 0.2, 10, 0.2, GROUP.PROP);
   }
 }

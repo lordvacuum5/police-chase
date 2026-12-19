@@ -13714,3 +13714,25 @@ Patrols there, 80 s each by the green and by Mill Street (`tests/beat.js` beat, 
 6.6% of the time off the road, 1 knock and 0; the terraces were 32 km/h, 7%, 6.9%, 0 and up to 12% and 3.
 
 **All five maps** run clean (`tests/allmaps.js`), the daily too, from a copy of exactly what was pushed.
+
+## Six fire engines, and forest fires that get away (2026-12-19)
+
+*"Make the actual fire station just have 6 fire engines ... make it the actual fire station bigger and just add 6, not another one ... if the
+fire engines don't get there within like a certain amount of time, the fire starts rapidly spreading ... a fire engine took ages because it
+was the other side of the mountain. And the forest fire should have been absolutely massive. And in that situation, that fire engine should
+call for backup."*
+
+**The station.** Six doors, six engines, on the lot it has always had (40 by 30 m), so no map, route or daily moves: the engine house 31.6 m
+wide (was 26), bays 5.2 m apart (was 6), offices upstairs (`landmarks.js ENGINE_BAYS`). Yours is the bay it always was. All six home at once
+off one fire: each in its own bay within 0.8 m, 85 s at the longest from turning in.
+
+**Away (`Emergency._wildUpdate`).** A forest fire with no water on it 70 to 130 s after the call (`WILD_AFTER`, so only sometimes) takes off:
+up to 240 squares (42 was the biggest; 130 with others in the game, each being sent to them), about 240 m across, in 45 s. One spread in
+six is an ember landing 2 to 4 squares off, over the road. It goes on into the trees past the hoses' reach: those squares burn themselves
+down in 260-420 s, or 12 s once nothing by the road is left. First 90-150 s: the first engine round Saltmouth's mountain took 260 s and found
+them burnt out. Cordons with the fire at their feet leave and the road is closed again further out. Never in the daily. `window.__noWild`.
+
+**Backup.** Whoever is there asks for an engine for every 14 squares burning, over the radio: an engine there, or you with your hose on it.
+Nobody there 100 s after it took off, Control sends one more. A train or plane crash still gets three. `tests/wildfire.js`, the engine held
+60-70 s: Haldon, there at 138 s, six in all, out at 308 s. Saltmouth, the other side of the mountain: there at 266 s, 161 squares by the road,
+out at 624 s. 1 ms a frame to draw at 240 squares (5.5 ms a step without, 7.1 with).

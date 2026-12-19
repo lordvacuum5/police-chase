@@ -269,8 +269,8 @@ export class ServiceMode {
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
         const what = fireName(g, f);
-        if (f.kind === 'plane') g.hud.notice('MAJOR INCIDENT', `Plane down ${g.roadName({ x: f.x, z: f.z })}, wreckage alight. Every crew is going: get there and put it out.`, 9);
-        else if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
+        if (f.kind === 'plane') g.hud.notice('MAJOR INCIDENT', `Plane down ${g.roadName({ x: f.x, z: f.z })}, wreckage alight. More crews are going: get there and put it out.`, 9);
+        else if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. More crews are going: get there and put it out.`, 9);
         else g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
         if (s) g.hud.setNav(s.x, s.z);
       }
@@ -954,7 +954,7 @@ export class ServiceMode {
       // the fire yet because they're still dealing with the other fire": with no engine back at the station, it is yours.
       const free = g.emergency ? g.emergency.freeEngines().length : 0;
       el.querySelector('.what').textContent = `${fireName(g, c.f)} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
-      el.querySelector('.far').textContent = free ? `Take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
+      el.querySelector('.far').textContent = free ? 'Take it yourself, or send another engine'
         : `The other engines are still out at the last one`;
       pass.disabled = !free;
       pass.style.opacity = free ? '' : '0.35';
