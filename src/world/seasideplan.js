@@ -147,8 +147,14 @@ export const damGap = (x) => smoothstep(DAM.x0 - 30, DAM.x0 + 4, x) * smoothstep
 /** The slag heaps past the steelworks, over the railway: tipped, flat-topped. */
 export const SLAG = [{ x: 1430, z: 430, r: 58, h: 30 }, { x: 1455, z: 600, r: 62, h: 36 }];
 
-/** Kilnworth's terraces: straight rows across the valley floor, ROW_GAP apart. */
-export const KILN = { x0: 660, x1: 1170, z0: 800, rows: 7, gap: 70 };
+/**
+ * Kilnworth's town: "make the town a bit more open, a bit more like the UK map. So it's kind of different to the other town." It was
+ * seven straight rows of terraces 70 m apart, brick to the pavement; now five wide roads, `gap` apart, each bowed, the houses back from
+ * them in gardens with drives (world/seasidetown.js), and a green in the middle (GREEN).
+ */
+export const KILN = { x0: 660, x1: 1170, z0: 800, rows: 5, gap: 105 };
+/** Kilnworth's green, between its high street and Chapel Street: no houses inside `r`. */
+export const GREEN = { x: 971, z: 957, r: 44 };
 
 /** The hairpin flights, in their own frames: legs along `u`, stepping across `v`. */
 export const HAIRPIN_R = 13;
@@ -293,7 +299,8 @@ function groundNoLedge(x, z) {
   // "make the ground a bit more uneven, say, in just especially bits where you're like basically never gonna go". Not along the
   // railway, whose cuttings and tunnels are worked out from the ground.
   {
-    const e = smoothstep(1000, 1380, Math.max(Math.abs(x), Math.abs(z))) * smoothstep(60, 170, Math.abs(x - 1300));
+    const e = smoothstep(1000, 1380, Math.max(Math.abs(x), Math.abs(z))) * smoothstep(60, 170, Math.abs(x - 1300))
+      * (x < 0 ? smoothstep(30, 110, Math.abs(z + 170)) : 1);
     if (e > 0) h += ((vnoise(x, z, 75, 91) - 0.5) * 26 + (ridged(x, z, 38, 93) - 0.55) * 9) * e;
   }
   // The flights' designed slopes.
@@ -574,32 +581,36 @@ export function planRoads(rng) {
   add('Brickworks Lane', 'lane', 7, spline([P(893, 620), P(780, 621), P(690, 617), P(625, 612)], 6), 'works');
   add('Works Road', 'street', 9, spline([P(818, 250), P(960, 262), P(1080, 256), P(1170, 250)], 6), 'works');
   add('Slag Lane', 'track', 6, spline([P(1170, 250), P(1250, 262), P(1340, 285), P(1395, 330), P(1405, 372)], 5), 'slag');
-  // The terraces: straight rows across the valley floor, back streets down them, the main road the high street.
-  const rowN = ['Furnace Street', 'Foundry Street', 'Coke Street', 'Union Street', 'Wesley Street', 'Victoria Terrace', 'Albert Street'];
+  // The town: five roads across the valley floor, three down it, the main road the high street.
+  const rowN = ['Furnace Street', 'Foundry Street', 'Union Street', 'Wesley Street', 'Albert Street'];
   // Each row from the one end street to a metre past the other (RoadGraph.stitchCrossings joins what crosses, not what touches): 6 m
   // past them, the junction was made at the row's end and the street bent 5 m over to it and back, and a patrol could not get round
   // the corner of it (tests/beat.js).
-  const bow = (k) => 2 - 2 * (2 * k / (KILN.rows - 1) - 1) ** 2;
+  const bow = (k) => 12 - 12 * (2 * k / (KILN.rows - 1) - 1) ** 2;
   const ends = [[], []], rows = [];
   for (let k = 0; k < KILN.rows; k++) {
     const z = KILN.z0 + k * KILN.gap, w = P(KILN.x0 + bow(k), z + 2), e = P(KILN.x1 + bow(k), z);
     ends[0].push(w); ends[1].push(e);
     const past = k === 0 || k === KILN.rows - 1 ? 0 : 1;
-    rows.push(spline([P(w.x - past, w.z), P((KILN.x0 + KILN.x1) / 2, z - 2 + (k % 2) * 4), P(e.x + past, e.z)], 6));
-    add(rowN[k], 'lane', 6.5, rows[k], 'kiln');
+    rows.push(spline([P(w.x - past, w.z), P((KILN.x0 + KILN.x1) / 2, z + (k % 2 ? 13 : -11)), P(e.x + past, e.z)], 6));
+    add(rowN[k], 'street', 8, rows[k], 'kiln');
   }
   // The row's z where a back street meets it.
   const on = (row, x) => { const i = Math.max(1, row.findIndex((p) => p.x >= x)), a = row[i - 1], b = row[i]; return P(x, a.z + (b.z - a.z) * (x - a.x) / (b.x - a.x)); };
   // By points between the rows, not at them: two lines that cross at a point of one of them are not seen to cross.
   const side = (end, x, dz) => [end[0], ...rows.slice(1).map((r, i) => P(x + bow(i + 0.43), KILN.z0 + (i + 0.43) * KILN.gap + dz)), end[KILN.rows - 1]];
-  add('Canal Street', 'lane', 6.5, spline(side(ends[0], KILN.x0, 2), 6), 'kiln');
+  add('Canal Street', 'street', 8, spline(side(ends[0], KILN.x0, 2), 6), 'kiln');
   for (const [name, x] of [['Mill Street', 780], ['Chapel Street', 1040]]) {
     const a = on(rows[0], x), b = on(rows[KILN.rows - 1], x);
-    add(name, 'lane', 6.5, spline([P(x, a.z - 1), P(x + 2, (a.z + b.z) / 2), P(x, b.z + 1)], 6), 'kiln');
+    add(name, 'street', 8, spline([P(x, a.z - 1), P(x + (x < 900 ? -11 : 12), (a.z + b.z) / 2 + 40), P(x, b.z + 1)], 6), 'kiln');
   }
-  add('Engine Street', 'lane', 6.5, spline(side(ends[1], KILN.x1, 0), 6), 'kiln');
+  add('Engine Street', 'street', 8, spline(side(ends[1], KILN.x1, 0), 6), 'kiln');
+  // The two stations' roads: from the mouths of their car parks, to Moor Road and to the Kilnworth Road.
+  add('Station Road', 'lane', 7, [P(STATIONS[0].x, STATIONS[0].z + STATION_MOUTH), P(STATIONS[0].x, -85), P(STATIONS[0].x, -58)], 'station');
+  add('Station Road', 'lane', 7, spline([P(STATIONS[1].x, STATIONS[1].z + STATION_MOUTH), P(STATIONS[1].x - 8, 112), P(STATIONS[1].x - 40, 119),
+    P(890, 119), P(824, 117)], 5), 'station');
   // Over the railway on the level, to the goods yard.
-  add('Station Road', 'lane', 7, spline([P(ends[1][3].x + 1, ends[1][3].z), P(1250, 1012), P(1330, 1016), P(1420, 1020)], 6), 'kiln');
+  add('Station Road', 'lane', 7, spline([P(ends[1][2].x + 1, ends[1][2].z), P(1250, 1012), P(1330, 1016), P(1420, 1020)], 6), 'kiln');
 
   return roads;
 }
@@ -609,17 +620,39 @@ const KILN_ROAD_X0 = 828;
 // ---------------------------------------------------------------- the railway
 
 /**
- * The line, a point every 6 m: Kilnworth's, down the valley's east side from the north edge to the south. Under the reservoir's
- * valley in a tunnel (it is higher than the line can climb to), past the power station and the steelworks, behind the terraces, over
- * Slag Lane and Station Road on the level, and out through the south edge.
+ * The line, a point every 6 m. "It needs to run straight through the mountain, and have a station at either side of the mountain." In at
+ * the west edge behind the top of Saltmouth, over the Forest Road twice, Saltmouth's station over Moor Road, down over the Carn Road to
+ * the foot of the Black Carn south of the hairpins, dead straight and level through it, over the Kilnworth Road, Kilnworth's station
+ * between the gasworks and the steelworks, round the steelworks, over Slag Lane and Station Road, and out through the south edge. It ran
+ * down Kilnworth's valley alone, under the reservoir's, and never came near the mountain.
  */
+export const RAIL_Z = 85;
 export function planRail() {
-  const ctrl = [P(1250, -1540), P(1262, -1300), P(1300, -1020), P(1318, -760), P(1300, -560), P(1288, -300), P(1300, -40), P(1306, 240),
-    P(1296, 520), P(1290, 780), P(1302, 1040), P(1318, 1300), P(1310, 1540)];
-  const pts = spline(ctrl, 6);
+  const west = spline([P(-1540, -173), P(-1300, RAIL_SALT_Z), P(-1080, RAIL_SALT_Z)], 6);
+  const town = spline([P(-700, RAIL_SALT_Z), P(-620, -164), P(-545, -136), P(-470, -84), P(-400, -20), P(-335, 38), P(-270, 74), P(-215, RAIL_Z)], 6);
+  const valley = spline([P(600, RAIL_Z), P(690, 79), P(770, 54), P(850, RAIL_KILN_Z)], 6);
+  const out = spline([P(1050, RAIL_KILN_Z), P(1125, 45), P(1200, 76), P(1258, 136), P(1292, 215), P(1306, 300), P(1300, 420), P(1293, 600), P(1290, 780),
+    P(1302, 1040), P(1318, 1300), P(1310, 1540)], 6);
+  // Straight between them, a point every 6 m: the platforms, and the tunnel.
+  const run = (a, b) => { const n = Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 6), o = []; for (let k = 1; k < n; k++) o.push(P(lerp(a.x, b.x, k / n), lerp(a.z, b.z, k / n))); return o; };
+  const end = (l) => l[l.length - 1];
+  const pts = [...west, ...run(end(west), town[0]), ...town, ...run(end(town), valley[0]), ...valley, ...run(end(valley), out[0]), ...out];
   const H = 1496;
   return pts.filter((p) => Math.abs(p.x) <= H && Math.abs(p.z) <= H);
 }
+/** Through each station. Not -170: the Forest Road has a point there, and a road with a point right on the line had no crossing found for it. */
+const RAIL_KILN_Z = 38, RAIL_SALT_Z = -171.3;
+/**
+ * The stations: the middle of the platforms, on the line, and which side of it (z) the way in is. Each on a straight piece as long as its
+ * platforms, clear of the level crossings, with its own road (planRoads).
+ * `y`: the level of its line, where the lowest the ground allows would have the far end of the platforms on the climb to a crossing.
+ */
+export const STATIONS = [
+  { name: 'Saltmouth', x: -820, z: RAIL_SALT_Z, side: 1, y: 58.6 },
+  { name: 'Kilnworth', x: 965, z: RAIL_KILN_Z, side: 1 },
+];
+/** How far from the line the mouth of a station's car park is (world/station.js PARK_V1 - 1), m. */
+const STATION_MOUTH = 61;
 
 /** The line's grade at most, and the ground over it, m, past which it goes into a tunnel rather than a cutting. */
 export const RAIL_GRADE = 0.05, RAIL_COVER = 13;
@@ -644,6 +677,16 @@ export function railProfile(pts) {
   const ys = Float64Array.from(sm);
   for (let k = 1; k < n; k++) ys[k] = Math.min(ys[k], ys[k - 1] + RAIL_GRADE * (S[k] - S[k - 1]));
   for (let k = n - 2; k >= 0; k--) ys[k] = Math.min(ys[k], ys[k + 1] + RAIL_GRADE * (S[k + 1] - S[k]));
+  // Level along the platforms, and the line either side brought down to them.
+  for (const st of STATIONS) {
+    const k = nearestK(pts, st);
+    let lo = Infinity;
+    for (let m = 0; m < n; m++) if (Math.abs(S[m] - S[k]) < 84) lo = Math.min(lo, ys[m]);
+    for (let m = 0; m < n; m++) {
+      const over = RAIL_GRADE * Math.max(0, Math.abs(S[m] - S[k]) - 84);
+      ys[m] = st.y ? clamp(ys[m], st.y - over, st.y + over) : Math.min(ys[m], lo + over);
+    }
+  }
   // Each end a little lower than the ground, so its tunnel has a mountain over it.
   const runs = [];
   let k0 = -1;
@@ -659,5 +702,14 @@ export function railProfile(pts) {
     if (last && S[r[0]] - S[last[1]] < 50) last[1] = r[1];
     else tunnels.push(r.slice());
   }
+  // Straight through the mountain, one end's level to the other's: "it doesn't even need to go up". As low as it could be was as high as it
+  // could climb, 19 m up to the middle and down again.
+  for (const [a, b] of tunnels) if (S[b] - S[a] > 400) for (let k = a; k <= b; k++) ys[k] = lerp(ys[a], ys[b], (S[k] - S[a]) / (S[b] - S[a]));
   return { S, ys, B, tunnels: tunnels.filter((t) => S[t[1]] - S[t[0]] > 30) };
+}
+/** Which of `pts` is nearest to `p`. */
+export function nearestK(pts, p) {
+  let best = 0, bd = Infinity;
+  pts.forEach((q, k) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; best = k; } });
+  return best;
 }

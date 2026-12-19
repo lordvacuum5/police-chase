@@ -47,6 +47,8 @@ const LOCK_RHINO_EVERY = 12;
 const BEHIND_FAR = 400;
 /** Searching: a unit this near where they last had you (or within the search's reach and 150 m) is not retired for being far, m. */
 const SEARCH_KEEP = 450;
+/** A patrol car further than this from everybody is taken off, out of sight, and another put on its beat nearer (Game.spawnPatrol), m. */
+const PATROL_KEEP = 1700;
 /** Searching, with you this far from where they last had you, m: new units are put at the search (Game.spawnPoliceAt). */
 const SEARCH_SPAWN_FAR = 350;
 const BEHIND_FOR = 4;
@@ -664,7 +666,8 @@ export class Dispatcher {
       const k = this.knowledge, lost = this.tier > 0 && !k.seen && k.timeSinceSeen >= this.trackSeconds && !window.__oldSearchSpawn;
       const there = !ahead && lost && dist2(k.position.x, k.position.z, target.position.x, target.position.z) > SEARCH_SPAWN_FAR
         ? this.game.spawnPoliceNearPoint(k.position, this.tier) : null;
-      const u = ahead || there || this.game.spawnPoliceNear(target.position, this.tier);
+      // Nobody wanted: on its beat somewhere in the world, not round you (Game.spawnPatrol).
+      const u = ahead || there || (this.tier === 0 && !window.__oldPatrolSpawn ? this.game.spawnPatrol(alive) : this.game.spawnPoliceNear(target.position, this.tier));
       if (u) {
         this.units.push(u);
         // A car joining the ambient patrol is not responding to anything --
@@ -737,7 +740,7 @@ export class Dispatcher {
       // Nor one at the search, however far you have got from it: "I was like super far away from the area ... the only police cars
       // spawned on the closest road to me ... all the police cars at the area they were searching had just despawned."
       const atSearch = searching && dist2(u.vehicle.position.x, u.vehicle.position.z, kp.x, kp.z) < keep;
-      const far = d > 900 && !this.lockdown && !atSearch;
+      const far = d > (this.tier === 0 && !window.__oldPatrolSpawn ? PATROL_KEEP : 900) && !this.lockdown && !atSearch;
 
       // Not by its speed: one rocking to and fro against a wall goes over 1 m/s each way and never counted (tests/citychase.js, Wexbury:
       // one reversing at 3 km/h for minutes, 461 m off). By how far it has got: under STRAND_MOVED m since it was last measured.

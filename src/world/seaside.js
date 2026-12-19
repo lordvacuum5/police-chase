@@ -23,10 +23,10 @@ import {
 import { buildHeightGrid, addHeightfield, buildTerrainMesh, liftMesh, HILL_SINK } from './terrain.js';
 import { makeClearMask, markLine, buildRailTrack, Railway } from './countryextras.js';
 import { rippleNormals } from './citygen.js';
-import { planStation, stationFlatten, stationSurfaces, buildStation, stationStop } from './station.js';
+import { placeStation, stationFlatten, stationSurfaces, buildStation, stationStop } from './station.js';
 import { Line, Placed } from './wexbury.js';
 import {
-  SEA, baseHeight, coastZ, seaward, seaEdgeX, beachAt, planRoads, planRail, railProfile, TUNNEL, TUNNEL_Y, SHELF, EAST_PAD, vnoise,
+  SEA, baseHeight, coastZ, seaward, seaEdgeX, beachAt, planRoads, planRail, railProfile, nearestK, STATIONS, TUNNEL, TUNNEL_Y, SHELF, EAST_PAD, vnoise,
   DAM, LAKE, lakeR, damGap, ridgeU, FELLS, GAP, SLAG, LOTS,
 } from './seasideplan.js';
 import { planWorks, buildWorks } from './seasideworks.js';
@@ -38,6 +38,10 @@ import {
 const TUN_WALL = 5.4, TUN_ROOF = 6.8, TUN_SLOT = 9;
 /** The railway's tunnels, the same. */
 const RAIL_WALL = 3.6, RAIL_ROOF = 6.4, RAIL_SLOT = 7;
+/** The one through the mountain: "super tight, only big enough for the train", which is 2.8 m wide and 4.2 high off the bed. */
+const TIGHT_WALL = 1.85, TIGHT_ROOF = 4.75;
+/** How far out past the tunnel's end its gates stand, m: just in front of the portal's face. */
+const GATE_OUT = 7.95;
 /** The railway's bed, m. */
 const RAIL_W = 6;
 /** Off the map's edge the ground is drawn this far, from the plan, so the hills and the sea go on. */
@@ -107,9 +111,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   const railPts = planRail();
   const rprof = railProfile(railPts);
   ctx.rail = new Line(railPts, 'rail');
-  // No station: the line's only straight stretch long enough for one is out on the moor, nowhere near a road (planStation put it
-  // there, with no road to it).
-  ctx.station = null;
+  // "Have a station at either side of the mountain" (seasideplan.js STATIONS).
+  ctx.stations = STATIONS.map((st) => placeStation(ctx, st, rprof.ys[nearestK(railPts, st)]));
   graph.trimStubs = 30;
   graph.finalise();
   // A point every 6 m along every road (as Wexbury), so each lies on the hills.
@@ -124,10 +127,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     if (out.length !== e.points.length) graph.setEdgePoints(e, out);
   }
   graph._buildIndex();
-  if (ctx.station && ctx.station.mouth) {
-    ctx.station.road = graph.edges.find((e) => !e.dead && (e.a === ctx.station.mouth.id || e.b === ctx.station.mouth.id)) || null;
-    if (ctx.station.road) { ctx.station.road.station = true; ctx.station.road.name = 'Station Road'; }
-  }
+  for (const e of graph.edges) if (e.tag === 'station') e.station = true;
   for (const e of graph.edges) if (!e.dead && !e.name) e.name = 'Back Lane';
   // The tunnel's two mouths at its level, whatever the mountain round them is (terrain.js buildHeightGrid reads `level`).
   for (const e of graph.edges) if (!e.dead && e.tunnel) { graph.nodes[e.a].level = TUNNEL_Y; graph.nodes[e.b].level = TUNNEL_Y; }
@@ -150,7 +150,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   // The railway's, where seasideplan.js put them; those at the line's ends go out through the map's edge, open only inward.
   for (const [k0, k1] of rprof.tunnels) {
     const pts = railPts.slice(k0, k1 + 1), ys = Array.from(rprof.ys.slice(k0, k1 + 1));
-    bores.push(new Bore(pts, ys, { half: RAIL_WALL, roof: RAIL_ROOF, slot: RAIL_SLOT, kind: 'rail', open: [k0 > 0, k1 < railPts.length - 1] }));
+    const open = [k0 > 0, k1 < railPts.length - 1], tight = open[0] && open[1];
+    bores.push(new Bore(pts, ys, { half: tight ? TIGHT_WALL : RAIL_WALL, roof: tight ? TIGHT_ROOF : RAIL_ROOF, slot: RAIL_SLOT, kind: 'rail', open, tight }));
   }
   ctx.bores = bores;
   const railBores = bores.filter((b) => b.kind === 'rail');
@@ -174,7 +175,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   }
   cross.sort((a, b) => a.s - b.s);
   const rail = { points: L.points, sAt: L.sAt, cross, line: L };
-  if (ctx.station) rail.stops = [stationStop(ctx.station)];
+  rail.stops = ctx.stations.map(stationStop);
   const railLine = { points: L.points, width: RAIL_W, grade: 0.05, cross, fixedProf: Float32Array.from(rprof.ys) };
 
   // ---------------------------------------------------------------- the ground
@@ -186,7 +187,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     // The works' yards, level.
     ...ctx.works.pads,
   ];
-  if (ctx.station) flatten.push(...stationFlatten(ctx.station));
+  for (const st of ctx.stations) flatten.push(...stationFlatten(st));
   // A road claims nothing inside a tunnel (the slot is cut level after), nor the railway inside its.
   const skipClaim = (e, x, z) => e.tunnel && roadBore.contains(x, z, TUN_SLOT + 2);
   const skipLine = (x, z) => inRailBore(x, z);
@@ -241,7 +242,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   ctx.passages = planPassages(ctx);
   paintSurfaces(ctx);
   rasteriseRoads(graph, surface);
-  if (ctx.station) stationSurfaces(ctx, ctx.station, markLine, 1);
+  for (const st of ctx.stations) stationSurfaces(ctx, st, markLine, 1);
   // The harbour's quay and the shelf's car park, paved; the works' yards.
   paintDisc(surface, -650, coastZ(-650) - 22, 24, SURF_PAVED);
   paintDisc(surface, SHELF.x + 20, SHELF.z + 30, 18, SURF_ROAD);
@@ -291,7 +292,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   meshes.push(...buildTown(ctx));
   const works = buildWorks(ctx);
   meshes.push(...works.meshes);
-  if (ctx.station) meshes.push(...buildStation(ctx, ctx.station));
+  for (const st of ctx.stations) meshes.push(...buildStation(ctx, st));
   TM.rocks = performance.now();
   meshes.push(...buildRocks(ctx));
   const eggs = buildEggs(ctx);
@@ -303,8 +304,16 @@ export function buildSeaside(sim, scene, seed = 61724) {
   meshes.push(buildRailTrack(ctx, rail));
   for (const m of meshes) if (m) scene.add(m);
   const railway = new Railway(ctx, rail, scene);
+  // The tight one's mouths shut but for the train, "those barriers on the UK map", and whatever is in it when the train comes goes out
+  // the other end in front of it (countryextras.js Railway.addGates, addTube).
+  for (const b of railBores) {
+    if (!b.tight) continue;
+    const a = b.pts[0], z = b.pts[b.pts.length - 1], l = Math.hypot(z.x - a.x, z.z - a.z), dx = (z.x - a.x) / l, dz = (z.z - a.z) / l;
+    railway.addGates([{ x: (a.x + z.x) / 2, z: (a.z + z.z) / 2, dx, dz, La: l / 2 + GATE_OUT, Lb: l / 2 + GATE_OUT, hw: b.half + 0.1, high: 3.4 }]);
+    railway.addTube(L.near(a.x, a.z).s - 7, L.near(z.x, z.z).s + 7, b.half);
+  }
   ctx.buildMs = Math.round(performance.now() - T0);
-  const dark = new TunnelDark(bores.filter((b) => b.kind === 'road'));
+  const dark = new TunnelDark(bores.filter((b) => b.kind === 'road' || b.tight));
 
   // The minimap's water: the bay's shore and the foot of the cliffs south from it, and the reservoir.
   const seaPoly = [];
@@ -340,6 +349,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
       { name: 'the pier', x: harbour.pier.x, z: harbour.pier.z0 + 80, r: 90 },
       { name: 'the old town', x: -580, z: 180, r: 170 },
       { name: 'Saltmouth', x: -700, z: 200, r: 460 },
+      ...ctx.stations.map((st) => ({ name: `${st.name} station`, x: st.cx, z: st.cz, r: 80 })),
       { name: 'the Carn Tunnel', x: (pa + pb) / 2, z: z0, r: 230 },
       { name: 'the Gap', x: GAP.x - 20, z: GAP.z + 10, r: 110 },
       { name: 'the Gap Road', x: -120, z: -560, r: 260 },
@@ -358,8 +368,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
       { name: 'Kilnworth Vale', x: 1000, z: 0, r: 900 },
     ],
     outskirts: { r: 99999, name: 'the moor' },
-    parked: [],
-    driveStrips: [],
+    parked: ctx.parked || [],
+    driveStrips: ctx.driveStrips || [],
     rail,
     railway,
     spans: [],
@@ -389,7 +399,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     bores: bores.map((b) => ({ kind: b.kind, a: [Math.round(b.pts[0].x), Math.round(b.pts[0].z)], b: [Math.round(b.pts[b.pts.length - 1].x), Math.round(b.pts[b.pts.length - 1].z)], len: Math.round(b.len), y: [Math.round(b.ys[0]), Math.round(b.ys[b.ys.length - 1])] })),
     stats: {
       buildMs: ctx.buildMs, marks: Object.fromEntries(Object.entries(TM).map(([k, v]) => [k, Math.round(v - T0)])), roadsMs: ctx.roadsMs,
-      buildings: ctx.buildingCount, railCrossings: cross.length, station: ctx.station ? { x: Math.round(ctx.station.cx), z: Math.round(ctx.station.cz), road: !!ctx.station.road } : null,
+      buildings: ctx.buildingCount, railCrossings: cross.length, stations: ctx.stations.map((st) => ({ x: Math.round(st.cx), z: Math.round(st.cz), y: Math.round(st.level) })),
       edges: graph.edges.filter((e) => !e.dead).length, passages: ctx.passages.length, top: Math.round(hgrid.max), eggs: [...eggs.names, ...works.names],
     },
     trafficCount: 30,
@@ -476,9 +486,9 @@ function paintSurfaces(ctx) {
   const { graph, surface } = ctx;
   for (const e of graph.edges) {
     if (e.dead) continue;
-    // Kilnworth's terraces have a footway down both sides, and so does its high street through them.
+    // Kilnworth's roads have a footway down both sides, and its high street through them a wide one.
     const mid = e.points[e.points.length >> 1], inKiln = mid.x > 640 && mid.x < 1190 && mid.z > 780 && mid.z < 1300;
-    const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : (e.tag === 'kiln' && e.name !== 'Station Road') || (e.tag === 'valley' && inKiln) ? 1.5 : 0;
+    const pave = e.tag === 'esplanade' ? 4.5 : e.tag === 'fore' ? 1.6 : e.tag === 'kiln' && e.name !== 'Station Road' ? 2.6 : e.tag === 'valley' && inKiln ? 4.5 : 0;
     if (!pave) continue;
     for (const s of e.segs) {
       const steps = Math.max(1, Math.ceil(s.len / 1.5));
@@ -658,7 +668,8 @@ function buildWater(ctx) {
  * "You have to like then drive through the mountain almost in a dark tunnel with lights in it."
  */
 class Bore {
-  constructor(pts, ys, { half, roof, slot, kind, name = null, open = [true, true] }) {
+  constructor(pts, ys, { half, roof, slot, kind, name = null, open = [true, true], tight = false }) {
+    this.tight = tight;
     this.pts = pts; this.ys = ys; this.half = half; this.roof = roof; this.slot = slot; this.kind = kind; this.name = name; this.open = open;
     this.S = [0];
     for (let k = 1; k < pts.length; k++) this.S.push(this.S[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
@@ -731,7 +742,11 @@ class Bore {
     if (this.open[1]) { const d = line[line.length - 1].d; line.push({ x: P[n - 1].x + d.x * OUT, z: P[n - 1].z + d.z * OUT, y: this.ys[n - 1], s: this.len + OUT, d }); }
     // The section: a walkway each side, the lined walls, and an arched roof: [offset across, height].
     const wallTop = roof * 0.6;
-    const SEC = [
+    const SEC = this.tight ? [
+      // No walkways: the train's shape and a hand's breadth.
+      [-half + 0.06, 0.03], [-half + 0.06, 0.12], [-half, 0.12], [-half, roof - 1.15], [-half * 0.9, roof - 0.6], [-half * 0.5, roof - 0.1], [0, roof],
+      [half * 0.5, roof - 0.1], [half * 0.9, roof - 0.6], [half, roof - 1.15], [half, 0.12], [half - 0.06, 0.12], [half - 0.06, 0.03],
+    ] : [
       [-half + 1.2, 0.03], [-half + 1.2, 0.3], [-half, 0.3], [-half, wallTop], [-half * 0.78, roof - 0.9], [-half * 0.42, roof - 0.2], [0, roof],
       [half * 0.42, roof - 0.2], [half * 0.78, roof - 0.9], [half, wallTop], [half, 0.3], [half - 1.2, 0.3], [half - 1.2, 0.03],
     ];
@@ -783,7 +798,8 @@ class Bore {
     for (let s = LAMP_GAP / 2; s < this.len; s += LAMP_GAP) {
       const q = line.find((p) => p.s >= s) || line[line.length - 1];
       const o = (half - 0.12) * side, rot = Math.atan2(q.d.x, q.d.z);
-      box(q.x - q.d.z * o, q.y + wallTop + 0.35, q.z + q.d.x * o, 0.18, 0.35, 1.4, rot, 0xffd27a);
+      if (this.tight) box(q.x, q.y + roof - 0.06, q.z, 0.35, 0.08, 1.2, rot, 0xffd27a);
+      else box(q.x - q.d.z * o, q.y + wallTop + 0.35, q.z + q.d.x * o, 0.18, 0.35, 1.4, rot, 0xffd27a);
       side = -side;
     }
     const g = new THREE.BufferGeometry();
@@ -850,6 +866,16 @@ class Bore {
     put(half * 2 + 1.6, 0.9, 0.5, 0, y + this.roof + 0.45, D / 2 + 0.2, dark);
     for (const side of [-1, 1]) put(0.8, this.roof, 0.5, side * (half + 0.4), y + this.roof / 2, D / 2 + 0.2, dark);
     put(W * 2, 0.6, D + 0.6, 0, top + 0.3, 0, dark);
+    // The tight one's corners, over the shoulders of its arch: open, you saw past the tube into nothing.
+    if (this.tight) {
+      const R = this.roof, A = [[0, R], [half * 0.5, R - 0.1], [half * 0.9, R - 0.6], [half, R - 1.15], [half + GAP, R - 1.15]], up = R + GAP, lz = D / 2 + 0.05;
+      const at = (x, h) => ({ x: cx + x * c2 + lz * s2, y: y + h, z: cz - x * s2 + lz * c2 });
+      for (let k = 0; k < A.length - 1; k++) {
+        const [x0, h0] = A[k], [x1, h1] = A[k + 1];
+        b.addFace([at(x0, h0), at(x1, h1), at(x1, up), at(x0, up)], stone);
+        b.addFace([at(-x1, h1), at(-x0, h0), at(-x0, up), at(-x1, up)], stone);
+      }
+    }
     const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
     mesh.name = 'tunnel';
     mesh.castShadow = true;

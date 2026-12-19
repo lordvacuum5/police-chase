@@ -237,6 +237,8 @@ const NET_CONTACT = 6;   // m
 const SPAWN_MARGIN = 0.6;
 /** How far another player can be taken to see a clear spot, m. See nearHuman. */
 const HUMAN_SIGHT = 600;
+/** A patrol's beat (Game.spawnPatrol): this far from you at least, and in the air; within a drive of you; anywhere; from another's; m. */
+const PATROL_MIN = 380, PATROL_MIN_AIR = 720, PATROL_DRIVE = 850, PATROL_MAX = 1500, PATROL_APART = 450;
 /**
  * What hides a spawn: buildings, trees and the hills themselves. A car
  * appearing behind the brow of a hill has appeared out of sight.
@@ -2071,6 +2073,39 @@ class Game {
     if (!v) return null;
     v.lampPhase = this.rng();
     return new Officer(this, v, { skill, kind });
+  }
+
+  /**
+   * A police car on its beat with nobody wanted: at a place of its own, on a road worth patrolling (RoadGraph.beatNode), well away from
+   * everybody playing and out of their sight, and from the other beats (`units`). The first within a drive of you, so there is police
+   * about; the rest wherever. "So obvious that it's basically for you": they were spawnPoliceNear's, 130-360 m off on any road at all, and
+   * from a helicopter over the mountain you watched three arrive on the dirt track. `window.__oldPatrolSpawn` for that.
+   */
+  spawnPatrol(units = []) {
+    if (this.daily || this.carCount() >= this.vehicleLimit - 4) return null;
+    const g = this.graph, p = this.player;
+    // From the air you see further than any wall hides.
+    const min = p && p.isAircraft ? PATROL_MIN_AIR : PATROL_MIN;
+    const beats = units.map((u) => u.beatAt || u.vehicle.position), near = beats.some((b) => this.watcherDistance(b) < PATROL_DRIVE);
+    let place = null, node = null;
+    for (let i = 0; !place && i < 120; i++) {
+      const n = g.randomNode(this.rng);
+      if (!g.beatNode(n) || n.edges.filter((id) => !g.edges[id].cut).length < 2) continue;
+      const d = this.watcherDistance(n);
+      if (d < min || d > (near || i > 60 ? PATROL_MAX : PATROL_DRIVE)) continue;
+      if (i < 90 && beats.some((b) => dist2(b.x, b.z, n.x, n.z) < PATROL_APART)) continue;
+      place = this._placeOnRoad(n, (e) => g.beatRoad(e) && (i > 80 || !g.tightLane(e)));
+      if (place && (dist2(place.position.x, place.position.z, p.position.x, p.position.z) < min || this.seenByAnyone(place.position))) place = null;
+      node = n;
+    }
+    if (!place) return null;
+    const kind = policeKindFor(0, this.rng(), this.vehicles, false);
+    const v = this.createVehicle(kind, kind, place.position, place.heading, { police: true, unmarked: kind === 'unmarked', spawn: true });
+    if (!v) return null;
+    v.lampPhase = this.rng();
+    const u = new Officer(this, v, { skill: kind === 'unmarked' ? SKILL.pursuit : this.rng() < 0.15 ? SKILL.rookie : SKILL.regular, kind });
+    u.beatAt = { x: node.x, z: node.z };
+    return u;
   }
 
   spawnPoliceNear(target, tier) {

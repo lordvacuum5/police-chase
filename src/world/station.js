@@ -153,6 +153,21 @@ export function planStation(ctx, base) {
   return st;
 }
 
+/**
+ * A station where the map says (Saltmouth's two: world/seasideplan.js STATIONS), its road the map's own: the same frame planStation
+ * makes. `side`: which way out of the line its building and car park are, +1 for +z. `level` the line's there.
+ */
+export function placeStation(ctx, { name, x, z, side }, level) {
+  const L = ctx.rail, q = L.near(x, z, 40), c = L.at(q.s);
+  let nx = -c.dz, nz = c.dx;
+  if (nz * side < 0) { nx = -nx; nz = -nz; }
+  const st = { name, s: q.s, cx: c.x, cz: c.z, nx, nz, tx: nz, tz: -nx, level };
+  st.rot = Math.atan2(st.nx, st.nz);
+  st.W = (u, v) => ({ x: st.cx + st.tx * u + st.nx * v, z: st.cz + st.tz * u + st.nz * v });
+  st.local = (px, pz) => { const dx = px - st.cx, dz = pz - st.cz; return { u: dx * st.tx + dz * st.tz, v: dx * st.nx + dz * st.nz }; };
+  return st;
+}
+
 /** The ground flat under the building and the car park, at its own level (buildHeightGrid's places). */
 export function stationFlatten(st) {
   const out = [];
@@ -285,7 +300,7 @@ export function buildStation(ctx, st) {
 
   // ---- running-in boards and the booking hall's name
   const signMat = (t) => new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide });
-  const nameTex = signTexture('Wexbury Parkway');
+  const nameTex = signTexture(st.name || 'Wexbury Parkway');
   const signs = new THREE.Group();
   signs.name = 'station-signs';
   const sign = (tex, w, h, u, v, y, face = 0) => {

@@ -1916,6 +1916,11 @@ export class RoadGraph {
   /** A road up a mountain: one the map lets climb at 10% or more, not a street in a town on a hill. */
   steepRoad(e) { return (e.maxGrade || 0) >= 0.1 && !e.inTown; }
 
+  /** A road a patrol has any business on: no dirt track, farm track or mountain hairpins, nothing the traffic is kept off. */
+  beatRoad(e) { return !e.cut && !e.noTraffic && !e.quarry && e.kind !== 'dirt' && e.kind !== 'track' && !(this.steepRoad(e) && !e.inTown); }
+  /** A junction on somebody's beat: two such roads or more, so not the end of one at the foot of a mountain. */
+  beatNode(n) { let k = 0; if (!n.quarry) for (const id of n.edges) if (this.beatRoad(this.edges[id])) k++; return k > 1; }
+
   /** Saltmouth's old town: an alley or a lane a car only just fits down. */
   tightLane(e) { return !!e.inTown && (e.kind === 'alley' || e.width < 6); }
 

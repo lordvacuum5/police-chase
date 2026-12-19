@@ -13655,4 +13655,48 @@ down: on a phone a glow past the edge gave it 29 px sideways as well.
 **All five maps** run clean (`tests/allmaps.js`), the daily and a getaway both started by clicking through the menu. The docks add 1 to 3% to
 what is drawn. `tests/riverchase.js` before this said nobody ever reached you, on the old map as well: it was the rig.
 
-Still to do: two patrols can meet head on at a Kilnworth corner, and the engine on Wexbury's apron.
+Still to do: the engine on Wexbury's apron.
+
+## Saltmouth's railway through the mountain, two stations, a tight tunnel; patrols not for you; the helicopter's ceiling; Kilnworth opened up (2026-12-19)
+
+**The railway.** *"It needs to run straight through the mountain, and have a station at either side of the mountain."* It ran down
+Kilnworth's valley alone and never came near the Black Carn. Now (`seasideplan.js planRail`, `STATIONS`): in at the west edge behind
+Saltmouth, Saltmouth's station over Moor Road, under the Black Carn dead straight and level for 737 m south of both lots of hairpins,
+Kilnworth's station between the gasworks and the steelworks, and out by the south edge as before. 4.2 km, six level crossings. The
+stations are Wexbury's (`station.js placeStation`), each with a road to its car park; the train stops at both for 25 s. The timetable
+takes any number of stops now and is still a function of the clock alone; Wexbury's is the same as it was to the centimetre, every quarter
+second of it. One road had a point exactly on the line and so no crossing was found for it: the line was moved 1.3 m.
+
+**The tunnel.** *"Super tight, only big enough for the train."* 3.7 m wide for a train of 2.8, no walkways. *"Those barriers on the UK map
+... the same barriers on the exact entrance"*: Wexbury's gates, taller, on both mouths. At 30, 80 and 150 km/h, from outside and in,
+nothing gets past them shut.
+
+**The train pushes you out.** *"You're gonna get rammed by the train, and you're just gonna get pushed out the other end ... make sure it
+gets cleanly pushed out. You don't just get stuck, and then the train just stops or completely bugs you into the wall."* Its nose is a wedge
+made to throw a car to one side, and in there the side is a wall. So what it meets in the tunnel it carries in front of it, square on the
+rails, at its own pace, several nose to tail if there are several, and lets go outside the far gates (`Railway._pushOut`,
+`window.__oldTube`). 30% damage, once. `tests/tunnel.js`, 12 ways of being in there, both directions, crosswise, backwards, at full throttle
+either way, steering into the wall with the handbrake on, and three cars at once: all out of the far end, none more than 0.7 m off the
+middle, all upright. What did not work: let go straight ahead with a shove sideways, the tyres put it back beside the line within a second
+and the train ground along it; now its nose is turned out 13 degrees over the last 14 m. And a car lying across the tunnel was charged for
+the walls while it was being straightened and came out a wreck (`Vehicle.carried`).
+
+**Patrols.** *"The spawning of the police cars when they're patrolling is almost kind of so obvious that it's basically for you ... 3
+police cars just spawned on the dirt track. Like, what were they doing there, right?"* With nobody wanted they were put down 130-360 m
+from you, up the road you were on first, on any road at all, and then kept within 650 m of you. Now each has a beat of its own
+(`Game.spawnPatrol`, `window.__oldPatrolSpawn`): 380 m off at least, 720 if you are flying, out of sight, 450 m from the next one's, on roads a patrol
+has any business on (`RoadGraph.beatRoad`: no dirt, no farm track, no hairpins), the first within a drive of you so that you do still meet
+police. `tests/patrolspawn.js`, held over the dirt track for five minutes: nearest one put down 825 m off, none within 600 m, 1.6% of their
+time off their roads. It took four goes: 22 to 34% of the time one was still crossing the mountain, because with few junctions near it a patrol picked
+any on the map, and because going on over the Carn Road and back saved it turning round. One answering a call still may. The daily has no patrols spawned and is as it was.
+
+**The helicopter.** *"The helicopter can't seem to get any higher than the peak of the mountain."* The ceiling was 420 m on every map and
+the Black Carn is 522. It is 350 m over the highest ground now, where that is more: 875 m at Saltmouth (`window.__oldCeiling`).
+
+**Kilnworth.** *"Make the town a bit more open, a bit more like the UK map. So it's kind of different to the other town."* Seven straight
+rows of brick terraces 70 m apart are five wide bowed roads 105 m apart, houses back from them in gardens with drives and parked cars,
+trees, some of them rendered, a wide-pavemented high street and a green with the chapel on it.
+Patrols there, 80 s each by the green and by Mill Street (`tests/beat.js` beat, the game's own runaways off): 50 and 47 km/h, never stopped for nothing, 8.4 and
+6.6% of the time off the road, 1 knock and 0; the terraces were 32 km/h, 7%, 6.9%, 0 and up to 12% and 3.
+
+**All five maps** run clean (`tests/allmaps.js`), the daily too, from a copy of exactly what was pushed.

@@ -213,8 +213,11 @@ const DRAG_Q = 0.00281;
 const LIFT_SPEED = 26;
 const LIFT_GAIN = 0.10;
 
-/** Never fly the map's roof or dig a hole. */
-const CEILING = 420;
+/**
+ * Never fly the map's roof or dig a hole. And CEILING_OVER m over the highest ground there is: "the helicopter can't seem to get any
+ * higher than the peak of the mountain." Saltmouth's Black Carn is over 500 m, the roof was 420 everywhere.
+ */
+const CEILING = 420, CEILING_OVER = 350;
 
 /**
  * Minutes in the air on a full tank, and how long refuelling takes once it is
@@ -867,8 +870,9 @@ export class FlyingHelicopter {
     }
     this._updateParts(dt);
     this._parkedCollider();
-    if (this.position.y > CEILING) {
-      this.position.y = CEILING;
+    const roof = window.__oldCeiling ? CEILING : Math.max(CEILING, (this.game.sim.relief || 0) + CEILING_OVER);
+    if (this.position.y > roof) {
+      this.position.y = roof;
       this.linvel.y = Math.min(0, this.linvel.y);
     }
 

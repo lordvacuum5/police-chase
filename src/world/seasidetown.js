@@ -19,7 +19,8 @@ import { WORLD_HALF, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { runsOf, footing, liftBuilder } from './wexbury.js';
 import { stationTrees } from './station.js';
-import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU, forestAt, FORESTS } from './seasideplan.js';
+import { planDrive, layDrives, onDrive } from './drives.js';
+import { SEA, coastZ, seaward, seaEdgeX, beachAt, TUNNEL, TUNNEL_Y, SHELF, TOWN_C, ROWS, spline, ridgeU, forestAt, FORESTS, GREEN } from './seasideplan.js';
 
 function hash(x, z, k) {
   const s = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -239,21 +240,23 @@ function tallWindows(b, lit, bx, bz, w, h, d, rot, fx, fz, front) {
 
 /**
  * Every lane lined: Saltmouth's rows and spokes with terraced cottages in seaside colours straight onto the lane; Fore Street's
- * shops; guesthouses four storeys high along the front, a few of them shops; Kilnworth's red-brick terraces, back to back, straight
- * onto the pavement, a corner shop or a pub here and there, shops along its high street; the odd farm out in the vale. Not over a
+ * shops; guesthouses four storeys high along the front, a few of them shops; Kilnworth's houses back from its wide roads in gardens, as
+ * Wexbury's are, shops along its high street; the odd farm out in the vale. Not over a
  * passage, nor in the water.
  */
 export function buildTown(ctx) {
   const { graph, sim } = ctx, rng = ctx.rng, at = ctx.at, placed = ctx.placed;
   const b = new MeshBuilder(), lit = new MeshBuilder(), pieces = [], litPieces = [], signs = [];
   const passages = ctx.passages || [];
+  const drives = [];
   let count = 0;
   const STYLE = {
     town: () => ({ w: rand(rng, 4.6, 6.4), d: rand(rng, 7, 9), h: rand(rng, 6, 8.4), set: rand(rng, 0.7, 1.5), gap: rng() < 0.1 ? rand(rng, 2, 5) : rand(rng, 0, 0.2), kind: 'house', pal: 'pastel' }),
     fore: () => ({ w: rand(rng, 5, 7.5), d: rand(rng, 9, 11), h: rand(rng, 8, 10), set: 0.3, gap: rand(rng, 0, 0.2), kind: 'shop', pal: 'pastel' }),
     esplanade: () => ({ w: rand(rng, 7, 10), d: rand(rng, 11, 14), h: rand(rng, 10.5, 14), set: 1.2, gap: rand(rng, 0, 0.6), kind: rng() < 0.32 ? 'shop' : 'house', pal: 'pastel', tall: true }),
-    kiln: () => ({ w: rand(rng, 4.4, 5.2), d: rand(rng, 8, 9.4), h: rand(rng, 6.6, 7.6), set: 0.15, gap: rand(rng, 0, 0.12), kind: rng() < 0.07 ? 'shop' : 'house', pal: 'brick' }),
-    high: () => ({ w: rand(rng, 5.4, 7.4), d: rand(rng, 10, 12), h: rand(rng, 8.4, 10), set: 0.15, gap: rand(rng, 0, 0.15), kind: rng() < 0.6 ? 'shop' : 'house', pal: 'brick' }),
+    // Back from the road, a garden in front and a drive beside, as Wexbury's estates are; the high street's shops on a wide pavement.
+    kiln: () => ({ w: rand(rng, 8.2, 12.6), d: rand(rng, 8.5, 11), h: rand(rng, 5.6, 7.4), set: rand(rng, 5.5, 9.5), gap: rand(rng, 4.5, 11), kind: 'house', pal: rng() < 0.62 ? 'brick' : 'render', pad: 3 }),
+    high: () => ({ w: rand(rng, 7, 10.5), d: rand(rng, 10, 13), h: rand(rng, 7.6, 10), set: rand(rng, 0.6, 1.6), gap: rng() < 0.2 ? rand(rng, 5, 9) : rand(rng, 0.2, 1.2), kind: rng() < 0.8 ? 'shop' : 'house', pal: 'brick' }),
     country: () => ({ w: rand(rng, 8, 11), d: rand(rng, 8, 10), h: rand(rng, 5.5, 7), set: rand(rng, 7, 12), gap: rand(rng, 90, 220), kind: 'house', pal: 'stone' }),
   };
   for (const e of graph.edges) {
@@ -284,7 +287,8 @@ export function buildTown(ctx) {
           const rot = Math.atan2(nx * side, nz * side), fx = -nx * side, fz = -nz * side;
           const bad = Math.abs(bx) > WORLD_HALF - 30 || Math.abs(bz) > WORLD_HALF - 30
             || !placed.free(bx, bz, Math.min(w, d) * 0.46)
-            || graph.overlapsRoad(bx, bz, w, d, Math.atan2(dx, dz), 0.6)
+            || graph.overlapsRoad(bx, bz, w, d, Math.atan2(dx, dz), st.pad || 0.6)
+            || Math.hypot(bx - GREEN.x, bz - GREEN.z) < GREEN.r + Math.min(w, d) * 0.5
             || seaward(bx, bz) > -14 || ctx.waterAt(bx, bz) !== null || ctx.clearAt(bx, bz) || ctx.works.pads.some((p) => Math.hypot(bx - p.x, bz - p.z) < p.r)
             || passages.some((p) => boxNearSeg(bx, bz, w, d, rot, p.a, p.b, p.w / 2 + 0.3));
           if (bad) { along += w * 0.5 + 0.5; continue; }
@@ -292,6 +296,7 @@ export function buildTown(ctx) {
           if (fall > (tag === 'country' ? 3 : 4.5)) { along += w + st.gap; continue; }
           const st0 = b.vertexCount, ls = lit.vertexCount;
           const pal = st.pal === 'brick' ? [rand(rng, 0.02, 0.045), rand(rng, 0.42, 0.55), rand(rng, 0.3, 0.37)]
+            : st.pal === 'render' ? [rand(rng, 0.07, 0.12), rand(rng, 0.1, 0.26), rand(rng, 0.5, 0.66)]
             : st.pal === 'stone' ? [0.09, 0.12, rand(rng, 0.46, 0.56)] : PASTELS[Math.floor(hash(bx, bz, 3) * PASTELS.length)];
           const colour = new THREE.Color().setHSL(pal[0], pal[1], pal[2] + rand(rng, -0.04, 0.03));
           const roofDark = st.pal === 'brick' ? 0x2f3338 : 0x3a3f47;
@@ -336,6 +341,7 @@ export function buildTown(ctx) {
           litPieces.push([ls, lit.vertexCount, bx, bz, lo]);
           addStaticBox(sim.world, bx, lo + h * 0.5, bz, w * 0.5, h * 0.5, d * 0.5, GROUP.BUILDING, rot);
           placed.add(bx, bz, Math.min(w, d) * 0.46);
+          if (tag === 'kiln') planDrive(drives, bx, bz, w, d, rot, fx, fz);
           count++;
           along += w + st.gap;
         }
@@ -344,6 +350,11 @@ export function buildTown(ctx) {
   }
   ctx.buildingCount = count;
   const out = [];
+  // Kilnworth's drives, a car on each (world/drives.js).
+  const laid = layDrives(sim, graph, drives, (e) => e.pave || 0, at);
+  ctx.parked = laid.parked;
+  ctx.driveStrips = laid.strips;
+  if (laid.mesh) out.push(laid.mesh);
   liftBuilder(lit, litPieces, at);
   const signMesh = shopSigns(signs);
   if (signMesh) out.push(signMesh);
@@ -665,8 +676,8 @@ export function buildLandmarks(ctx) {
     ctx.placed.add(x, z, 16);
     ctx.placed.add(tx, tz, 5);
   }
-  // Kilnworth's chapel, dark stone, its gable to Chapel Street.
-  const cp = findSpot(ctx, 1062, 905, 13, 20, 0, 80);
+  // Kilnworth's chapel, dark stone, on a corner of the green.
+  const cp = findSpot(ctx, 1000, 930, 13, 20, 0, 60);
   if (cp) {
     const { x, z, rot, lo } = cp, s = b.vertexCount;
     b.addBox(12, 9, 18, x, 4.5 - 1, z, 0x6d5a4a, rot);
@@ -958,7 +969,15 @@ export function buildTrees(ctx) {
       }
     }
   }
-  if (ctx.station) for (const p of stationTrees(ctx.station)) addTreeT(ctx, b, pieces, p.x, p.z, rand(rng, 0.75, 1.0), true);
+  for (const st of ctx.stations || []) for (const p of stationTrees(st)) addTreeT(ctx, b, pieces, p.x, p.z, rand(rng, 0.75, 1.0), true);
+  // Kilnworth's gardens, and round the edge of its green.
+  for (let z = 785; z < 1260; z += 15) {
+    for (let x = 640; x < 1200; x += 15) {
+      const px = x + rand(rng, -5, 5), pz = z + rand(rng, -5, 5), gr = Math.hypot(px - GREEN.x, pz - GREEN.z);
+      if (rng() < 0.42 || gr < GREEN.r - 9 || graph.overlapsRoad(px, pz, 2, 2, 0, 5.5) || onDrive(ctx.driveStrips, px, pz, 1.5)) continue;
+      addTreeT(ctx, b, pieces, px, pz, rand(rng, 0.6, 0.95), true);
+    }
+  }
   if (!b.vertexCount) return [];
   liftBuilder(b, pieces, at);
   if (b.low) liftBuilder(b.low, b.lowPieces, at);

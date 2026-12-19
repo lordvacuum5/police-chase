@@ -48,6 +48,8 @@ const LP_TAIL = 20;
 const LP_MAXAGE = 6;
 /** Inside this, metres from the target, the chase is for contact, not planning. */
 const LP_NEAR = 25;
+/** How far round the middle of its beat a patrol goes, m. */
+const BEAT_R = 600;
 /** The railway (_railFollow): how near the line the target must be, and this unit, m. */
 const RAIL_ON = 5;
 const RAIL_NEAR = 12;
@@ -647,8 +649,8 @@ export class Officer {
    * Route to a node, starting from where this car actually is rather than from
    * the junction behind it. Returns false if no route exists.
    */
-  _routeTo(goalId, laneOffset = 2.4, to = null, onward = false) {
-    const v = this.vehicle;
+  _routeTo(goalId, laneOffset = 2.4, to = null, onward = false, about = false) {
+    const v = this.vehicle, way = about ? -1 : 1;     // `about`: back the way it came
     // A unit in a hurry takes the road, not its lane. Routed down the middle,
     // a right-angle junction is a wider turn and nothing runs out onto the
     // grass on the far side of it: on tests/turnin.js, fourteen junctions,
@@ -658,7 +660,7 @@ export class Officer {
     // `to`: on to a point part way along a road, not only to the junction (_goTo).
     const gr = this.game.graph;
     const pts = gr[to ? 'pathToPoint' : 'pathFromPosition'](
-      v.position.x, v.position.z, v.forward.x, v.forward.z, to || goalId, laneOffset,
+      v.position.x, v.position.z, v.forward.x * way, v.forward.z * way, to || goalId, laneOffset,
       Infinity, v.speed,
       // How the corner is taken. A unit in a hurry is allowed the width of the
       // road (see Driver.allowOffRoad), and takes the turn as a driver in a
@@ -673,12 +675,14 @@ export class Officer {
       {
         cuts: this.driver.allowOffRoad && this._wantsShortcut(),
         jumps: this.driver.allowOffRoad && !window.__noJumps,
-        head: { x: v.forward.x, z: v.forward.z },
+        head: { x: v.forward.x * way, z: v.forward.z * way },
         noUTurn: onward,
         minWidth: v.spec.dims.w
           + (this.game.graph.cutRoom === undefined ? CUT_CLEARANCE : this.game.graph.cutRoom),
         // On its beat, by the streets: up the old town's lanes (RoadGraph.tightLane) it was on the wrong side, over the kerb or backing up.
-        weight: this.role === ROLE.PATROL && gr.holdLane && !window.__oldBeat ? (e) => (gr.tightLane(e) ? (e.maxGrade >= 0.1 ? 8 : 2.5) : 1) : null,
+        // Nor over the mountain, by its dirt track or its hairpins ("what were they doing there?"), unless there is no other way.
+        weight: this.role === ROLE.PATROL && gr.holdLane && !window.__oldBeat
+          ? (e) => (gr.tightLane(e) ? (e.maxGrade >= 0.1 ? 8 : 2.5) : !window.__oldPatrolSpawn && !gr.beatRoad(e) ? 12 : 1) : null,
       },
     );
     if (pts.length < 2) return false;
@@ -1080,11 +1084,23 @@ export class Officer {
       // Patrol the player's part of town rather than the whole map. Three cars
       // wandering four square kilometres at random means you can drive for a
       // minute and a half without meeting one, and the game never starts.
-      const anchor = this.game.player ? this.game.player.position : this.position;
+      //
+      // "The spawning of the police cars when they're patrolling is almost kind of so obvious that it's basically for you." They were put
+      // down 130-360 m from you and every one drove about within 650 m of you, wherever you went: up the mountain track, three of them.
+      // Now a beat is a place (Game.spawnPatrol), BEAT_R round it, and stays there. One whose chase is over, or whose
+      // shout took it far from its own, has its beat where it is: not back over the mountain to the old one.
+      const own = !window.__oldPatrolSpawn && !(this.game.daily);
+      if (own && (!this.beatAt || this.distanceTo(this.beatAt) > BEAT_R * 2)) {
+        let near = null, nd = Infinity;
+        for (const n of g.nodes) if (n.edges.length && g.beatNode(n)) { const d = this.distanceTo(n); if (d < nd) { nd = d; near = n; } }
+        this.beatAt = near ? { x: near.x, z: near.z } : { x: this.position.x, z: this.position.z };
+      }
+      const anchor = own ? this.beatAt : this.game.player ? this.game.player.position : this.position;
+      const reach = own ? BEAT_R : 650;
       let to = null;
       // Its route lost on the way (knocked off it, backed out of something): the same place again, not another.
       const was = !this.driver.hasPath && g.holdLane && !window.__oldSteepRoad && this._beatGoal !== undefined ? g.nodes[this._beatGoal] : null;
-      if (was && this.distanceTo(was) > 60 && dist2(was.x, was.z, anchor.x, anchor.z) < 900 && (this._beatTries = (this._beatTries || 0) + 1) < 5) {
+      if (was && this.distanceTo(was) > 60 && dist2(was.x, was.z, anchor.x, anchor.z) < reach + 250 && (this._beatTries = (this._beatTries || 0) + 1) < 5) {
         if (this._beatTo(was.id) || this._routeTo(was.id, 3.0)) return this.driver.followPath(dt, Math.min(this._beatPace(), this._signalCap()));
       }
       this._beatTries = 0;
@@ -1096,7 +1112,8 @@ export class Officer {
         const n = g.randomNode(this.game.rng);
         if (spur.has(n.id)) continue;
         if (g.holdLane && !window.__oldBeat && i < 12 && n.edges.every((id) => g.tightLane(g.edges[id]))) continue;
-        if (dist2(n.x, n.z, anchor.x, anchor.z) >= 650) continue;
+        if (dist2(n.x, n.z, anchor.x, anchor.z) >= reach) continue;
+        if (own && !g.beatNode(n)) continue;
         to = n;
         if (!g.holdLane || window.__oldBeat || asked++ >= 6) break;
         if (this._beatTo(n.id)) {
@@ -1104,9 +1121,16 @@ export class Officer {
           return this.driver.followPath(dt, Math.min(this._beatPace(), this._signalCap()));
         }
       }
+      // None in so many goes, where junctions are few (Kilnworth's valley): one of its beat's own, spurs too, or any at all within twice
+      // its reach. Anywhere on the map, it went over the mountain.
+      for (let wide = 1; !to && own && wide <= 2; wide++) {
+        const near = g.nodes.filter((n) => n.edges.length && g.beatNode(n) && dist2(n.x, n.z, anchor.x, anchor.z) < reach * wide && dist2(n.x, n.z, this.position.x, this.position.z) > 60);
+        if (near.length) to = near[Math.floor(this.game.rng() * near.length)];
+      }
       if (!to) to = g.randomNode(this.game.rng);
       this._beatGoal = to.id;
       this._routeTo(to.id, 3.0);
+      if (own && this._byHill()) this._routeTo(to.id, 3.0, null, false, true);
     }
     // Patrols obey the limit; that difference in pace is how you spot them.
     // They obey the signals too, and only they do: a unit running to a shout
@@ -1123,8 +1147,22 @@ export class Officer {
     const g = this.game.graph, n = g.nodes[goalId];
     if (!g.holdLane || window.__oldBeat) return false;
     if (!this._routeTo(goalId, 3.0, null, true)) return false;
-    const q = this.driver.path[this.driver.path.length - 1];
-    return dist2(q.x, q.z, n.x, n.z) < 20;
+    const path = this.driver.path, q = path[path.length - 1];
+    if (dist2(q.x, q.z, n.x, n.z) >= 20) return false;
+    // Nor by way of the mountain, to save turning round: one on its beat by the dam went over the Carn Road and back, a third of its time.
+    return window.__oldPatrolSpawn || !this._byHill();
+  }
+
+  /** Does its route leave the roads it has business on for the mountain's (_overHill)? */
+  _byHill() {
+    if (this._overHill(this.position.x, this.position.z)) return false;
+    return this.driver.path.some((q, k) => k % 6 === 0 && this._overHill(q.x, q.z));
+  }
+
+  /** Is the road here one out of town that a patrol has no business on (RoadGraph.beatRoad)? */
+  _overHill(x, z) {
+    const e = this.game.graph.nearestEdge(x, z, 30);
+    return !!e && !e.edge.inTown && !this.game.graph.beatRoad(e.edge);
   }
 
   /**
@@ -2239,6 +2277,8 @@ export class Officer {
   _railFollow(dt, target, d, contact) {
     const map = this.game.world && this.game.world.__map, rw = map && map.railway;
     if (!rw || !rw.nearestOnLine || window.__railFollow === false || d < contact) { this._rail = null; return null; }
+    // Not into a tunnel with its gates shut, nor out of one.
+    if (rw.tubes && this._rail && rw.tubes.some((t) => (this._rail.me > t.s0 && this._rail.me < t.s1) !== (this._rail.them > t.s0 && this._rail.them < t.s1))) { this._rail = null; return null; }
     const v = this.vehicle;
     this._railFor = (this._railFor || 0) - dt;
     if (this._railFor <= 0 || !this._rail) {

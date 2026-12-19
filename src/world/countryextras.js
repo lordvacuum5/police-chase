@@ -17,7 +17,7 @@
 
 import * as THREE from 'three';
 import { GROUP, groups, addStaticBox, RAPIER, raycast } from '../physics/world.js';
-import { rand, randInt, clamp, lerp, TAU } from '../util/math.js';
+import { rand, randInt, clamp, lerp, smoothstep, TAU } from '../util/math.js';
 import { WORLD_HALF, GRID_N, CELL, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { groundDetail } from './groundtex.js';
@@ -1320,6 +1320,11 @@ function carriageGeometry(cab) {
 /** The bridge gates (Railway.addGates): open this long, s, before the train is there; this long to swing, s. */
 const GATE_AHEAD = 6;
 const GATE_SWING = 2.2;
+/** Pushed out of a tunnel only the train fits in (Railway._pushOut): the nose's point past its front, m; what it costs, and never more than, of
+ * the car's condition (1 is a wreck); how far past the far end the train is done with whoever it pushed, m. */
+const NOSE_OUT = 0.85, TUBE_HIT = 0.3, TUBE_WORST = 0.85, TUBE_CLEAR = 20;
+/** Over the last so many m of it, its nose is turned out this far, rad: 1.4 m wide of 1.85 at 13 degrees, so still clear of the wall. */
+const TUBE_TURN = 14, TUBE_YAW = 0.22;
 
 export class Railway {
   constructor(ctx, rail, scene) {
@@ -1329,8 +1334,9 @@ export class Railway {
     this.trainLen = CARS * (CAR_LEN + CAR_GAP);
     // A station (Wexbury's: world/station.js): each way, the train brakes to stand at its platform for `wait` seconds and
     // pulls away again. Still a pure function of the clock, so the crossings and every player's train agree.
-    this.stop = rail.stops && rail.stops[0] ? rail.stops[0] : null;
-    this.runTime = (this.len + this.trainLen + 120) / TRAIN_SPEED + (this.stop ? this.stop.wait + TRAIN_SPEED / TRAIN_BRAKE : 0);
+    // More than one (Saltmouth's two, either side of the mountain): far enough apart to get up to speed between them.
+    this.stops = (rail.stops || []).slice().sort((a, b) => a.s - b.s);
+    this.runTime = (this.len + this.trainLen + 120) / TRAIN_SPEED + this.stops.reduce((t, q) => t + q.wait + TRAIN_SPEED / TRAIN_BRAKE, 0);
     this.period = 2 * (this.runTime + TRAIN_WAIT);
     this.clock = (Date.now() / 1000) % this.period;
     this.at = ctx.at;
@@ -1381,9 +1387,10 @@ export class Railway {
    * bridge, for the train only (GATE_AHEAD s before it is there, until it is gone), and are not solid while open.
    */
   addGates(spans) {
-    const H = 1.9, GREEN = 0x2c4a3b, RED = 0xb8231c, WHITE = 0xeeeeea;
-    this.gates = [];
+    const GREEN = 0x2c4a3b, RED = 0xb8231c, WHITE = 0xeeeeea;
+    this.gates = this.gates || [];
     for (const sp of spans) {
+      const H = sp.high || 1.9;
       const lx = sp.dz, lz = -sp.dx;
       for (const e of [-1, 1]) {
         const a = e < 0 ? -sp.La + 0.6 : sp.Lb - 0.6;
@@ -1423,7 +1430,7 @@ export class Railway {
           const mx = hx + Math.cos(closed) * len * 0.5, mz = hz + Math.sin(closed) * len * 0.5;
           const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -closed);
           const col = this.world.createCollider(
-            RAPIER.ColliderDesc.cuboid(len * 0.5, 1.4, 0.12).setTranslation(mx, y + 1.0, mz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+            RAPIER.ColliderDesc.cuboid(len * 0.5, Math.max(1.4, H * 0.5 + 0.4), 0.12).setTranslation(mx, y + Math.max(1.0, H * 0.5), mz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
               .setFriction(0.3).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)),
           );
           leaves.push({ mesh, col, closed, swing });
@@ -1516,18 +1523,21 @@ export class Railway {
     const q = p < half ? p : p - half;
     if (q > this.runTime) return null;
     let d = q * TRAIN_SPEED - 60;
-    if (this.stop) {
+    // Each stop it has come to by then puts it that much behind.
+    let lost = 0;
+    for (let n = 0; n < this.stops.length; n++) {
+      const stop = this.stops[dir > 0 ? n : this.stops.length - 1 - n];
       // Where the front stands with the train's middle at the platforms', in this run's distance.
-      const dS = dir > 0 ? this.stop.s + this.trainLen * 0.5 : this.len - this.stop.s + this.trainLen * 0.5;
+      const dS = dir > 0 ? stop.s + this.trainLen * 0.5 : this.len - stop.s + this.trainLen * 0.5;
       const V = TRAIN_SPEED, A = TRAIN_BRAKE, tb = V / A, Bk = (V * V) / (2 * A);
-      const t1 = (dS + 60 - Bk) / V;
-      if (q >= t1) {
-        let r = q - t1;
-        if (r < tb) d = dS - Bk + V * r - A * r * r * 0.5;
-        else if ((r -= tb) < this.stop.wait) d = dS;
-        else if ((r -= this.stop.wait) < tb) d = dS + A * r * r * 0.5;
-        else d = dS + Bk + V * (r - tb);
-      }
+      const t1 = (dS + 60 - Bk) / V + lost;
+      if (q < t1) break;
+      let r = q - t1;
+      if (r < tb) d = dS - Bk + V * r - A * r * r * 0.5;
+      else if ((r -= tb) < stop.wait) d = dS;
+      else if ((r -= stop.wait) < tb) d = dS + A * r * r * 0.5;
+      else d = dS + Bk + V * (r - tb);
+      lost += stop.wait + tb;
     }
     return dir > 0 ? { s: d, dir } : { s: this.len - d, dir };
   }
@@ -1559,12 +1569,135 @@ export class Railway {
     _pos.x = (a.x + b.x) * 0.5; _pos.y = (a.y + b.y) * 0.5 + 1.88; _pos.z = (a.z + b.z) * 0.5;
   }
 
+  /** A tunnel only as wide as the train, from `s0` to `s1` along the line (world/seaside.js): nothing else fits in it beside the train. */
+  addTube(s0, s1, half) {
+    (this.tubes || (this.tubes = [])).push({ s0, s1, half });
+  }
+
+  /**
+   * In the tunnel when the train comes: "you're gonna get like rammed by the train, and you're just gonna get pushed out the other end ...
+   * make sure it like gets cleanly pushed out ... make sure you don't get stuck, and then the train like just, I don't know, stops or
+   * completely bugs you into the wall." Left to the physics its nose is a wedge, made to throw a car off to one side (above), and here the
+   * side is a wall. So whatever it meets in there is the train's until it is out: held square on the rails in front of the nose, nose to
+   * tail if there are several, at the train's own pace, wherever it was across the tunnel and whichever way round. Out past the gates it
+   * is let go, at that pace and off to the side of the line. One knock's damage, TUBE_HIT, not one every step. Somebody else's car in a
+   * game with others is theirs to move: every machine has the same train.
+   */
+  _pushOut(dt, f) {
+    const held = this._held || (this._held = new Map());
+    const g = this.game;
+    if (!g || !g.vehicles || (!f && !held.size)) return;
+    if (!f) { for (const v of [...held.keys()]) this._drop(v); return; }
+    const was = this._lastFront, pace = was && was.dir === f.dir ? clamp((f.s - was.s) * f.dir / dt, 0, TRAIN_SPEED) : 0;
+    this._lastFront = { s: f.s, dir: f.dir };
+    for (const T of this.tubes) {
+      const far = f.dir > 0 ? T.s1 : T.s0;
+      // The nose in it, or within a car's length of going in or of having brought somebody out.
+      const past = (f.s - far) * f.dir;
+      if (past > TUBE_CLEAR || (f.dir > 0 ? f.s < T.s0 - 12 : f.s > T.s1 + 12)) { if (past > TUBE_CLEAR) for (const [v, h] of held) if (h.T === T) this._letGo(v, h, f, pace); continue; }
+      const line = [];
+      for (const v of g.vehicles) {
+        if (v.removed || v.remote || v.isAircraft || !v.body || v.isBoat) { this._drop(v); continue; }
+        const p = v.position, was = held.get(v);
+        // Picked up and put down somewhere else since (the respawn, a garage, a new game): not its any more.
+        if (was && was.at && Math.hypot(p.x - was.at.x, p.z - was.at.z) > 8) { this._drop(v); continue; }
+        if (was) { if (was.T === T) line.push(v); continue; }
+        const q = this._nearTube(p, T);
+        if (q.d > T.half + 0.6 || (q.s < T.s0 - 1 || q.s > T.s1 + 1)) continue;
+        if (Math.abs(p.y - this._pose(q.s).y) > 5) continue;                      // on the mountain over it
+        line.push(v);
+        v._tubeS = q.s;
+      }
+      if (!line.length) continue;
+      const sOf = (v) => (held.has(v) ? held.get(v).s : v._tubeS);
+      line.sort((a, b) => (sOf(a) - sOf(b)) * f.dir);
+      let nose = f.s + f.dir * NOSE_OUT;
+      for (const v of line) {
+        const half = v.spec.dims.l * 0.5 + 0.1;
+        const s = sOf(v);
+        let h = held.get(v);
+        if (!h) {
+          if ((s - nose) * f.dir > half) break;                                   // not up to it yet, nor to anybody past it
+          if ((f.s - s) * f.dir > 8) continue;                                     // beside or behind the nose already: not in its way
+          // Whichever way it was facing along the line, or nearest to it.
+          const a = railPoint(this.rail, s), way = v.forward.x * a.dx + v.forward.z * a.dz >= 0 ? 1 : -1;
+          h = { T, s, way, q: { x: v.quaternion.x, y: v.quaternion.y, z: v.quaternion.z, w: v.quaternion.w }, turn: 0, off: 0 };
+          const p = v.position;
+          h.off = clamp((p.x - a.x) * a.dz - (p.z - a.z) * a.dx, -T.half, T.half);
+          held.set(v, h);
+          v.carried = true;                                                        // the walls it is drawn along cost it nothing (takeImpact)
+          if (v.damage !== undefined && !v.disabled) { v.damage = Math.max(v.damage, Math.min(TUBE_WORST, v.damage + TUBE_HIT)); v.lastHit = { x: a.dx * f.dir, y: 0, z: a.dz * f.dir, dv: 12, at: performance.now() }; }
+          if (v === g.player && g.hud) g.hud.toast('HIT BY THE TRAIN', 'bad');
+        }
+        h.s = nose + f.dir * half;
+        nose = h.s + f.dir * half;
+        h.turn = Math.min(1, h.turn + dt / 0.18);
+        h.off *= Math.exp(-dt * 12);
+        if ((h.s - far) * f.dir > half + 1.5) { this._letGo(v, h, f, pace); continue; }
+        // Its nose turned out over the last of the tunnel, so it drives off to the side: let go square on, its own tyres kept it beside
+        // the line and the train ground along it. To the outside of the bend there is past the mouth.
+        if (!h.n) h.n = this._outside(far, f.dir);
+        h.out = smoothstep(-TUBE_TURN, 0, (h.s - far) * f.dir) * TUBE_YAW;
+        this._carry(v, h, f, pace);
+      }
+    }
+  }
+
+  /** nearestOnLine for something that could be in `T`, and nothing worked out for what is nowhere near it. */
+  _nearTube(p, T) {
+    const a = T.a || (T.a = railPoint(this.rail, T.s0)), b = T.b || (T.b = railPoint(this.rail, T.s1)), l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const u = ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / l, d = Math.abs(((p.x - a.x) * (b.z - a.z) - (p.z - a.z) * (b.x - a.x)) / l);
+    return { s: T.s0 + u * (T.s1 - T.s0) / l, d };
+  }
+
+  /** In front of the nose, on its wheels on the rails: where it is held, and how it is turned. */
+  _carry(v, h, f, pace) {
+    const a = this._pose(h.s + 1.2), b = this._pose(h.s - 1.2), dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, l = Math.hypot(dx, dz) || 1;
+    const at = this._pose(h.s);
+    const to = this._heading(h, f, dx / l, dz / l), w = h.way * f.dir;
+    _e.set(-Math.atan2(dy, l) * h.way, Math.atan2(to.x * w, to.z * w), 0, 'YXZ');
+    _q.setFromEuler(_e);
+    if (h.turn < 1) _q.slerp(_q0.set(h.q.x, h.q.y, h.q.z, h.q.w), 1 - h.turn);
+    if (h.up === undefined) h.up = clamp(v.position.y - at.y, 0.35, 1.2);
+    h.at = { x: at.x + dz / l * h.off, z: at.z - dx / l * h.off };
+    v.body.setTranslation({ x: h.at.x, y: at.y + h.up, z: h.at.z }, true);
+    v.body.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
+    const vel = { x: dx / l * f.dir * pace, y: 0, z: dz / l * f.dir * pace };
+    v.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    v.setVelocity(vel);
+  }
+
+  /** Out of the tunnel: on at the train's pace and off to the side, clear of it. */
+  _letGo(v, h, f, pace) {
+    this._drop(v);
+    if (v.removed || !v.body) return;
+    const p = railPoint(this.rail, h.s), to = this._heading(h, f, p.dx, p.dz), on = Math.max(pace, 8) * 1.12;
+    v.setVelocity({ x: to.x * on, y: 0.6, z: to.z * on });
+  }
+
+  _drop(v) {
+    if (this._held.delete(v)) v.carried = false;
+  }
+
+  /** The way it is going: along the line (dx, dz), turned `h.out` to the side `h.n`. */
+  _heading(h, f, dx, dz) {
+    const c = Math.cos(h.out || 0), s = Math.sin(h.out || 0) * (h.n || 1);
+    return { x: dx * f.dir * c + dz * s, z: dz * f.dir * c - dx * s };
+  }
+
+  /** Which side (+1: (dz, -dx)) is the outside of the line's bend past `s`, going `dir`. */
+  _outside(s, dir) {
+    const a = railPoint(this.rail, s), b = railPoint(this.rail, s + dir * 70);
+    return (b.x - a.x) * a.dz - (b.z - a.z) * a.dx > 0 ? -1 : 1;
+  }
+
   step(dt) {
     this.clock += dt;
     this._stepGates(dt);
     // The carriages someone else's to move (game/derail.js, coming off the rails).
     if (this.scripted) return;
     const f = this.frontAt(this.clock);
+    if (this.tubes && !window.__oldTube) this._pushOut(dt, f);
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
       if (!f) {
@@ -1617,6 +1750,7 @@ export class Railway {
 
   /** Drawn: the train where its bodies are, and the crossings. */
   update(game) {
+    if (game) this.game = game;
     // Drawn from the timetable at the moment being drawn, not from where the last physics step left
     // the bodies: a frame between two steps showed the train where it was, and then where it is, and
     // it juddered against cars drawn in between (Game._render). "It judders a lot."
@@ -1887,4 +2021,5 @@ export class Railway {
 
 const _e = new THREE.Euler();
 const _q = new THREE.Quaternion();
+const _q0 = new THREE.Quaternion();
 const _pos = { x: 0, y: 0, z: 0 };

@@ -954,6 +954,8 @@ export class Vehicle {
   }
 
   takeImpact(dv) {
+    // The train has it (world/countryextras.js Railway._pushOut), and has charged it already.
+    if (this.carried) return;
     // How it was moving just before: who drove into whom (Game._checkProvocation, a police car that rammed you).
     if (dv > 2) { (this.hitBefore || (this.hitBefore = new THREE.Vector3())).copy(this._prevVel); this.hitBeforeAt = performance.now(); }
     // Below this a knock is just a knock: kerbs, cones, a scrape along a wall
