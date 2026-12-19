@@ -64,6 +64,8 @@ export const MAPS = [
     ...SEASIDE_LOTS,
     // Not in the daily challenges' rotation: a new map there moves every day's map.
     noDaily: true,
+    // A harbour: boats to take, and the fire crew's fire boat (game/boats.js, core/menu.js).
+    boats: true,
     build: buildSeaside,
   },
 ];

@@ -628,6 +628,8 @@ export class Commentary {
    */
   _description(dt, k) {
     const car = this._describe();
+    // A boat has no description: "suspect vehicle is the suspect vehicle", and taken to from a car, "resprayed".
+    if (this.game.quarry.isBoat) { this.descIn = null; return; }
     if (this.descIn !== null) {
       this.descIn -= dt;
       if (this.descIn > 0) return;

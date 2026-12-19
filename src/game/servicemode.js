@@ -25,8 +25,10 @@
 import * as THREE from 'three';
 import { addCannon } from './emergency.js';
 import { dist2 } from '../util/math.js';
+import { session } from '../net/session.js';
 import { GROUP, groups, raycast } from '../physics/world.js';
 
+const FIRE_NAME = { building: 'Building fire', car: 'Car fire' };
 /** The first call this long after starting, s; the next this long after the last is done. */
 const CALL_FIRST = 15;
 const CALL_EVERY = [30, 55];
@@ -52,6 +54,10 @@ const BOAT_HOSE_MAX = 80;
 // 1.6 over 6.5 m (and a third as much 3.5 m beyond) had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s,
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.
 const HOSE_DOUSE = 0.8;
+/** A multiplayer guest's water goes to the host this often, s (ServiceMode._sendDouse; Game._netDouse holds a cell a little longer). */
+const NET_WATER_EVERY = 0.25;
+/** A multiplayer guest crew starts this much further out from the station or the hospital, m, for each one in the game before them. */
+const GUEST_APART = 9;
 // A building, slower: "it also should be hard to [put out]. It should take a bit more time than it currently does, but it should be
 // easier with the positioning." With the easier aim (HOSE_FLOOR, HOSE_NEAR) a house fire went out in 2-7 s at 0.8, and 4-7 s at
 // 0.4 and 0.25 too (a few windows, all in the splash at once). After a minute's burning, aim up to 4 m off: 0.12 took 21 s (4
@@ -124,14 +130,16 @@ export class ServiceMode {
     const em = game.emergency, p = game.player;
     // At the station's middle bay, or the ambulance's place at the hospital.
     this.home = kind === 'fireengine' ? em && em.engineBays && em.engineBays[0] : em && em.ambulanceBay;
+    // A multiplayer guest: further out, one place each in the order they joined, not on the host's (or another crew's) engine.
+    const slot = session.active && !session.isHost ? Math.max(1, session.players.findIndex((o) => o.id === session.id)) : 0;
     // Out on the apron, not in the bay: in the bay the camera behind it was inside the station (a red screen).
     if (this.home && kind === 'fireengine' && em.station) {
-      const w = em.station.toWorld(-6, -12.5);
+      const w = em.station.toWorld(-6, -12.5 - GUEST_APART * slot);
       this.home = { x: w.x, z: w.z, heading: this.home.heading };
     }
     // And the ambulance out from under the emergency department's canopy, for the same reason.
     if (this.home && kind === 'ambulance' && em.hospital) {
-      const w = em.hospital.toWorld(18.5, -8);
+      const w = em.hospital.toWorld(18.5, -8 - GUEST_APART * slot);
       this.home = { x: w.x, z: w.z, heading: this.home.heading };
     }
     if (this.home && p) {
@@ -181,6 +189,22 @@ export class ServiceMode {
   _lose(title, sub) {
     const g = this.game;
     if (g.outcome) return;
+    // With others in the game it is not the end of anything: said, and on to the next call. Only the host can start again, so a guest's
+    // ambulance was left for good at PATIENT LOST, and the host's starting again put everybody back at the start.
+    if (session.active) {
+      const c = this.call;
+      if (c) {
+        for (const v of c.cars) if (v) v.treated = true;
+        this.wrecks.push(...[...c.cars, ...(c.police || [])].filter((v) => v && !v.removed));
+        this.call = null;
+        this.nextCall = CALL_EVERY[0] + Math.random() * (CALL_EVERY[1] - CALL_EVERY[0]);
+      }
+      if (g.hud) {
+        if (c) g.hud.clearNav();
+        g.hud.flash(title, sub);
+      }
+      return;
+    }
     g.outcome = 'failed';
     if (this.jet) this.jet.spraying = false;
     if (g.hud) {
@@ -232,12 +256,14 @@ export class ServiceMode {
       // Called in quickly: it is you they are calling.
       f.reportAt = Math.min(f.reportAt, 3 + Math.random() * 3);
     }
+    // A guest's (Emergency.mirror): the host's fire is theirs as much as anybody's, no offer (the host's engines are the host's to send).
+    if (em.mirror && f && f.called && this._mine !== f) this._mine = f;
     if (this.offered) this._offerTick(dt);
     if (f && f.called && this._called !== f && this._mine === f) {
       this._called = f;
       const s = em._sprayRoad(f.x, f.z);
       if (g.hud) {
-        const what = f.kind === 'building' ? 'Building fire' : 'Forest fire';
+        const what = FIRE_NAME[f.kind] || 'Forest fire';
         if (f.kind === 'plane') g.hud.notice('MAJOR INCIDENT', `Plane down ${g.roadName({ x: f.x, z: f.z })}, wreckage alight. Every crew is going: get there and put it out.`, 9);
         else if (f.kind === 'train') g.hud.notice('MAJOR INCIDENT', `Train crash ${g.roadName({ x: f.x, z: f.z })}, carriages alight. Every crew is going: get there and put it out.`, 9);
         else g.hud.notice('FIRE', `${what} ${g.roadName({ x: f.x, z: f.z })}.${f.trapped ? ' Someone is trapped: put it out before their time runs out.' : ' Get there and put it out.'}`, 7);
@@ -251,6 +277,7 @@ export class ServiceMode {
       this._called = null;
       this._mine = null;
       this._passed = null;
+      this._netWater = null;
       if (this.offered && this.offered.c.kind === 'fireOffer') this._closeOffer();
       if (passed) {
         if (g.hud) g.hud.toast('The fire you passed on is out', 'good');
@@ -297,17 +324,44 @@ export class ServiceMode {
       if ((c.wall || c.roof) && (Math.abs(c.y - y) > UP || d > R)) continue;
       if (d > R + 3) continue;
       const k = d < R ? 1 - 0.4 * (d / R) : 0.25;
-      c.heat -= douse * k * dt;
-      c.doused = true;
+      this._douse(c, douse * k * dt);
       hitAny = true;
     }
     // Near enough is good enough: "it was really hard to put out the fire. As it was on kind of different sides, and it didn't just go
     // out as easily as it should have." Water a little off a flame (another floor, a column along, the side of the building) still goes
     // on the nearest one within HOSE_NEAR, as water running down and across a wall would.
-    if (!hitAny && near && nearD < HOSE_NEAR && !window.__oldHose) {
-      near.heat -= douse * 0.8 * dt;
-      near.doused = true;
+    if (!hitAny && near && nearD < HOSE_NEAR && !window.__oldHose) this._douse(near, douse * 0.8 * dt);
+    this._sendDouse();
+  }
+
+  /**
+   * Water on a cell of the fire: off its heat, and it does not catch again this frame. A multiplayer guest's fire is the host's
+   * (Emergency.mirror), and what it does to its own copy the host's next update puts back: theirs goes to the host (Game._netDouse).
+   */
+  _douse(c, amt) {
+    const em = this.game.emergency;
+    if (em && em.mirror && session.active) {
+      if (!this._netWater) this._netWater = new Map();
+      const k = `${c.i},${c.j}`;
+      this._netWater.set(k, (this._netWater.get(k) || 0) + amt);
+      return;
     }
+    c.heat -= amt;
+    c.doused = true;
+  }
+
+  /** A guest's water so far, sent on to the host every NET_WATER_EVERY s. */
+  _sendDouse() {
+    const w = this._netWater, g = this.game;
+    if (!w || !w.size || g.clock - (this._netWaterAt || 0) < NET_WATER_EVERY) return;
+    this._netWaterAt = g.clock;
+    const k = [];
+    for (const [key, amt] of w) {
+      const [i, j] = key.split(',');
+      k.push([Number(i), j === 'b' ? 'b' : Number(j), Math.round(amt * 1000)]);
+    }
+    w.clear();
+    session.sendEvent('douse', { k });
   }
 
   /** How far the water goes, m: the engine's hose, or the fire boat's monitor. */
@@ -805,6 +859,8 @@ export class ServiceMode {
         v.treated = false;
         v._injuredAt = g.clock;
         v.hazards = true;
+        // A multiplayer guest's traffic is not run here, so nothing else would hold it; and its colour goes with it (netScene).
+        if (session.active && !session.isHost) { v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 }); v.colourKey = c.id; }
       }
       const police = this._scenePolice(q, e, h, nx, nz, rng);
       // Now and then alight: "sometimes it's on fire, sometimes it's not. And obviously that means that the ambulance sometimes has to
@@ -838,6 +894,16 @@ export class ServiceMode {
       out.push(v);
     }
     this.police = (this.police || []).concat(out);
+    return out;
+  }
+
+  /**
+   * What everybody else in a multiplayer game is to be shown of this scene (Game._netScene): the police at it, and a guest's wrecks (the
+   * host's are its traffic's, sent as that). They were on the ambulance's own screen only: to anybody else it had stopped at nothing.
+   */
+  netScene() {
+    const out = (this.police || []).filter((v) => v && !v.removed);
+    if (!session.isHost && this.game.traffic) for (const c of this.game.traffic.cars) if (c.v && !c.v.removed) out.push(c.v);
     return out;
   }
 
@@ -882,16 +948,18 @@ export class ServiceMode {
       // "There's no option to give the fire to another fire engine." And "occasionally ... another fire ... they're not ready to take
       // the fire yet because they're still dealing with the other fire": with no engine back at the station, it is yours.
       const free = g.emergency ? g.emergency.freeEngines().length : 0;
-      el.querySelector('.what').textContent = `${c.f.kind === 'building' ? 'Building fire' : 'Forest fire'} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
+      el.querySelector('.what').textContent = `${FIRE_NAME[c.f.kind] || 'Forest fire'} ${road}${c.f.trapped ? ', someone trapped' : ''}`;
       el.querySelector('.far').textContent = free ? `Take it with one engine, or send the other ${free > 1 ? 'two' : 'one'}`
         : `The other engines are still out at the last one`;
       pass.disabled = !free;
       pass.style.opacity = free ? '' : '0.35';
     } else {
       el.querySelector('.what').textContent = c.alight ? `Collision, car on fire ${road}` : `Serious collision ${road}`;
-      el.querySelector('.far').textContent = `One of the other ambulances can go instead`;
-      pass.disabled = false;
-      pass.style.opacity = '';
+      // A guest has no other ambulances to send (the host's are the host's).
+      const alone = !!(g.emergency && g.emergency.mirror);
+      el.querySelector('.far').textContent = alone ? 'You are the nearest ambulance' : `One of the other ambulances can go instead`;
+      pass.disabled = alone;
+      pass.style.opacity = alone ? '0.35' : '';
     }
     el.style.display = 'block';
     if (c.kind === 'fireOffer') return;

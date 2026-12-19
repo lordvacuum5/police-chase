@@ -13560,3 +13560,43 @@ there in 240 s both times, the same one, stuck beside two more engines on the st
 
 Still to do: two patrols can meet head on at a Kilnworth corner,
 and the engine on Wexbury's apron.
+
+## A new menu, one question at a time; the fire crew, the ambulance and boats in multiplayer (2026-12-19)
+
+**The menu.** *"redo the menu… multiplayer or single player… choose… fire crew… choose your car. Then choose your map… Daily challenge… easy to
+get to… joining… code… choose your car… runner greyed out."* One question a screen (`core/menu.js`): the daily, single player or multiplayer;
+who are you; engine or boat; which car; which map. What cannot be had is greyed out and says why: the fire boat off Saltmouth, a second
+getaway driver, a crew where there is a getaway driver. Joining connects first, so the jobs shown are the ones that game has room for; BACK
+from there leaves it.
+
+**Anybody can be anything, but a getaway driver and a crew never meet.** *"I want it all interchangeable… if one person is the fire crew or
+ambulance, the other person can't be a runner."* Each player's job goes round with the game (`net/session.js` `DEPTS`, `deptRefusal`). With a
+getaway driver hosting, the chase as it always was. Without one, an open world (`Game.netOpen`): the host runs the traffic, the patrols and
+the fires, everybody does their own job. The server passes every message on as it is, so it did not change.
+
+**Played through with two tabs** (`tests/coop.js`, which also clicks through the menu; a tab that is not in front does not run, so it steps
+both by the clock on the wall). Host and guest: fire and police, police and fire, ambulance and fire, fire and ambulance, getaway driver and
+police, two fire boats, a speedboat and the police boat. What that found:
+
+- **No guest saw any fire at all**, in the live game as well, since somebody could be trapped in one: the casualty went over as `t`, which is
+  the message's own type, so it arrived as no message. `tr` now, and an event's own fields cannot be written over (`sendEvent`).
+- A guest's water did nothing to a building or a car on fire: the host keeps those under other names. Found by its numbers now. A house fire of
+  five windows went out in 8 s of water.
+- A car or a wreck on fire had no place on the guest: it was looked for on the squares of a forest fire. It is sent with where it is.
+- The guest's ambulance losing a patient ended their game with nothing to press: only the host can start again. With others in the game it is
+  said, and the next call comes. So for whoever was trapped.
+- The crash an ambulance was sent to was on its own screen only. Its wrecks and the police there are everybody's now (`SCENE_ID`), and the car or
+  boat a guest got out of.
+- A fire crew in somebody else's game had a fire every ten minutes, the host's own. The first comes in 20 s and the next 75 to 120 s after one is out.
+- Typing a wanted level where nobody is a getaway driver put the stars on the host, whatever they drove. *Nobody is wanted in this game.*
+- A guest's own cannon pointed straight ahead whatever they aimed at. And everybody's water is seen by everybody.
+- No plane and no train crash with others in the game: the wreckage is only on one machine.
+
+**Boats.** *"add boats to multiplayer."* They were off there. Each mooring's boat has its number, so the same one is gone from everybody's jetty;
+left somewhere, it stays there; back on its mooring when its player leaves. A second fire boat starts beside the first. With a fire boat out, the
+fires are by the water. A friend in the police boat arrests you in your speedboat in the same five seconds.
+
+**Your own car in the sea.** In a boat, with the car you came in pushed into the water, starting again put you in a car that had been taken away,
+and the game stopped. On your own too. It goes back on the nearest road now (`_backOnRoad`).
+
+**"Control, all units, suspect vehicle is the suspect vehicle."** Afloat. Not said of a boat.

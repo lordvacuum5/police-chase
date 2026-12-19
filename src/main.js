@@ -50,6 +50,18 @@ const _qN = new THREE.Quaternion();
 /** The daily challenge's "in view" (Game.inView): this many degrees either side of the car's nose. */
 const DAILY_VIEW_DEG = 55;
 
+/** A guest's water on a cell of the host's fire holds it from catching again this long, s (Game._netDouse): a little over their send. */
+const NET_DOUSE_HOLD = 0.4;
+/** An ambulance's crash scene told to everybody else this often, s (Game._netScene): inside the 5 s a car is kept unheard of. */
+const NET_SCENE_EVERY = 0.5;
+/** Where a player's water is landing told to the others this often, s (Game._netJet). */
+const NET_JET_EVERY = 0.15;
+/** With a fire crew among the guests and none here: the first fire, then the next after one is out, and up to this much more, s (as ServiceMode). */
+const NET_CREW_FIRE = [20, 75, 45];
+/** The boats' kinds on the wire (net/session.js KINDS), made by game/boats.js on the other side. */
+const BOAT_KINDS = new Set(['speedboat', 'launch', 'policeboat', 'fireboat']);
+/** What a player's job is called in the radio log (net/session.js DEPTS). */
+const NET_DEPT_NAME = { runner: 'the getaway driver', police: 'police', fire: 'the fire crew', ems: 'the ambulance' };
 const SOLO_AIR = typeof location !== 'undefined'
   && new URLSearchParams(location.search).get('air') === '1';
 
@@ -97,7 +109,7 @@ import { PauseMenu, savedVolume, slowMoOn } from './game/pausemenu.js';
 import { Input } from './core/input.js';
 import { TouchControls } from './core/touch.js';
 import { SkidMarks, LightBars, HazardLights } from './game/effects.js';
-import { session, packCar, AI_ID, FLAG } from './net/session.js';
+import { session, packCar, AI_ID, SCENE_ID, FLAG } from './net/session.js';
 import { GameAudio } from './game/audio.js';
 import { CarSmoke } from './game/carsmoke.js';
 import { ServiceMode } from './game/servicemode.js';
@@ -493,13 +505,23 @@ class Game {
   async init() {
     // Which side of the game this is. Read here because init() runs on START,
     // by which point the menu has recorded the choice -- see menu.soloRole.
-    this.soloPolice = !session.active && !SOLO_AIR && soloRole() === 'police';
+    // In a multiplayer game, each player's own job (net/session.js DEPTS): "I want it all interchangeable ... if one person is the fire
+    // crew or ambulance, the other person can't be a runner." With a getaway driver in it (who hosts: the chase runs on their machine),
+    // the game as it always was, the rest the police. Without one, an open world for everybody, as on your own: the police patrolling,
+    // the fire crew and the ambulance on their calls; the host's machine runs the world (the traffic, the fires) as ever.
+    // A guest from before jobs were sent: the host is the getaway driver and they are the police.
+    const net = session.active;
+    const dept = net ? (session.dept || (session.isHost ? 'runner' : 'police')) : soloRole();
+    const runnerGame = net ? (session.isHost ? dept === 'runner' : (session.hostDept || 'runner') === 'runner') : dept === 'runner';
+    /** A multiplayer game with nobody to chase. */
+    this.netOpen = net && !runnerGame;
+    /** A police player in somebody's chase (the guest's side as it always was). */
+    this.netChaser = net && !session.isHost && runnerGame;
+    const mine = !net || this.netOpen;
+    this.soloPolice = !SOLO_AIR && mine && dept === 'police';
     this.openWorld = this.soloPolice;
-    {
-      const role = soloRole();
-      this.serviceMode = !session.active && !SOLO_AIR && (role === 'fire' || role === 'ems') ? (role === 'fire' ? 'fireengine' : 'ambulance') : null;
-      if (this.serviceMode) this.openWorld = true;
-    }
+    this.serviceMode = !SOLO_AIR && mine && (dept === 'fire' || dept === 'ems') ? (dept === 'fire' ? 'fireengine' : 'ambulance') : null;
+    if (this.serviceMode) this.openWorld = true;
     // The daily challenge (game/daily.js): on your own, in the getaway car, on the day's map.
     this.dailyDay = !session.active && !SOLO_AIR ? dailyActive() : null;
     // Lone Unit and Eyes in the Sky put you in the police, chasing the computer's getaway car, with no open world.
@@ -914,6 +936,14 @@ class Game {
     // machines and a friend, and it is the only way to fly it in single
     // player -- in an ordinary game you are the one being chased.
     if (SOLO_AIR) { this._spawnAircraft(place); return; }
+    // A guest in a game with nobody to chase: somewhere else in the town than the host, who starts where you would on your own.
+    // "Make sure there's no issues with spawning." (The crews start at their station or hospital: ServiceMode, a place each.)
+    if (this.netOpen && !session.isHost && !this.serviceMode) {
+      for (let i = 0; i < 20; i++) {
+        const other = this._placeOnRoad(this.graph.randomNode(Math.random, 'street'));
+        if (other && dist2(other.position.x, other.position.z, place.position.x, place.position.z) > 120) { place = other; break; }
+      }
+    }
 
     // The fire engine or the ambulance: made here, moved to the station or the hospital once those exist (ServiceMode).
     if (this.serviceMode) {
@@ -927,7 +957,7 @@ class Game {
     // Being the police on your own takes the same seat as being the police in
     // somebody else's game -- the difference is only who is in the car being
     // chased, and that is settled in _initRunner.
-    if (this.soloPolice || (session.active && session.role === 'police')) {
+    if (this.soloPolice || this.netChaser) {
       // Driveable by a person rather than by the speed planner, and heavy
       // enough to shove with: see drivablePoliceSpec. Only this car, and only
       // on this machine.
@@ -3062,12 +3092,14 @@ class Game {
     if (i.typed('six')) want = 6;
     if (want === null) return;
     // Being the police on your own: the stars are the suspect's (Suspects.wanted), so that is what goes up (Suspects.raise).
-    if (this.openWorld && this.player && this.player.isPolice && !session.active) {
+    if (this.openWorld && this.player && this.player.isPolice && (!session.active || (this.netOpen && session.isHost))) {
       if (this.score) this.score.freeze();
       const n = Math.min(want, 5);
       this.hud.toast(this.suspects.raise(n) ? `SUSPECT: ${'★'.repeat(n)} · NO SCORE` : 'NO PURSUIT TO RAISE');
       return;
     }
+    // Nobody to be wanted: the stars went on the host, whatever they were driving, and the police came for their fire engine.
+    if (this.netOpen) { this.hud.toast('NOBODY IS WANTED IN THIS GAME'); return; }
     if (want === 6) {
       if (this.heat.lockdown || session.lockdown) return;
       // In multiplayer, asked of the machine that runs the chase, like the other levels; it comes back with the world update.
@@ -3214,7 +3246,7 @@ class Game {
     // In a boat (game/boats.js): back in the car you left to take it, as you started. It was a new car of the menu's kind, a Runner's
     // for the fire crew, or the police boat itself put on the road. `window.__oldBoatRestart` for that.
     const own = this.steal.own;
-    if (this.player.spec && this.player.spec.boat && own && !own.removed && !window.__oldBoatRestart) {
+    if (this.player.spec && this.player.spec.boat && own && !own.removed && !own.destroyed && !window.__oldBoatRestart) {
       this.steal.left = this.steal.left.filter((v) => v !== own);
       this.player = own;
     }
@@ -3636,7 +3668,7 @@ class Game {
     for (const p of now) {
       if (before.some((q) => q.id === p.id)) continue;
       if (p.id === session.id) continue;      // ourselves, on the way in
-      this.hud.addMessage(`[net] ${nameOf(p)} joined as ${p.role === 'escapee' ? 'the runner' : 'police'}`);
+      this.hud.addMessage(`[net] ${nameOf(p)} joined${session.depts[p.id] ? ` as ${NET_DEPT_NAME[session.depts[p.id]]}` : ''}`);
       this.hud.toast(`${nameOf(p).toUpperCase()} JOINED`);
     }
     for (const p of before) {
@@ -3684,6 +3716,20 @@ class Game {
         this.removeVehicle(v);
         v = null;
       }
+      // Somebody afloat (game/boats.js): a boat, the one moored here that they took put away.
+      if (!v && BOAT_KINDS.has(car.kind)) {
+        v = this.boats ? this.boats.remoteBoat(car, (car.flags & FLAG.POLICE) !== 0) : null;
+        // No boats here (an older page): not drawn. It is no car either, and making one of it stopped the game.
+        if (!v) continue;
+        v.netId = car.id;
+        v.colourKey = car.colour ?? 0;
+        this.netCars.set(car.id, v);
+        if (v.isPolice && !String(car.id).startsWith(SCENE_ID)) {
+          const unit = new RemoteUnit(v, car.id);
+          this.netUnits.set(car.id, unit);
+          this.dispatcher.units.push(unit);
+        }
+      }
       if (!v) {
         const police = (car.flags & FLAG.POLICE) !== 0;
         v = this.createVehicle(car.kind, car.kind, { x: car.x, y: car.y, z: car.z }, 0, {
@@ -3701,7 +3747,8 @@ class Game {
           if (car.kind === 'fireengine') v.cannon = addCannon(v);
         }
         this.netCars.set(car.id, v);
-        if (police) {
+        // (Not the police at an ambulance's crash scene: parked there, no unit of anybody's.)
+        if (police && !String(car.id).startsWith(SCENE_ID)) {
           const unit = new RemoteUnit(v, car.id);
           this.netUnits.set(car.id, unit);
           this.dispatcher.units.push(unit);
@@ -3709,7 +3756,7 @@ class Game {
       }
       this._netDriveRemote(v, car, dt);
       // Another player's respray, on their car here too; and on a car they got out of (game/steal.js), '#l'.
-      const theirs = !String(car.id).startsWith(AI_ID) || String(car.id).startsWith(AI_ID + 'l');
+      const theirs = !String(car.id).startsWith(AI_ID) || String(car.id).startsWith(AI_ID + 'l') || String(car.id).startsWith(SCENE_ID);
       if ((car.paint || 0) !== (v.paint || 0) && theirs) this.paintCar(v, car.paint);
       // And what they have fitted from the shop (game/cosmetics.js).
       if ((car.looks || 0) !== (v.looksShown || 0) && theirs) { v.looksShown = car.looks || 0; dressCar(v, v.looksShown); }
@@ -3733,7 +3780,8 @@ class Game {
         w.steer = w.front ? car.steer : 0;
         w.spin = (w.spin || 0) + (car.speed / radius) * dt;
       }
-      if (car.id === session.escapeeId) this.netSuspect = v;
+      // The getaway driver's car, when there is one (a game of the fire crew and the police has none: the host's fire engine was it).
+      if (car.id === session.runnerId) this.netSuspect = v;
     }
 
     // Gone: a despawned AI car, or a player who left.
@@ -3756,14 +3804,14 @@ class Game {
 
     // A police player joins wherever the world put them; once the suspect's
     // position is known, start them a couple of streets away from it instead.
-    if (session.role === 'police' && this.netSuspect && !this.netPlaced) {
+    if (this.netChaser && this.netSuspect && !this.netPlaced) {
       this.netPlaced = true;
       this.netPlacedAt = this.clock;
       this._netPlaceNearSuspect();
     }
     // Not for an aircraft: it cannot overlap anybody, being two hundred feet
     // above all of them.
-    if (session.role === 'police' && this.netPlaced && !this.player.isAircraft) {
+    if (this.netChaser && this.netPlaced && !this.player.isAircraft) {
       this._netKeepClear();
     }
 
@@ -3777,7 +3825,7 @@ class Game {
     // still see them on the map... I should have to get closer to see them
     // again." Once sight is lost the marker stops where they were last seen
     // and flashes, and after the search window it goes out altogether.
-    if (session.role === 'police' && this.netSuspect) {
+    if (this.netChaser && this.netSuspect) {
       const k = this.dispatcher.knowledge;
       if (session.seen) {
         k.position.copy(this.netSuspect.position);
@@ -3824,7 +3872,7 @@ class Game {
       this.hud.suspectRange = chaseOn && seen ? (session.sightRange || 150) : 0;
     }
     // Civilians on the run, the host's, on a police player's map and meter.
-    if (session.role === 'police' && this.netCars) {
+    if ((this.netChaser || (this.netOpen && this.soloPolice)) && this.netCars) {
       const more = [];
       for (const v of this.netCars.values()) if (v.fleeing) { const m = this._civMark(v); if (m) more.push(m); }
       this.hud.moreSuspects = more;
@@ -3954,6 +4002,9 @@ class Game {
    * still removed the old way.
    */
   _takeOut(v, suspects = true) {
+    // The car you came in, left while you are in a boat or a car you took: never gone, or starting again put you back in a car that was
+    // not there any more, and the game stopped. On the road nearest to where it went in.
+    if (this.steal && v === this.steal.own && this._backOnRoad(v)) return;
     const unit = this.dispatcher.units.find((u) => u.vehicle === v);
     const car = this.traffic && this.traffic.cars.find((c) => c.v === v);
     if (unit) this.dispatcher.retire(unit);
@@ -4030,6 +4081,23 @@ class Game {
         if (v._sunkFor > SUNK_SHOWN || !this.seenByAnyone(v.position)) this._takeOut(v, false);
       }
     }
+  }
+
+  /** A car put on the nearest road there is room on, mended and dry; false if there is none. */
+  _backOnRoad(v) {
+    const near = this.graph.nodes.filter((n) => !n.elevated)
+      .map((n) => ({ n, d: dist2(n.x, n.z, v.position.x, v.position.z) })).sort((a, b) => a.d - b.d).slice(0, 12);
+    for (const { n } of near) {
+      const at = this._placeOnRoad(n);
+      if (!at) continue;
+      v.teleport(at.position, at.heading);
+      v.setVelocity({ x: 0, y: 0, z: 0 });
+      v.repair();
+      v.flood = 0;
+      v._wetFor = v._sunkFor = 0;
+      return true;
+    }
+    return false;
   }
 
   /** How much of a car's body is under water at `level`, 0 to 1: its own size, as it lies. */
@@ -4318,6 +4386,72 @@ class Game {
     }
   }
 
+  /**
+   * A guest's water (game/servicemode.js _douse), on this machine's fire: each cell named in it cooled by as much, and kept from catching
+   * again for NET_DOUSE_HOLD s (_netDoused), as the host's own hose keeps it each frame it is on it. It went on the guest's own copy of
+   * the fire, which the host's next update put back as it was: from a guest's engine nothing went out.
+   */
+  _netDouse(list) {
+    const f = this.emergency && this.emergency.fire;
+    if (!f || !Array.isArray(list)) return;
+    for (const [i, j, amt] of list) {
+      // By its numbers, not its key: a building's windows and a wreck's parts are kept under other names here than on the guest.
+      let c = null;
+      for (const q of f.cells.values()) if (q.i === i && q.j === j) { c = q; break; }
+      if (!c || !c.burning) continue;
+      c.heat -= Math.max(0, Math.min(1, (amt || 0) / 1000));
+      c.doused = true;
+      c.netDousedUntil = this.clock + NET_DOUSE_HOLD;
+    }
+  }
+
+  /**
+   * What this machine has standing about that nobody else is told of, for everybody else: the crash its ambulance is at
+   * (ServiceMode.netScene), and the car or the boat a guest got out of (game/steal.js; the host's go with the world, below). They stand
+   * still, so now and then will do.
+   */
+  _netScene() {
+    if (this.clock - (this._netSceneAt ?? -1) < NET_SCENE_EVERY) return;
+    this._netSceneAt = this.clock;
+    const list = this.service ? this.service.netScene() : [];
+    if (!session.isHost && this.steal) {
+      for (const v of this.steal.left) if (!v.removed && v !== this.player && !(v.isBoat && !v._boarded)) list.push(v);
+    }
+    for (const v of list) session.sendCar(packCar(`${SCENE_ID}${session.id}.${v.id}`, v));
+  }
+
+  /** The water from this player's hose (Emergency.playerJet), for everybody else to see: where it lands, and once when it stops. */
+  _netJet() {
+    const j = this.emergency && this.emergency.playerJet, on = !!(j && j.spraying && j.target);
+    if (!on && !this._netJetOn) return;
+    if (on && this.clock - (this._netJetAt ?? -1) < NET_JET_EVERY) return;
+    this._netJetAt = this.clock;
+    this._netJetOn = on;
+    const r1 = (n) => Math.round(n * 10) / 10;
+    session.sendEvent('jet', on ? { s: 1, x: r1(j.target.x), y: r1(j.target.y), z: r1(j.target.z) } : { s: 0 });
+  }
+
+  /**
+   * A fire crew among the guests and none on this machine: fires as often as that crew would have them on their own (ServiceMode). The
+   * host's own, with nobody to put them out, are ten minutes apart.
+   */
+  _netCrews() {
+    const em = this.emergency;
+    if (!em || this.serviceMode === 'fireengine' || !session.otherDepts().includes('fire')) { this._crewWait = null; return; }
+    if (em.fire) { this._crewWait = NET_CREW_FIRE[1]; return; }
+    if (this._crewWait === 0) return;
+    const [first, every, more] = NET_CREW_FIRE;
+    em.nextFire = Math.min(em.nextFire, this._crewWait === null || this._crewWait === undefined ? first : every + Math.random() * more);
+    this._crewWait = 0;
+  }
+
+  /** Before the fire's own update: the cells a guest is on, held as doused. */
+  _netDoused() {
+    const f = this.emergency && this.emergency.fire;
+    if (!f) return;
+    for (const c of f.cells.values()) if (c.netDousedUntil > this.clock) c.doused = true;
+  }
+
   /** Busted, got away, or started again -- announced by the escapee's machine. */
   _netHandleEvents() {
     for (const msg of session.takeEvents()) {
@@ -4325,18 +4459,23 @@ class Game {
       // has to hear about a police player hitting it just as much as the
       // other way round.
       if (msg.e === 'hit') { this._netApplyHit(msg); continue; }
-      if (msg.e === 'notice') { if (session.role === 'police') this.hud.notice(msg.title, msg.text); continue; }
+      if (msg.e === 'notice') { if (!session.isHost && (this.netChaser || this.soloPolice)) this.hud.notice(msg.title, msg.text); continue; }
       // A police player asking for a wanted level. The heat is the escapee's
       // -- it is computed on their machine and sent out with the world -- so a
       // guest typing FIVE cannot just set it locally; the next packet would
       // overrule them a twentieth of a second later. They ask, and the machine
       // that owns the number does it.
       // Up only, from anyone in the game (see _wantedShortcut).
+      if (msg.e === 'heat' && this.netOpen) continue;
       if (msg.e === 'heat' && session.isHost) {
         const want = Math.min(6, msg.want | 0);
         if (want === 6 ? !this.heat.lockdown : want > Math.floor(this.heat.value)) this._setWanted(want, !!msg.air);
         continue;
       }
+      // A guest fire crew's water on the host's fire (ServiceMode._douse): the fire is the host's, so what puts it out is done here.
+      if (msg.e === 'douse' && session.isHost) { this._netDouse(msg.k); continue; }
+      // Another player's hose: drawn here from their engine or boat (Emergency.otherJets).
+      if (msg.e === 'jet') { if (this.emergency) this.emergency.applyJet(msg.from, msg); continue; }
       // Air support calling a car in. Only the escapee's machine runs the
       // chase, so a pilot's fix is applied here and reaches everybody else
       // the ordinary way, in the world update.
@@ -4373,6 +4512,16 @@ class Game {
       } else if (msg.e === 'restart') {
         this.outcome = null;
         this.hud.hideOverlay();
+        // Out in the police boat: back in their own car, as the getaway driver is (restart), or the boat was put on a road near them.
+        const own = this.steal && this.steal.own;
+        if (this.player.spec && this.player.spec.boat && own && !own.removed && !own.destroyed) {
+          this.steal.left = this.steal.left.filter((v) => v !== own);
+          const boat = this.player;
+          this.player = own;
+          this.removeVehicle(boat);
+          this.steal.reset();
+          if (this.boats) this.boats.reset();
+        }
         this.netPlaced = false;
       }
     }
@@ -4386,6 +4535,8 @@ class Game {
       const st = this.emergency.netState();
       if (st) session.sendEvent('fire', st);
     }
+    this._netScene();
+    this._netJet();
     if (!session.isHost) {
       session.sendCar(packCar(session.id, this.player));
       return;
@@ -4444,9 +4595,14 @@ class Game {
       for (const k of em.cordons) if (k.v && !k.v.removed && inSight(k.v)) cars.push(packCar(AI_ID + 'k' + k.id, k.v));
     }
     // A car the escapee got out of (game/steal.js), where they left it: it vanished from everybody else's screen.
+    // Not a boat still at its mooring that nobody has been in: every machine has its own there (game/boats.js).
     for (const v of this.steal ? this.steal.left : []) {
+      if (v.isBoat && !v._boarded) continue;
       if (!v.removed && v !== this.player && inSight(v)) cars.push(packCar(AI_ID + 'l' + v.id, v));
     }
+    // The police boat after a getaway driver afloat (Boats._launch).
+    const pb = this.boats && this.boats.police;
+    if (pb && !pb.removed && inSight(pb)) cars.push(packCar(AI_ID + 'b', pb));
     session.sendWorld(cars, this.heat.value, this.dispatcher.inContact, this.heat.bustTimer,
       this.dispatcher.sightRange, this.suspects.bust().timer, this.world.__map && this.world.__map.railway ? this.world.__map.railway.clock : undefined,
       !!this.heat.lockdown);
@@ -4504,6 +4660,7 @@ class Game {
     // are told what it decided (see net/session.js).
     const guest = session.active && !session.isHost;
     if (!guest) {
+      if (session.active) { this._netDoused(); this._netCrews(); }
       // Whoever is being chased, which is the player in every mode but one.
       // See Game.quarry and ai/runner.js.
       const hunted = this.quarry;
@@ -4611,6 +4768,13 @@ class Game {
       this.heat.bustPinned = (session.bust || 0) > 0;
       // The host's fire, engines and cordons, drawn here (Emergency.mirrorUpdate).
       if (this.emergency) this.emergency.mirrorUpdate(dt);
+      // Their own job, in a game with nobody to chase: the fire crew's and the ambulance's calls and the hose (game/servicemode.js), the
+      // police's (game/policejobs.js). The boats too, and F to get into one (game/steal.js), and the end of the map.
+      if (this.service) this.service.update(dt);
+      if (this.policeJobs) this.policeJobs.update(dt);
+      if (this.boats) this.boats.update(dt);
+      this.steal.update(dt);
+      if (this.edgeWarn) this.edgeWarn.update();
     }
     if (session.active) this._netUpdate(dt);
     if (session.active) this._netCivilians();

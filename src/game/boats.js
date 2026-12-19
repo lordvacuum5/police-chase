@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { boatSpec } from './vehicles.js';
 import { Vehicle } from '../physics/vehicle.js';
 import { EDGE_FACE } from '../physics/world.js';
-import { session } from '../net/session.js';
+import { session, AI_ID } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
 import { policeBoatModel, fireBoatModel, launchModel, speedboatModel } from './boatmodels.js';
@@ -67,6 +67,10 @@ const SHORE_DEEP = 1.0;
 const SHORE_FACING = 0.6;
 /** shoreFor: how many of those it tries, nearest first; the monitor's nozzle over the water, m (the fire boat's, measured: 2.1). */
 const BOAT_SPOT_TRIES = 10, NOZZLE_UP = 2.1;
+/** Two boats at one mooring lie this far apart, m (Boats._berth). Every REMOOR s, a mooring whose boat has gone with its player gets another. */
+const BERTH = 11, REMOOR = 4;
+/** A multiplayer guest's fire engine, left by the lifeboat station for the fire boat, this much further up for each crew before them, m. */
+const PARK_APART = 9.5;
 /** The launches' and the speedboats' colours, in turn. */
 const CIVIL_PAINT = [0xf1efe8, 0xd8342a, 0x2a6f9e, 0xf2c21b, 0x2e6b3a];
 /** The fire crew's choice, in the menu: their engine, or the fire boat (core/menu.js). */
@@ -76,7 +80,7 @@ export const FIRE_VEHICLE_KEY = 'pc.fireVehicle';
 export function boatSide(g) {
   if (g.serviceMode === 'fireengine') return 'fire';
   if (g.serviceMode === 'ambulance') return 'ems';
-  return g.soloPolice ? 'police' : 'runner';
+  return g.soloPolice || g.netChaser ? 'police' : 'runner';
 }
 
 /** Why you may not take this boat, or null if you may. */
@@ -106,7 +110,7 @@ export class Boats {
     this.offer = null;
     const map = game.world && game.world.__map;
     const spots = map && map.boatSpots;
-    if (!spots || !map.waterAt || game.daily || game.runner || (session && session.active) || window.__noBoats) return;
+    if (!spots || !map.waterAt || game.daily || game.runner || window.__noBoats) return;
     Vehicle.waterAt = map.waterAt;
     // Which corners of a hull are on the ground (physics/vehicle.js _boatPass).
     Vehicle.groundAt = game.sim.heightAt;
@@ -115,8 +119,9 @@ export class Boats {
     this.spots = spots;
     this._moor();
     const fire = game.service && game.service.kind === 'fireengine';
+    // (The host's, with others in the game: one of them may be the crew of the fire boat. A guest's fires are the host's.)
+    if (game.emergency && !game.emergency.mirror && (fire || session.active)) this._fireCalls();
     if (fire && game.emergency) {
-      this._fireCalls();
       // Found now, at the start, not at the first call (60 ms).
       this._shore = this._findShore();
     }
@@ -128,15 +133,57 @@ export class Boats {
     const g = this.game;
     this.boats = [];
     this.fireBoat = null;
-    let n = 0;
-    for (const s of this.spots) {
-      const v = this._make(s.kind, s.x, s.z, s.heading, false, CIVIL_PAINT[n++ % CIVIL_PAINT.length]);
-      if (!v) continue;
-      v.home = s;
-      this.boats.push(v);
-      if (s.kind === 'fire') this.fireBoat = v;
-      if (g.steal && !g.steal.left.includes(v)) g.steal.left.push(v);
+    for (let i = 0; i < this.spots.length; i++) if (!this._elsewhere(i)) this._moorOne(i);
+  }
+
+  /** The boat of mooring `i`, on it. Which it is goes with it (packCar: colourKey), so on everybody's screen the same one has gone. */
+  _moorOne(i) {
+    const g = this.game, s = this.spots[i];
+    const v = this._make(s.kind, s.x, s.z, s.heading, false, CIVIL_PAINT[i % CIVIL_PAINT.length]);
+    if (!v) return;
+    v.home = s;
+    v.colourKey = `b${i}`;
+    this.boats.push(v);
+    if (s.kind === 'fire') this.fireBoat = v;
+    if (g.steal && !g.steal.left.includes(v)) g.steal.left.push(v);
+  }
+
+  /** Is the boat of mooring `i` somebody else's just now, in a multiplayer game? */
+  _elsewhere(i) {
+    for (const v of (this.game.netCars || new Map()).values()) if (v.isBoat && v.colourKey === `b${i}` && !v.removed) return true;
+    return false;
+  }
+
+  /** In a multiplayer game: a boat whose player has left the game, or started again, back on its mooring, when nobody is looking. */
+  _remoor() {
+    const g = this.game;
+    for (let i = 0; i < this.spots.length; i++) {
+      const s = this.spots[i];
+      if (this.boats.some((v) => v.colourKey === `b${i}` && !v.removed) || this._elsewhere(i)) continue;
+      if (g.vehicles.some((v) => !v.removed && dist2(v.position.x, v.position.z, s.x, s.z) < BERTH)) continue;
+      if (g.seenByAnyone && g.seenByAnyone({ x: s.x, y: this.map.waterAt(s.x, s.z) || 0, z: s.z })) continue;
+      this.boats = this.boats.filter((v) => v.colourKey !== `b${i}`);
+      this._moorOne(i);
     }
+  }
+
+  /**
+   * A place at mooring `h` for `me`: the mooring itself, or with another boat on it, open water beside it. `nth`, the nth such place (a
+   * multiplayer guest who starts afloat has not heard of the others yet: each takes the place of their number).
+   */
+  _berth(h, me, nth = 0) {
+    const g = this.game;
+    const free = (x, z) => !g.vehicles.some((v) => v !== me && !v.removed && dist2(v.position.x, v.position.z, x, z) < BERTH - 1);
+    const out = [];
+    if (nth || free(h.x, h.z)) out.push({ x: h.x, z: h.z });
+    for (const r of [BERTH + 1, BERTH * 2, BERTH * 3]) {
+      for (let k = 0; k < 16 && out.length <= nth; k++) {
+        const a = (k / 16) * Math.PI * 2, x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r;
+        if (out.some((o) => dist2(o.x, o.z, x, z) < BERTH) || !this._open(x, z, 5) || !free(x, z)) continue;
+        out.push({ x, z });
+      }
+    }
+    return { ...(out[nth] || out[out.length - 1] || h), heading: h.heading };
   }
 
   /** A new game: every boat back where it was moored, the police boat gone; the fire crew afloat again if that is how they started. */
@@ -167,6 +214,33 @@ export class Boats {
     return v;
   }
 
+  /**
+   * Somebody else's boat, in a multiplayer game (Game._netApplyCars): made as ours are, followed as any car of theirs is. The one of ours
+   * on its mooring goes, or there were two. (The computer's police boat is off no mooring.)
+   */
+  remoteBoat(car, police) {
+    const kind = { speedboat: 'speedboat', launch: 'launch', policeboat: 'police', fireboat: 'fire' }[car.kind];
+    if (!kind || !this.map) return null;
+    const which = /^b(\d+)$/.exec(String(car.colour || ''));
+    const took = which && this.boats.find((v) => v.colourKey === car.colour && !v.removed && !v._boarded && v !== this.game.player);
+    const paint = CIVIL_PAINT[(which ? Number(which[1]) : 0) % CIVIL_PAINT.length];
+    if (took) {
+      took.removed = true;
+      this.game.removeVehicle(took);
+      const st = this.game.steal;
+      if (st) st.left = st.left.filter((x) => x !== took);
+      this.boats = this.boats.filter((x) => x !== took);
+      if (this.fireBoat === took) this.fireBoat = null;
+    }
+    const g = this.game;
+    const v = g.createVehicle('offroad', 'offroad', { x: car.x, y: car.y, z: car.z }, 0, { spec: boatSpec(kind), police, mesh: boatModel(kind, paint), remote: true });
+    if (!v) return null;
+    v.specKey = car.kind;
+    v.isBoat = kind;
+    if (kind === 'fire') v.cannon = mountCannon(v, v.view);
+    return v;
+  }
+
   update(dt) {
     if (!this.map) return;
     const g = this.game;
@@ -181,6 +255,9 @@ export class Boats {
     this._monitor(dt);
     this._aground(dt);
     this._fireNav();
+    if (session.active && g.clock - (this._remoorAt ?? 0) > REMOOR) { this._remoorAt = g.clock; this._remoor(); }
+    // The computer's police boat: after the getaway driver, so on the machine that has one (in somebody's game, theirs: it comes as a car).
+    if (session.active && (!session.isHost || g.netOpen)) return;
     const afloat = !!(p && p.spec && p.spec.boat && !g.outcome);
     this._afloat = afloat && g.heat && g.heat.value > 0 ? this._afloat + dt : 0;
     if (this._afloat > POLICE_AFTER && !this.police) this._launch();
@@ -279,7 +356,7 @@ export class Boats {
   respawn() {
     const g = this.game, p = g.player;
     if (!this.offer || !p || !p.home || !this.boats.includes(p)) return false;
-    const h = p.home, level = this.map.waterAt(h.x, h.z);
+    const h = session.active ? this._berth(p.home, p) : p.home, level = this.map.waterAt(h.x, h.z);
     p.teleport({ x: h.x, y: (level === null ? 0 : level) + 0.4, z: h.z }, h.heading);
     p._readState();
     p.setVelocity({ x: 0, y: 0, z: 0 });
@@ -305,7 +382,8 @@ export class Boats {
     const startFire = em.startFire.bind(em);
     em.startFire = (at = null, big = undefined, kind = null, range = null) => {
       const p = g.player;
-      const near = !at && p && p.isBoat === 'fire' && em._buildingList ? this._waterside() : null;
+      const afloat = (p && p.isBoat === 'fire') || [...(g.netCars || [])].some(([id, v]) => !String(id).startsWith(AI_ID) && v.isBoat === 'fire' && !v.removed);
+      const near = !at && afloat && em._buildingList ? this._waterside() : null;
       if (near && near.length) {
         em._buildingList = () => near;
         em._forestSite = () => null;
@@ -454,10 +532,18 @@ export class Boats {
   _intoFireBoat() {
     const g = this.game, eng = g.player, fb = this.fireBoat, st = g.steal, park = this.map.fireBoatPark;
     if (!fb || fb.removed || !eng || eng.isBoat || !st) return;
+    // Another crew's engine and boat are there already, perhaps, in a multiplayer game: the next place along (as ServiceMode).
+    const slot = session.active && !session.isHost ? Math.max(1, session.players.findIndex((o) => o.id === session.id)) : 0;
     if (park) {
-      const y = g.groundAt ? g.groundAt(park.x, park.z) : eng.position.y;
-      eng.teleport({ x: park.x, y: y + 1.2, z: park.z }, park.heading);
+      const back = slot * PARK_APART, x = park.x + Math.sin(park.heading) * back, z = park.z + Math.cos(park.heading) * back;
+      const y = g.groundAt ? g.groundAt(x, z) : eng.position.y;
+      eng.teleport({ x, y: y + 1.2, z }, park.heading);
       eng.setVelocity({ x: 0, y: 0, z: 0 });
+    }
+    if (slot && fb.home) {
+      const b = this._berth(fb.home, fb, slot), level = this.map.waterAt(b.x, b.z);
+      fb.teleport({ x: b.x, y: (level === null ? 0 : level) + 0.4, z: b.z }, b.heading);
+      fb.setVelocity({ x: 0, y: 0, z: 0 });
     }
     st._leave(eng);
     st.left = st.left.filter((v) => v !== fb);

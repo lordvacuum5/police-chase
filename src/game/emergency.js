@@ -1294,7 +1294,8 @@ export class Emergency {
       }
       if (this.nextFire <= 0 && !g.daily && !g.outcome) {
         this.nextFire = FIRE_EVERY[0] + Math.random() * (FIRE_EVERY[1] - FIRE_EVERY[0]);
-        const trainOk = g.clock - (this._trainAt ?? -1e9) > TRAIN_AGAIN && Math.random() < (window.__trainShare ?? TRAIN_SHARE);
+        // (Not with others in the game: the carriages are only on this machine, and theirs had the flames with no train in them.)
+        const trainOk = !session.active && g.clock - (this._trainAt ?? -1e9) > TRAIN_AGAIN && Math.random() < (window.__trainShare ?? TRAIN_SHARE);
         if (!(trainOk && this.startTrainCrash())) this.startFire();
       }
       return;
@@ -1567,13 +1568,35 @@ export class Emergency {
     if (!f && !jets.length && !cones.length) return this._netWasIdle ? null : ((this._netWasIdle = true), { c: null, j: [], k: [] });
     this._netWasIdle = false;
     const cells = [];
-    for (const c of f ? f.cells.values() : []) cells.push([c.i, c.j, Math.round(c.heat * 100), c.burning ? 1 : 0]);
+    const r1 = (v) => Math.round(v * 100) / 100;
+    // A wreck's (a car, a plane, a train) with where it is: it is not on the squares.
+    for (const c of f ? f.cells.values() : []) {
+      cells.push([c.i, c.j, Math.round(c.heat * 100), c.burning ? 1 : 0, ...(f.kind === 'car' || f.major ? [r1(c.x), r1(c.z), r1(c.y || 0)] : [])]);
+    }
     // A building's: the building and its front, so a guest lays out the same windows (_buildingPlan); whoever is trapped.
-    const B = f && f.bld, F = f && f.face, r1 = (v) => Math.round(v * 100) / 100;
+    const B = f && f.bld, F = f && f.face;
     const b = B ? [r1(B.x), r1(B.z), r1(B.hx), r1(B.hz), Math.round(B.yaw * 1e4) / 1e4, r1(B.top), r1(F.nx), r1(F.nz), r1(F.fx), r1(F.fz), r1(F.half)] : null;
     const T = (f && f.trapped) || this.rescue;
     const t = T ? [r1(T.x), r1(T.y), r1(T.z), r1(T.yaw), ['trapped', 'safe'].includes(T.state) ? 1 : 0, T.max ? Math.round((100 * T.left) / T.max) : 100] : null;
-    return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones, b, t };
+    return { c: f ? cells : null, x: f ? Math.round(f.x) : 0, z: f ? Math.round(f.z) : 0, out: f && f.out ? 1 : 0, j: jets, k: cones, b, tr: t, q: f ? f.kind : null };
+  }
+
+  /** Another player's hose (Game._netJet): on with where its water lands, or off. */
+  applyJet(id, msg) {
+    if (!this._jetsOf) this._jetsOf = new Map();
+    this._jetsOf.set(id, { on: !!msg.s, x: msg.x, y: msg.y, z: msg.z, at: this.game.clock });
+  }
+
+  /** The other players' hoses, on their engines and boats as this machine has them, to be drawn as ours is; off if unheard of for a second. */
+  get otherJets() {
+    const out = [];
+    if (!this._jetsOf || !this._jetsOf.size) return out;
+    for (const [id, m] of this._jetsOf) {
+      const v = this.game.netCars && this.game.netCars.get(id);
+      if (!v || v.removed || !v.cannon) { this._jetsOf.delete(id); continue; }
+      out.push({ v, cannon: v.cannon, spraying: m.on && this.game.clock - m.at < 1, target: m });
+    }
+    return out;
   }
 
   /** On a guest: the host's netState, kept for mirrorUpdate. */
@@ -1602,10 +1625,11 @@ export class Emergency {
             const [x, z, hx, hz, yaw, top, nx, nz, fx, fz, half] = m.b;
             Object.assign(f, this._buildingPlan({ x, z, hx, hz, yaw, top }, { nx, nz, tx: -nz, tz: nx, fx, fz, half }));
             f.kind = 'building';
-          } else { f.kind = 'forest'; f.slots = null; }
+          } else f.slots = null;
         }
+        f.kind = m.b ? 'building' : m.q || 'forest';
         const live = new Set();
-        for (const [i, j, heat, burning] of m.c) {
+        for (const [i, j, heat, burning, wx, wz, wy] of m.c) {
           const key = `${i},${j}`;
           live.add(key);
           let c = f.cells.get(key);
@@ -1613,7 +1637,10 @@ export class Emergency {
             const o = f.slots[i];
             c = { i, j, x: o.x, z: o.z, y: o.y, heat: heat / 100, burning: !!burning, phase: Math.random() * 10, wall: !o.roof, roof: o.roof, row: o.row, nx: f.face.nx, nz: f.face.nz, char: 0 };
             f.cells.set(key, c);
-          } else if (!c) {
+          } else if (!c && wx !== undefined) {
+            c = { i, j, x: wx, z: wz, y: wy, heat: heat / 100, burning: !!burning, phase: Math.random() * 10, tall: f.kind === 'car' ? 0.3 : 1, row: 1 };
+            f.cells.set(key, c);
+          } else if (!c && typeof j === 'number') {
             const x = i * CELL, z = j * CELL;
             c = { i, j, x, z, y: g.groundAt ? g.groundAt(x, z) : 0, heat: heat / 100, burning: !!burning, phase: Math.random() * 10, tall: Math.min(1, [-1, 0, 1].reduce((n, a) => n + [-1, 0, 1].reduce((m, b) => m + this._treesIn(i + a, j + b), 0), 0) / 3) };
             f.cells.set(key, c);
@@ -1634,7 +1661,9 @@ export class Emergency {
       }
       this._mirrorCones(m.k || []);
       this._netJetsFrom = m.j || [];
-      this.rescue = m.t ? { x: m.t[0], y: m.t[1], z: m.t[2], yaw: m.t[3], state: m.t[4] ? 'trapped' : 'gone', left: m.t[5], max: 100 } : null;
+      // (`tr`: as `t` it was over the message's own `t`, its type, and from the day there were people to rescue no guest saw any fire.)
+      const T = m.tr;
+      this.rescue = T ? { x: T[0], y: T[1], z: T[2], yaw: T[3], state: T[4] ? 'trapped' : 'gone', left: T[5], max: 100 } : null;
     }
     // The water: from whichever of the host's engines this machine has as a car; the rest with their cannons turned home.
     const jets = [];
@@ -1851,7 +1880,8 @@ export class Emergency {
   _aimCannons(dt) {
     const k = Math.min(1, dt * 3);
     // Yours (game/servicemode.js) too, quicker to follow the aim: it is your hand on it.
-    for (const e of this.mirror ? (this.netJets || []) : this.playerJet ? [...this.engines, this.playerJet] : this.engines) {
+    // (On a guest too: theirs was left out, and their cannon pointed straight ahead whatever they aimed at.)
+    for (const e of [...(this.mirror ? this.netJets || [] : this.engines), ...(this.playerJet ? [this.playerJet] : []), ...this.otherJets]) {
       const c = e.cannon;
       if (!c || !e.v || e.v.removed) continue;
       let yaw = 0, pitch = -0.12;
@@ -1892,7 +1922,7 @@ export class Emergency {
     const live = (ps) => ps.some((o) => o.life > 0);
     if (!f && !scorched && !this.flames.count && !this.wallFlames.count && !this.scorch.count && !this.soot.count && !live(this._emberP) && !live(this._smokeP) && !live(this._waterP)
       && !(this.mirror ? (this.netJets || []).some((e) => e.spraying) : this.engines.some((e) => e.spraying))
-      && !(this.playerJet && this.playerJet.spraying)) {
+      && !(this.playerJet && this.playerJet.spraying) && !this.otherJets.some((e) => e.spraying)) {
       this._aimCannons(dt);
       return;
     }
@@ -2029,6 +2059,7 @@ export class Emergency {
     const wp = this._waterP;
     const jets = this.mirror ? (this.netJets || []).filter((e) => e.spraying) : this.engines.filter((e) => e.spraying && e.target && e.v && !e.v.removed);
     if (this.playerJet && this.playerJet.spraying && this.playerJet.v && !this.playerJet.v.removed) jets.push(this.playerJet, this.playerJet);
+    for (const e of this.otherJets) if (e.spraying) jets.push(e, e);
     let wEmit = jets.length * 90 * dt;
     for (const o of wp) {
       if (o.life > 0) {

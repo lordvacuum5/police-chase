@@ -35,7 +35,7 @@
 // menu is to appear instantly.
 
 import { MAPS, mapById, mapsOnMenu } from '../world/maps.js';
-import { session } from '../net/session.js';
+import { session, deptRefusal } from '../net/session.js';
 import { prefersTouch } from './touch.js';
 import { startMenuScene } from './menuscene.js';
 import { openShop } from '../game/cosmetics.js';
@@ -531,15 +531,6 @@ const START_LABEL = {
   single: 'START THE RUN', chase: 'START THE PURSUIT', fire: 'START THE SHIFT', ems: 'START THE SHIFT',
   create: 'CREATE & START', join: 'JOIN GAME',
 };
-const MODE_HINT = {
-  daily: 'The same run for everyone today. Five stars from the start, and only street furniture may be touched.',
-  single: 'You are the getaway driver, on your own against the whole force.',
-  chase: 'You are the police. The getaway car drives itself.',
-  fire: 'You drive a fire engine. Get to the fires and put them out with the hose.',
-  ems: 'You drive the ambulance. Get to the crashes and take the hurt to hospital.',
-  create: 'You run. Everyone who joins is a police unit chasing you.',
-  join: 'You are a police unit in a game somebody else is hosting.',
-};
 
 /** A picture for each button: line drawings, in the button's own colour. */
 const ICONS = {
@@ -550,6 +541,7 @@ const ICONS = {
   police: '<path d="M7 18v-4.5a5 5 0 0 1 10 0V18"/><path d="M5 18h14v3H5z"/><path d="M12 2.5v2.2M4.6 5.6l1.5 1.5M19.4 5.6l-1.5 1.5M2.5 12h2M19.5 12h2"/>',
   fire: '<path d="M12 2.5c.8 3.4 5.5 5.8 5.5 11a5.5 5.5 0 0 1-11 0c0-2.6 1.3-4.3 2.7-5.6.2 1.7 1 2.9 2.1 3.4-.4-3.2.1-6 .7-8.8z"/>',
   ems: '<path d="M2 12.5h4.2l2.2-5.5 4 11 2.6-7 1.6 3.5H22"/>',
+  boat: '<path d="M3 14.5h18l-2.6 4.5H5.8z"/><path d="M7 14.5v-4h7l2.5 4"/><path d="M10 10.5V6.5h2.5"/><path d="M2 21.5c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 /** The colour of each job, carried to its chip, the chosen cards and START: and the ink that reads on it. */
@@ -557,175 +549,259 @@ const ACCENT = {
   single: ['#ff8a2a', '#1c0d00'], create: ['#ff8a2a', '#1c0d00'], chase: ['#4ea3ff', '#fff'], join: ['#4ea3ff', '#fff'],
   fire: ['#ff4a32', '#fff'], ems: ['#2ccf7c', '#03190c'], daily: ['#ffcb52', '#241800'],
 };
-const SIDE_ICON = { single: 'run', create: 'run', chase: 'police', join: 'police', fire: 'fire', ems: 'ems' };
 
-/** Which modes put you in a police car rather than the getaway car. */
-const POLICE_SIDE = { join: true, chase: true };
+
+/**
+ * The menu, one question a screen: "redo the menu ... multiplayer or single player ... choose ... fire crew ... choose your car. Then
+ * choose your map ... Daily challenge ... easy to get to ... joining ... code ... choose your car ... runner greyed out". It was one
+ * long page with everything on it.
+ *
+ *   home      DAILY CHALLENGE (first, gold), SINGLE PLAYER, MULTIPLAYER
+ *   daily     today's challenge, START
+ *   role      who you are: the getaway driver, the police, the fire crew, the ambulance (on your own, or hosting)
+ *   multi     HOST A GAME, JOIN A GAME
+ *   code      the game's name, to join it (connects, and hears who is in it)
+ *   dept      who you are in that game: one getaway driver at most, and none with a fire crew or ambulance (session.deptRefusal)
+ *   car       the car; the police car; the fire crew's engine or boat (the boat on a map with a harbour); the ambulance has none
+ *   map       the ground and the weather (and the game's name, hosting), START
+ */
+const FIRE_KEY = 'pc.fireVehicle';   // game/boats.js FIRE_VEHICLE_KEY: 'boat', or the engine
+const DEPT_TILES = [
+  ['RUN FROM THE POLICE', 'runner', 'run', 'The getaway driver'],
+  ['BE THE POLICE', 'police', 'police', 'A police unit'],
+  ['FIRE CREW', 'fire', 'fire', 'Fire engine or fire boat'],
+  ['AMBULANCE', 'ems', 'ems', 'Crashes to hospital'],
+];
+const DEPT_NAME = { runner: 'Getaway driver', police: 'Police', fire: 'Fire crew', ems: 'Ambulance' };
+const DEPT_MODE = { runner: 'single', police: 'chase', fire: 'fire', ems: 'ems' };
+const ROLE_OF_DEPT = { runner: 'runner', police: 'police', fire: 'fire', ems: 'ems' };
+
+/**
+ * Why a job cannot be taken joining a game, or ''. The getaway driver hosts: the chase (the force, the heat, the traffic) runs on
+ * their machine, and a game is hosted before anybody joins it.
+ */
+function joinRefusal(dept, others) {
+  const why = deptRefusal(dept, others);
+  if (why || dept !== 'runner') return why;
+  return 'The getaway driver hosts the game';
+}
+
+function fireVehicle() {
+  try { return sessionStorage.getItem(FIRE_KEY) === 'boat' ? 'boat' : 'engine'; } catch (e) { return 'engine'; }
+}
+function setFireVehicle(v) {
+  try { sessionStorage.setItem(FIRE_KEY, v === 'boat' ? 'boat' : 'engine'); } catch (e) { /* storage blocked */ }
+}
 
 function buildModes(onPick) {
   const holder = document.getElementById('mode');
-  const panel = document.getElementById('netpanel');
   const startBtn = document.getElementById('startbtn');
   const nameBox = document.getElementById('gamename');
-  if (!holder || !panel || !startBtn) return;
-  holder.innerHTML = '';
+  const backBtn = document.getElementById('menuback');
+  const question = document.getElementById('menuq');
+  if (!holder || !startBtn) return;
   netMode = 'single';
   starting = false;
+  // Where you are, and how you got there (BACK).
+  const flow = { how: 'solo', dept: 'runner' };
+  let step = 'home';
+  const trail = [];
 
-  // Two questions, asked one at a time: "say like multiplayer or single player ... if you choose single
-  // player, it'll be the police or ... run from the police ... if you choose multiplayer ... be the criminal
-  // (host game) ... or be the police (join game) ... also have daily challenge there, so it's very obvious."
-  // The first row is how you are playing; the second, under it, which side, for the two that have one.
-  const TOP = [
-    ['SINGLE PLAYER', 'solo'],
-    ['MULTIPLAYER', 'multi'],
-    ['DAILY CHALLENGE', 'daily'],
-  ];
-  const SIDES = {
-    // The fire engine and the ambulance, on your own only: "make the fire engine and ambulance playable ... in their own special mode,
-    // a bit like Be the Police" (game/servicemode.js).
-    solo: [['RUN FROM THE POLICE', 'single'], ['BE THE POLICE', 'chase'], ['FIRE CREW', 'fire'], ['AMBULANCE', 'ems']],
-    multi: [['BE THE CRIMINAL', 'create', 'host game'], ['BE THE POLICE', 'join', 'join game']],
+  const show = (id, on, text) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = !on;
+    if (text !== undefined) el.textContent = text;
   };
-  const TOP_OF = { single: 'solo', chase: 'solo', fire: 'solo', ems: 'solo', create: 'multi', join: 'multi', daily: 'daily' };
-  const top = document.createElement('div');
-  top.className = 'modetop';
-  const sub = document.createElement('div');
-  sub.className = 'modeside';
-  holder.appendChild(top);
-  holder.appendChild(sub);
-  const topButtons = TOP.map(([label, value]) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `toptile t-${value}`;
-    b.innerHTML = `${icon(value)}<span>${label}</span>`;
-    b.addEventListener('click', () => {
-      if (value === 'daily') { setMode('daily'); return; }
-      // The side last used on that row, or its first.
-      const last = lastSide[value] || SIDES[value][0][1];
-      setMode(last);
-    });
-    top.appendChild(b);
-    return [value, b];
-  });
-  const lastSide = {};
-  let sideButtons = [];
-  const paintSides = (group, mode) => {
-    sub.innerHTML = '';
-    sideButtons = [];
-    sub.hidden = !SIDES[group];
-    if (!SIDES[group]) return;
-    for (const [label, value, small] of SIDES[group]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'sidetile';
-      b.style.setProperty('--c', ACCENT[value][0]);
-      b.innerHTML = `${icon(SIDE_ICON[value])}<span>${small ? `${label}<small>${small}</small>` : label}</span>`;
-      b.classList.toggle('on', value === mode);
-      b.addEventListener('click', () => setMode(value));
-      sub.appendChild(b);
-      sideButtons.push(b);
-    }
-  };
-
-  function setMode(mode) {
-    netMode = mode;
-    starting = false;
-    startBtn.disabled = false;
-    // Recorded here rather than on START, so a refresh restores the side even
-    // though `launch` never asks the menu anything.
-    setSoloRole(mode === 'chase' ? 'police' : mode === 'fire' ? 'fire' : mode === 'ems' ? 'ems' : 'runner');
-    // The fire engine and the ambulance: no car to choose.
-    const service = mode === 'fire' || mode === 'ems';
-    const daily = mode === 'daily';
-    const group = TOP_OF[mode];
+  const accent = (mode) => {
     const menuEl = document.getElementById('menu');
     menuEl.style.setProperty('--accent', ACCENT[mode][0]);
     menuEl.style.setProperty('--accent-ink', ACCENT[mode][1]);
-    if (SIDES[group]) lastSide[group] = mode;
-    for (const [value, b] of topButtons) b.classList.toggle('on', value === group);
-    paintSides(group, mode);
+  };
+  // A big button: a picture, what it is, a line under it; `off` greys it with why.
+  const tile = (label, ic, sub, onClick, { cls = '', off = '', colour = null } = {}) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `bigtile ${cls}`;
+    if (colour) b.style.setProperty('--c', colour);
+    b.innerHTML = `${icon(ic)}<span>${label}<small>${off || sub || ''}</small></span>`;
+    if (off) { b.disabled = true; b.classList.add('off'); }
+    else b.addEventListener('click', onClick);
+    holder.appendChild(b);
+    return b;
+  };
+  const go = (next) => { trail.push(step); render(next); };
+  const back = () => {
+    if (step === 'dept' && session.active && !session.isHost) session.close();
+    render(trail.pop() || 'home');
+  };
+  if (backBtn) backBtn.onclick = back;
 
-    // Two of the four put you in a police car; the others pick the escapee's.
-    const police = !!POLICE_SIDE[mode];
-    // Only joining borrows somebody else's map and weather. Chasing the
-    // computer is still a game of your own, so it keeps all of its choices.
-    const joining = mode === 'join';
-    buildCarCards(police ? POLICE_CARS : CARS,
-      police ? POLICE_KEY : CAR_KEY,
-      police ? chosenPoliceCar : chosenCar);
+  // What START does, and says, on each screen.
+  let action = null;
+  const startAs = (label, fn) => { startBtn.textContent = label; startBtn.disabled = false; action = fn; show('startbtn', true); };
 
-    const show = (id, on, text) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.hidden = !on;
-      if (text !== undefined) el.textContent = text;
+  function render(next) {
+    step = next;
+    starting = false;
+    holder.innerHTML = '';
+    holder.className = `step-${step}`;
+    for (const id of ['netpanel', 'dailypanel', 'carsub', 'cars', 'joinnote', 'conditions', 'menusub', 'maps', 'startbtn']) show(id, false);
+    netStatus('');
+    const home = step === 'home';
+    // The customization, the voices and the hint on the first screen only (index.html, #menu[data-step]).
+    document.getElementById('menu').dataset.step = step;
+    show('menuback', !home);
+    if (question) { question.hidden = home; question.textContent = ''; }
+    const ask = (q) => { if (question) question.textContent = q; };
+    const mapsOnly = (ok) => {
+      // Maps a choice rules out: greyed, and the chosen one moved off them.
+      const cards = [...document.querySelectorAll('#maps .mapcard')];
+      for (const c of cards) {
+        const m = mapById(c.dataset.id);
+        const fits = !ok || ok(m);
+        c.classList.toggle('off', !fits);
+        c.setAttribute('aria-disabled', fits ? 'false' : 'true');
+      }
+      if (ok && !ok(mapById(chosenMap()))) {
+        const first = mapsOnMenu().find(ok);
+        if (first) { remember(MAP_KEY, first.id); buildMaps(); mapsOnly(ok); }
+      }
     };
-    show('netpanel', mode !== 'single' && mode !== 'chase' && !service && !daily);
-    // The day picks the car, the ground and the weather: nothing to choose but whether to go.
-    show('cars', !daily && !service);
-    show('dailypanel', daily);
-    if (daily) paintDaily();
-    show('netlabel', true, mode === 'create' ? 'NAME YOUR GAME' : 'GAME TO JOIN');
-    show('carsub', !daily && !service, police ? 'CHOOSE YOUR POLICE CAR' : 'CHOOSE YOUR CAR');
-    show('conditions', !joining && !daily);
-    show('menusub', !joining && !daily);
-    show('maps', !joining && !daily);
-    // Kept short: "the menu ... has way too much writing on it." The note that explained joining and chasing
-    // is gone; the buttons say it.
-    const note = document.getElementById('joinnote');
-    if (note) {
-      note.hidden = true;
-      note.innerHTML = joining
-        ? 'The host is the escapee, and picks the ground and the weather. '
-          + 'You are <b>a police unit in their game</b> &mdash; all you choose is the car you turn up in.'
-        : 'You are <b>the police</b>, and the getaway car drives itself. It runs for the '
-          + 'quietest road it can reach and the rest of the force comes out with you &mdash; '
-          + 'stop it, or lose it.';
+
+    if (step === 'home') {
+      accent('single');
+      tile('DAILY CHALLENGE', 'daily', 'The same run for everyone today', () => { flow.how = 'daily'; accent('daily'); go('daily'); }, { cls: 't-daily wide' });
+      tile('SINGLE PLAYER', 'solo', 'On your own', () => { flow.how = 'solo'; go('role'); });
+      tile('MULTIPLAYER', 'multi', 'With friends', () => go('multi'));
+      return;
     }
-    if (nameBox) nameBox.placeholder = mode === 'create' ? 'NEW GAME NAME' : 'GAME NAME';
-    startBtn.textContent = START_LABEL[mode];
-    netStatus(mode === 'create' || mode === 'join' ? MODE_HINT[mode] : '');
-    if ((mode === 'create' || mode === 'join') && nameBox) nameBox.focus();
+    if (step === 'daily') {
+      ask("TODAY'S CHALLENGE");
+      show('dailypanel', true);
+      paintDaily();
+      startAs(START_LABEL.daily, () => {
+        const plan = dailyPlan();
+        // Three goes a day (game/daily.js, DAILY_TRIES): none left, and it does not start.
+        if (triesLimited(plan.day) && localTries(plan.day) >= DAILY_TRIES) { paintDaily(); return; }
+        setDaily(plan.day);
+        setSoloRole('runner');
+        hideMenu();
+        onPick(mapById(plan.mapId) || MAPS[0]);
+      });
+      return;
+    }
+    if (step === 'multi') {
+      ask('MULTIPLAYER');
+      tile('HOST A GAME', 'run', 'You choose the map', () => { flow.how = 'host'; go('role'); }, { colour: '#ff8a2a' });
+      tile('JOIN A GAME', 'police', 'Type its name', () => { flow.how = 'join'; go('code'); }, { colour: '#4ea3ff' });
+      return;
+    }
+    if (step === 'role' || step === 'dept') {
+      ask('WHO ARE YOU?');
+      const others = step === 'dept' ? session.otherDepts().filter(Boolean) : [];
+      for (const [label, dept, ic, sub] of DEPT_TILES) {
+        const mode = DEPT_MODE[dept];
+        tile(label, ic, sub, () => {
+          flow.dept = dept;
+          accent(mode);
+          if (flow.how === 'solo') setSoloRole(ROLE_OF_DEPT[dept]);
+          go(dept === 'ems' ? (flow.how === 'join' ? 'ready' : 'map') : 'car');
+        }, { colour: ACCENT[mode][0], off: step === 'dept' ? joinRefusal(dept, others) : '' });
+      }
+      if (step === 'dept') {
+        const who = session.players.filter((p) => p.id !== session.id)
+          .map((p) => `${String(p.name || 'Unit').replace(/[<>&]/g, '').slice(0, 16)}: <b>${DEPT_NAME[session.depts[p.id]] || 'choosing'}</b>`);
+        const note = document.getElementById('joinnote');
+        if (note) { note.innerHTML = who.length ? `In <b>${String(session.room).replace(/[<>&]/g, '')}</b> &middot; ${who.join(' &middot; ')}` : ''; note.hidden = !who.length; }
+      }
+      return;
+    }
+    if (step === 'code') {
+      ask('WHICH GAME?');
+      show('netpanel', true);
+      show('netlabel', true, 'GAME TO JOIN');
+      if (nameBox) { nameBox.placeholder = 'GAME NAME'; nameBox.focus(); }
+      startAs('NEXT', async () => {
+        const room = gameName();
+        if (!room) { netStatus('Type the name of the game to join.', 'bad'); if (nameBox) nameBox.focus(); return; }
+        starting = true;
+        startBtn.disabled = true;
+        netStatus(`Joining "${room}"...`);
+        try {
+          await session.connect({ room, create: false });
+        } catch (err) {
+          netStatus(err.message, 'bad');
+          starting = false;
+          startBtn.disabled = false;
+          return;
+        }
+        // A moment to hear who is in it and as what (session 'dept').
+        netStatus('In. Who is playing...', 'good');
+        await new Promise((r) => setTimeout(r, 700));
+        if (step === 'code') go('dept');
+      });
+      return;
+    }
+    if (step === 'car') {
+      const dept = flow.dept, mode = DEPT_MODE[dept];
+      const then = flow.how === 'join' ? 'ready' : 'map';
+      if (dept === 'fire') {
+        ask('ENGINE OR BOAT?');
+        // The boat only where there is a harbour (world/maps.js `boats`): joining, the host's map decides.
+        const joinMap = flow.how === 'join' ? mapById(session.map) : null;
+        const noBoat = joinMap && !joinMap.boats ? `Not on ${joinMap.name}` : '';
+        tile('FIRE ENGINE', 'fire', 'On the roads', () => { setFireVehicle('engine'); go(then); }, { colour: ACCENT.fire[0], cls: fireVehicle() === 'engine' ? 'on' : '' });
+        tile('FIRE BOAT', 'boat', 'From the water · Saltmouth', () => { setFireVehicle('boat'); go(then); }, { colour: ACCENT.fire[0], off: noBoat, cls: fireVehicle() === 'boat' ? 'on' : '' });
+        return;
+      }
+      const police = dept === 'police';
+      ask(police ? 'CHOOSE YOUR POLICE CAR' : 'CHOOSE YOUR CAR');
+      buildCarCards(police ? POLICE_CARS : CARS, police ? POLICE_KEY : CAR_KEY, police ? chosenPoliceCar : chosenCar);
+      show('cars', true);
+      accent(mode);
+      if (then === 'ready') startAs(START_LABEL.join, () => joinNow());
+      else startAs('NEXT', () => go('map'));
+      return;
+    }
+    if (step === 'ready') {
+      // Joining as the ambulance or the fire crew: nothing more to choose.
+      ask(DEPT_NAME[flow.dept].toUpperCase());
+      startAs(START_LABEL.join, () => joinNow());
+      return;
+    }
+    if (step === 'map') {
+      const dept = flow.dept, mode = DEPT_MODE[dept];
+      ask('CHOOSE YOUR MAP');
+      buildMaps();
+      show('maps', true);
+      show('conditions', true);
+      mapsOnly(dept === 'fire' && fireVehicle() === 'boat' ? (m) => !!(m && m.boats) : null);
+      if (flow.how === 'host') {
+        show('netpanel', true);
+        show('netlabel', true, 'NAME YOUR GAME');
+        if (nameBox) nameBox.placeholder = 'NEW GAME NAME';
+        startAs(START_LABEL.create, () => hostNow());
+      } else {
+        startAs(START_LABEL[mode], () => {
+          setDaily(null);
+          setSoloRole(ROLE_OF_DEPT[dept]);
+          hideMenu();
+          onPick(mapById(chosenMap()) || MAPS[0]);
+        });
+      }
+    }
   }
 
-  const start = async () => {
-    if (starting) return;
-    // Both of the offline modes start the same way; which side you are on is
-    // read back off `soloRole()` once the game is building itself.
-    if (netMode === 'daily') {
-      const plan = dailyPlan();
-      // Three goes a day (game/daily.js, DAILY_TRIES): none left, and it does not start.
-      if (triesLimited(plan.day) && localTries(plan.day) >= DAILY_TRIES) { paintDaily(); return; }
-      setDaily(plan.day);
-      setSoloRole('runner');
-      hideMenu();
-      onPick(mapById(plan.mapId) || MAPS[0]);
-      return;
-    }
-    setDaily(null);
-    if (netMode === 'single' || netMode === 'chase' || netMode === 'fire' || netMode === 'ems') {
-      hideMenu();
-      onPick(mapById(chosenMap()) || MAPS[0]);
-      return;
-    }
+  async function hostNow() {
     const room = gameName();
-    if (!room) {
-      netStatus(netMode === 'create' ? 'Give the game a name first.'
-        : 'Type the name of the game to join.', 'bad');
-      if (nameBox) nameBox.focus();
-      return;
-    }
+    if (!room) { netStatus('Give the game a name first.', 'bad'); if (nameBox) nameBox.focus(); return; }
+    setDaily(null);
     starting = true;
     startBtn.disabled = true;
-    netStatus(netMode === 'create' ? `Creating "${room}"...` : `Joining "${room}"...`);
+    netStatus(`Creating "${room}"...`);
     try {
-      await session.connect({
-        room,
-        create: netMode === 'create',
-        map: chosenMap(),
-        conditions: chosenConditions(),
-      });
+      await session.connect({ room, create: true, map: chosenMap(), conditions: chosenConditions(), dept: flow.dept });
     } catch (err) {
       netStatus(err.message, 'bad');
       starting = false;
@@ -733,15 +809,23 @@ function buildModes(onPick) {
       return;
     }
     netStatus('In. Starting...', 'good');
-    // The host plays the map it just picked; a joiner plays the host's,
-    // whatever it is, which is why the join screen never showed one.
-    const map = netMode === 'create'
-      ? (mapById(chosenMap()) || MAPS[0])
-      : (mapById(session.map) || MAPS[0]);
     hideMenu();
-    onPick(map);
-  };
+    onPick(mapById(chosenMap()) || MAPS[0]);
+  }
 
+  function joinNow() {
+    if (!session.active) { render('code'); return; }
+    // Taken while choosing? Back to choosing, with what is left.
+    const why = joinRefusal(flow.dept, session.otherDepts().filter(Boolean));
+    if (why) { render('dept'); netStatus(why, 'bad'); return; }
+    setDaily(null);
+    session.sayDept(flow.dept);
+    hideMenu();
+    // A joiner plays the host's map, whatever it is.
+    onPick(mapById(session.map) || MAPS[0]);
+  }
+
+  const start = () => { if (!starting && action) action(); };
   startBtn.onclick = start;
   if (nameBox) {
     nameBox.onkeydown = (e) => {
@@ -750,7 +834,7 @@ function buildModes(onPick) {
       start();
     };
   }
-  setMode('single');
+  render('home');
 }
 
 /** Today's challenge on the menu: where, in what, your best, and the table. */

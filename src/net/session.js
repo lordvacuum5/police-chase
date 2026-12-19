@@ -24,6 +24,25 @@
 const PROTOCOL = 1;
 
 /**
+ * Each player's job, "all interchangeable": 'runner' (the getaway driver), 'police', 'fire' or 'ems'. Sent between the players
+ * themselves ('dept', relayed like everything else: the server is not asked). The one who creates the game still runs its world
+ * (the server's 'escapee': the traffic, the force, the fires), whatever their job.
+ */
+export const DEPTS = ['runner', 'police', 'fire', 'ems'];
+
+/**
+ * Whether `dept` can be taken with the others' jobs already in the game: "if one person is the fire crew or ambulance, the other
+ * person can't be a runner"; one getaway driver at most, so with one in the game the rest are the police. '' when it can, else why not.
+ */
+export function deptRefusal(dept, others) {
+  const has = (d) => others.includes(d);
+  if (dept === 'runner' && has('runner')) return 'There is a getaway driver already';
+  if (dept === 'runner' && (has('fire') || has('ems'))) return 'Not with a fire crew or ambulance in the game';
+  if ((dept === 'fire' || dept === 'ems') && has('runner')) return 'Not with a getaway driver in the game';
+  return '';
+}
+
+/**
  * How far behind the newest packet remote cars are drawn, in ms.
  *
  * This is latency the game adds on purpose, and every millisecond of it is
@@ -87,7 +106,9 @@ const KINDS = ['runner', 'supercar', 'offroad', 'patrol', 'interceptor', 'suv', 
   'cruiser',
   // The emergency services (game/emergency.js). Not on the list, an engine went over as -1 and came out the other end as a patrol
   // car, and the ambulance in the traffic the same.
-  'ambulance', 'fireengine'];
+  'ambulance', 'fireengine',
+  // The boats (game/boats.js): somebody afloat went over as -1, and came out the other end as a patrol car in the sea.
+  'speedboat', 'launch', 'policeboat', 'fireboat'];
 
 export const FLAG = { POLICE: 1, UNMARKED: 2, DISABLED: 4, BLIP: 8, SIREN: 16, SUSPECT: 32, HAZARD: 64, WRECK: 128 };
 
@@ -104,6 +125,8 @@ export const FLAG = { POLICE: 1, UNMARKED: 2, DISABLED: 4, BLIP: 8, SIREN: 16, S
  * with their name. A hash cannot appear in base 36, so it cannot collide.
  */
 export const AI_ID = '#';
+/** And of those, the cars of a crash scene (ServiceMode.netScene): whoever's ambulance it is sends them, not only the host. */
+export const SCENE_ID = '#x';
 
 export function packCar(id, v, extra = {}) {
   let flags = 0;
@@ -346,6 +369,8 @@ class Session {
     this._clocks = new Map();
     this.local = false;         // BroadcastChannel rather than a server
     this.role = null;           // 'escapee' or 'police'
+    this.dept = null;           // this player's job (DEPTS); null while choosing
+    this.depts = {};            // every player's job, by id, as they have said
     this.room = '';
     this.id = '';
     this.name = '';
@@ -482,8 +507,9 @@ class Session {
    * BroadcastChannel, the host) has said which map is being played and which
    * side this player is on.
    */
-  connect({ room, name, map, create, conditions }) {
+  connect({ room, name, map, create, conditions, dept = null }) {
     this.reset();
+    this.dept = dept;
     this.room = room;
     this.name = name || (create ? 'Host' : 'Unit');
     this.id = Math.random().toString(36).slice(2, 10);
@@ -511,6 +537,7 @@ class Session {
       this.conditions = { night: !!wet.night, rain: !!(wet.rain || wet.snow), snow: !!wet.snow };
       this.escapeeId = this.id;
       this.players = [{ id: this.id, name: this.name, role: 'escapee' }];
+      if (dept) this.depts[this.id] = dept;
     }
 
     this._attach(first);
@@ -529,7 +556,7 @@ class Session {
         if (this.transport !== first) return;
         if (this.local) {
           // No server to register with: announce, and let the host reply.
-          if (create) { done(null); } else { first.send({ t: 'hello', from: this.id, name: this.name }); }
+          if (create) { done(null); this.sayDept(); } else { first.send({ t: 'hello', from: this.id, name: this.name }); }
         }
         // Over a WebSocket the query string was the request; the server
         // answers with 'joined' or 'error'.
@@ -547,6 +574,8 @@ class Session {
         this.escapeeId = msg.escapee;
         this.players = msg.players || [];
         if (this._ready) { const r = this._ready; this._ready = null; r(null); }
+        // Ours, and asking for theirs (a 'players' makes everyone say theirs).
+        this.sayDept();
         break;
       case 'error':
         this.error = msg.message || 'Refused.';
@@ -554,7 +583,18 @@ class Session {
         break;
       case 'players':
         this.players = msg.players || [];
+        // The jobs of those who have gone with them: a getaway driver who dropped out was still the one getaway driver.
+        for (const id of Object.keys(this.depts)) if (id !== this.id && !this.players.some((p) => p.id === id)) delete this.depts[id];
+        // Somebody new: they need to hear every job, ours too.
+        this.sayDept();
         break;
+      case 'dept': {
+        const known = msg.from in this.depts;
+        if (msg.from && msg.from !== this.id) this.depts[msg.from] = DEPTS.includes(msg.dept) ? msg.dept : null;
+        // One we had not heard from yet has not heard ours.
+        if (!known) this.sayDept();
+        break;
+      }
       case 'hello':
         // Only the host answers, and only on a BroadcastChannel: the server
         // does this itself when there is one.
@@ -570,6 +610,7 @@ class Session {
         }
         break;
       case 'bye':
+        delete this.depts[msg.from];
         this.players = this.players.filter((p) => p.id !== msg.from);
         this.tracks.delete(msg.from);
         if (msg.from === this.escapeeId) {
@@ -597,7 +638,7 @@ class Session {
         }
         // AI cars that stopped being sent have been despawned.
         for (const id of [...this.tracks.keys()]) {
-          if (String(id).startsWith(AI_ID) && !live.has(id)) this.tracks.delete(id);
+          if (String(id).startsWith(AI_ID) && !String(id).startsWith(SCENE_ID) && !live.has(id)) this.tracks.delete(id);
         }
         break;
       }
@@ -699,9 +740,32 @@ class Session {
     this.transport.send({ t: 'p', from: this.id, c: car, ts: Math.round(performance.now()) });
   }
 
+  /** This player's job told to the others; `dept` given, it is changed first (a joiner choosing, after connecting). */
+  sayDept(dept) {
+    if (dept !== undefined) this.dept = DEPTS.includes(dept) ? dept : null;
+    if (this.id) this.depts[this.id] = this.dept;
+    if (this.transport && !this.closed) this.transport.send({ t: 'dept', from: this.id, dept: this.dept });
+  }
+
+  /** The jobs of everyone else in the game, as said so far (a joiner who has not chosen: null). */
+  otherDepts() {
+    return Object.entries(this.depts).filter(([id]) => id !== this.id).map(([, d]) => d);
+  }
+
+  /** The getaway driver's id: the host's, when that is their job (or nobody said: a host from before jobs); none in an open game. */
+  get runnerId() {
+    return (this.hostDept || 'runner') === 'runner' ? this.escapeeId : null;
+  }
+
+  /** The job of the one who runs the world (the creator). */
+  get hostDept() {
+    return this.depts[this.escapeeId] || (this.isHost ? this.dept : null);
+  }
+
   sendEvent(event, data = {}) {
     if (!this.active || !this.transport) return;
-    this.transport.send(Object.assign({ t: 'e', from: this.id, e: event }, data));
+    // Ours last: whatever the event carries, it is an event (a field of a fire's called `t` had it thrown away).
+    this.transport.send(Object.assign({}, data, { t: 'e', from: this.id, e: event }));
   }
 
   /** Events since the last call: busted, escaped, a restart. */

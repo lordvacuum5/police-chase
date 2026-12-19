@@ -88,10 +88,13 @@ export class Steal {
   /** Is a car there to take or get back into? For the phone's button. */
   get can() { return !!this._can; }
 
-  /** May you get into a boat, or back into what you left, here and now? As the police and the crews too. */
+  /**
+   * May you get into a boat, or back into what you left, here and now? As the police and the crews too, and in somebody else's game:
+   * "add boats to multiplayer" (what you can get into there is your own, and the boats moored on your machine; game/boats.js).
+   */
   _canChange() {
-    const g = this.game, p = g.player, s = session;
-    return !!(p && !p.isAircraft && !g.outcome && !g.daily && !g.runner && !(s && s.active && !s.isHost));
+    const g = this.game, p = g.player;
+    return !!(p && !p.isAircraft && !g.outcome && !g.daily && !g.runner);
   }
 
   /** May you take a car from the traffic, here and now? */
@@ -106,7 +109,7 @@ export class Steal {
     const p = this.game.player;
     let best = null, bd = Infinity;
     for (const v of this.left) {
-      if (v === p || v.removed || v.disabled || boardRefusal(this.game, v)) continue;
+      if (v === p || v.removed || v.destroyed || v.disabled || boardRefusal(this.game, v)) continue;
       const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v === this.own ? 1 : 0);
       if (d < reach(p, v) + 1 && d < bd) { bd = d; best = v; }
     }
@@ -264,7 +267,7 @@ export class Steal {
   _tidy() {
     const g = this.game, p = g.player;
     for (const v of this.left.slice()) {
-      if (v === p) { this.left.splice(this.left.indexOf(v), 1); continue; }
+      if (v === p || v.destroyed) { this.left.splice(this.left.indexOf(v), 1); continue; }
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
       // The boats stay on their moorings, wherever you are (game/boats.js).
       if (v === this.own || v.isBoat) continue;
