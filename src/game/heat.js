@@ -152,6 +152,8 @@ export class Heat {
     this.ledgeTime = 0;
     this.offLedges = 0;
     this.chaseStarted = 0;
+    /** Police cars already counted as wrecked (update). */
+    this._done = new WeakSet();
     this.peak = 0;
     this.escapes = 0;
     this.pitsSurvived = 0;
@@ -189,6 +191,17 @@ export class Heat {
 
   update(dt, player, dispatcher) {
     const k = dispatcher.knowledge;
+
+    // A police car wrecked beside you at one star is two, there and then: "if I'm on to level 1 and I wreck a police car, instant
+    // bump up ... to level 2". Each car once.
+    for (const u of dispatcher.units || []) {
+      const v = u.vehicle;
+      if (!v || !v.disabled || this._done.has(v)) continue;
+      this._done.add(v);
+      if (this.value > 0 && this.tier < 2 && player === this.game.player && u.distanceTo(player.position) < 25) {
+        this.bump(2 - this.value, 'wrecking a police car');
+      }
+    }
 
     if (this.value > 0) {
       if (k.seen) {

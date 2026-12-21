@@ -758,7 +758,7 @@ class Game {
     };
     this.camera3.holdIn = (p) => {
       const map = this.world && this.world.__map;
-      if (map && map.mineHold && this.player) map.mineHold(p, this.player.position);
+      return !!(map && map.mineHold && this.player && map.mineHold(p, this.player.position));
     };
     this.camera3.roofAt = (x, z) => {
       const map = this.world && this.world.__map;

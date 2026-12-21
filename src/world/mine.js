@@ -19,15 +19,16 @@ const CUT = 5.8;
 const PIECE = 1.5, LAMPS = 27;
 
 /** The nodes: [x, z, floor]. Mouths first. */
+// The mouths at the foot, on the ground as it is there, and everything from them downhill: a shaft that goes down.
 const N = {
-  a: [-250, -560, 71], b: [-250, -745, 72], c: [515, -545, 86],
-  a1: [-175, -566, 66], b1: [-172, -738, 66], c1: [430, -545, 79],
-  h: [-60, -630, 56], k: [170, -660, 60],
-  n1: [30, -575, 58], n2: [105, -630, 60],
-  s1: [-20, -715, 55], s2: [85, -735, 57],
-  e1: [265, -640, 66], e2: [350, -565, 73],
-  d1: [200, -765, 56], d2: [165, -835, 54],
-  a2: [-110, -600, 61], b2: [-108, -685, 61],
+  a: [-262, -560, 59], b: [-262, -745, 66], c: [531, -545, 82],
+  a1: [-175, -566, 54], b1: [-172, -738, 59], c1: [430, -545, 74],
+  h: [-60, -630, 49], k: [170, -660, 52],
+  n1: [30, -575, 50], n2: [105, -630, 51],
+  s1: [-20, -715, 49], s2: [85, -735, 50],
+  e1: [265, -640, 58], e2: [350, -565, 66],
+  d1: [200, -765, 49], d2: [165, -835, 47],
+  a2: [-110, -600, 51], b2: [-108, -685, 54],
 };
 /** The runs: [from, to], and a cavern where it says. */
 const RUNS = [
@@ -112,7 +113,8 @@ class Run {
   }
 
   build(world, visual, runs) {
-    const pos = [], col = [], c = new THREE.Color(), [a] = this.pts, { x: dx, z: dz } = this.d;
+    const rockG = { pos: [], col: [], uv: [] }, woodG = { pos: [], col: [], uv: [] }, lampG = { pos: [], col: [], uv: [] };
+    const c = new THREE.Color(), [a] = this.pts, { x: dx, z: dz } = this.d;
     const at = (s, o, h) => {
       const y = this.floorAt(s);
       return [a.x + dx * s - dz * o, y + h, a.z + dz * s + dx * o];
@@ -123,53 +125,93 @@ class Run {
       return 0.11 + 0.8 * Math.exp(-((d / 5) ** 2));
     };
     const quad = (p0, p1, p2, p3, hex, k) => {
-      c.setHex(hex).multiplyScalar(k);
-      for (const p of [p0, p1, p2, p2, p1, p3]) { pos.push(...p); col.push(c.r, c.g, c.b); }
+      // The texture laid flat on whichever way it faces, by metres: along and up a wall, along and across a floor.
+      const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const flat = Math.abs(ny) > Math.hypot(nx, nz), endOn = Math.abs(nx * dx + nz * dz) > Math.hypot(nx, nz) * 0.7;
+      // (Brighter than asked: the rock's own picture takes about a third of it off.)
+      c.setHex(hex).multiplyScalar(k * 1.45);
+      for (const p of [p0, p1, p2, p2, p1, p3]) {
+        const s = (p[0] - a.x) * dx + (p[2] - a.z) * dz, o = -(p[0] - a.x) * dz + (p[2] - a.z) * dx;
+        rockG.pos.push(...p); rockG.col.push(c.r, c.g, c.b);
+        if (flat) rockG.uv.push(s / 3.5, o / 3.5); else rockG.uv.push((endOn ? o : s) / 3.5, p[1] / 3.5);
+      }
     };
-    const box = (s, o, h, w, hh, d, hex, k) => {
+    const box = (s, o, h, w, hh, d, hex, k, into = woodG) => {
       const g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
       g.rotateY(Math.atan2(dx, dz));
       const p = at(s, o, h);
       g.translate(p[0], p[1], p[2]);
-      const v = g.attributes.position.array;
-      c.setHex(hex).multiplyScalar(k);
-      for (let i = 0; i < v.length; i += 3) { pos.push(v[i], v[i + 1], v[i + 2]); col.push(c.r, c.g, c.b); }
+      const v = g.attributes.position.array, t = g.attributes.uv.array;
+      c.setHex(hex).multiplyScalar(into === woodG ? k * 1.4 : k);
+      for (let i = 0; i < v.length; i += 3) {
+        into.pos.push(v[i], v[i + 1], v[i + 2]); into.col.push(c.r, c.g, c.b);
+        into.uv.push(t[(i / 3) * 2], t[(i / 3) * 2 + 1] * Math.max(1, Math.max(w, hh) / 1.2));
+      }
     };
     const W = this.half, R = this.roof, rot = Math.atan2(dx, dz);
     // A cavern's and a run's roofs and floors a whisker apart, or they flicker where they cross.
     const lift = (this.index % 9) * 0.006;
-    const start = this.mouth ? this.covered : 0;
-    // Rough rock: each ring of the walls in and out a little, the same every time.
+    const start = this.mouth ? this.covered : -Infinity;
+    // Rough rock: the walls in and out a little, the same every time.
     const rough = (s, side) => Math.sin(s * 1.7 + side * 2 + this.index) * 0.12 + Math.sin(s * 0.63 + this.index * 3) * 0.1;
-    const pieces = Math.max(1, Math.ceil(this.len / PIECE)), L = this.len / pieces;
-    for (let m = 0; m < pieces; m++) {
-      const s0 = m * L, s1 = s0 + L, sm = (s0 + s1) / 2, k = light(sm);
-      quad(at(s0, -W - 0.35, 0.04 + lift), at(s1, -W - 0.35, 0.04 + lift), at(s0, W + 0.35, 0.04 + lift), at(s1, W + 0.35, 0.04 + lift), 0x4a3c2e, k);
-      if (s1 <= start) continue;
-      for (const side of [-1, 1]) {
-        // Half a metre at a time where another run comes through, so the opening is its shape; whole pieces elsewhere.
-        const through = [s0, sm, s1].some((q) => { const p = at(q, side * W, 0); return Run.inside(runs, this, p[0], p[2], 0.05); });
-        const bits = through ? 3 : 1;
-        for (let n = 0; n < bits; n++) {
-          const t0 = s0 + (L * n) / bits, t1 = s0 + (L * (n + 1)) / bits, tm = (t0 + t1) / 2;
-          const o0 = side * (W + rough(t0, side)), o1 = side * (W + rough(t1, side));
-          const mid = at(tm, side * W, 0), other = through && Run.inside(runs, this, mid[0], mid[2], 0.05);
-          if (other) {
-            // Over a lower run's way in: rock down to its roof.
-            const h = other.roof - 0.3;
-            if (h < R - 0.5) quad(at(t0, side * W, h), at(t1, side * W, h), at(t0, side * W * 0.62, R + lift), at(t1, side * W * 0.62, R + lift), 0x54463a, k);
-            continue;
-          }
-          quad(at(t0, o0, 0), at(t1, o1, 0), at(t0, o0 * 0.98, R * 0.66), at(t1, o1 * 0.98, R * 0.66), 0x6b5846, k);
-          quad(at(t0, o0 * 0.98, R * 0.66), at(t1, o1 * 0.98, R * 0.66), at(t0, side * W * 0.62, R + lift), at(t1, side * W * 0.62, R + lift), 0x54463a, k);
-          const c0 = at(tm, side * (W + 0.45), 0);
-          addStaticBox(world, c0[0], c0[1] + R / 2, c0[2], 0.35, R / 2 + 0.6, (t1 - t0) / 2 + 0.1, GROUP.BUILDING, rot);
-        }
+    // Once round its edge: along one side, round the far end, back along the other, round the near one (not a mouth's). Each point:
+    // where along the line it is off (s), and which way out from it (u along the line, v across). The whole mine is these shapes
+    // laid over each other, a wall standing only where it is in no other run: so it closes, whatever way they meet.
+    const edge = [];
+    const sides = (from, to, v) => {
+      const n = Math.max(1, Math.ceil(Math.abs(to - from) / PIECE));
+      for (let k = 0; k <= n; k++) edge.push({ s: from + ((to - from) * k) / n, u: 0, v });
+    };
+    const cap = (s, a0, a1) => {
+      const n = Math.max(4, Math.ceil((Math.PI * W) / PIECE));
+      for (let k = 0; k <= n; k++) { const t = a0 + ((a1 - a0) * k) / n; edge.push({ s, u: Math.cos(t), v: Math.sin(t) }); }
+    };
+    sides(0, this.len, 1);
+    cap(this.len, Math.PI / 2, -Math.PI / 2);
+    sides(this.len, 0, -1);
+    if (!this.mouth) cap(0, -Math.PI / 2, -Math.PI * 1.5);
+    const out1 = (e, r, h) => at(e.s + e.u * r, e.v * r, h);
+    const walk = [];
+    for (let k = 0; k < edge.length - 1; k++) {
+      const p = edge[k], q = edge[k + 1];
+      if (Math.abs(p.s - q.s) + Math.hypot(p.u - q.u, p.v - q.v) < 1e-6) continue;
+      // Where another run comes through, in short bits, so that the opening is its shape.
+      const test = (e) => { const m = out1(e, W, 0); return Run.inside(runs, this, m[0], m[2], 0.25); };
+      const mid = (t) => {
+        const u = lerp(p.u, q.u, t), v = lerp(p.v, q.v, t), n = Math.hypot(u, v) || 1;
+        return { s: lerp(p.s, q.s, t), u: u / n, v: v / n };
+      };
+      const bits = test(p) || test(q) || test(mid(0.5)) ? 8 : 1;
+      for (let n = 0; n < bits; n++) walk.push([mid(n / bits), mid((n + 1) / bits), mid((n + 0.5) / bits)]);
+    }
+    for (const [p, q, m] of walk) {
+      const along = (m.s + m.u * W), k = light(clamp(along, 0, this.len));
+      const spine = (e, h) => at(e.s, 0, h);
+      const c0 = out1(m, W, 0), other = Run.inside(runs, this, c0[0], c0[2], 0.25);
+      // Square in section -- upright walls, a flat roof -- so that shapes laid over each other leave no corner open. Floor and roof
+      // from the line out to a little past the wall.
+      const floorAndRoof = (top) => {
+        quad(spine(p, 0.04 + lift), spine(q, 0.04 + lift), out1(p, W + 0.35, 0.04 + lift), out1(q, W + 0.35, 0.04 + lift), 0x4a3c2e, k);
+        if (top) quad(spine(p, R + lift), spine(q, R + lift), out1(p, W + 0.35, R + lift), out1(q, W + 0.35, R + lift), 0x40362d, k);
+      };
+      // Under a cavern's roof there is none of the run's own.
+      const half = out1(m, W * 0.5, 0), big = Run.inside(runs, this, half[0], half[2], 0.3), c1 = at(m.s, 0, 0);
+      const under = big && big.roof > R + 0.5 && Run.inside(runs, this, c1[0], c1[2], 0.3) === big;
+      floorAndRoof(!under && along >= start);
+      if (along < start) continue;
+      if (other) {
+        // Open into the other: rock down to its roof where that is lower than this one.
+        const h = other.roof - 0.05;
+        if (h < R - 0.3) quad(out1(p, W, h), out1(q, W, h), out1(p, W, R + lift), out1(q, W, R + lift), 0x54463a, k);
+        continue;
       }
-      // Under a cavern's roof there is no roof of the run's own.
-      const over = at(sm, 0, 0), big = Run.inside(runs, this, over[0], over[2], 0.5);
-      if (big && big.roof > R + 0.5) continue;
-      quad(at(s0, -W * 0.62, R + lift), at(s1, -W * 0.62, R + lift), at(s0, W * 0.62, R + lift), at(s1, W * 0.62, R + lift), 0x40362d, k);
+      const r0 = W + rough(p.s + p.u * 3, p.v), r1 = W + rough(q.s + q.u * 3, q.v);
+      quad(out1(p, r0, -0.6), out1(q, r1, -0.6), out1(p, r0, R * 0.6), out1(q, r1, R * 0.6), 0x6b5846, k);
+      quad(out1(p, r0, R * 0.6), out1(q, r1, R * 0.6), out1(p, r0, R + 0.25), out1(q, r1, R + 0.25), 0x54463a, k);
+      const a0 = out1(p, W + 0.45, 0), a1 = out1(q, W + 0.45, 0), len = Math.hypot(a1[0] - a0[0], a1[2] - a0[2]);
+      if (len > 0.01) addStaticBox(world, (a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2 + R / 2, (a0[2] + a1[2]) / 2, 0.35, R / 2 + 0.6, len / 2 + 0.08,
+        GROUP.BUILDING, Math.atan2(a1[0] - a0[0], a1[2] - a0[2]));
     }
     // Timber props and a lintel every 9 m, against the walls; the bulbs.
     for (let s = Math.max(start + 1, 5); s < this.len - 3; s += 9) {
@@ -178,31 +220,19 @@ class Run {
       for (const side of [-1, 1]) box(s, side * (W - 0.16), R * 0.36, 0.22, R * 0.72, 0.26, 0x7a5530, light(s));
       box(s, 0, R * 0.76, W * 2 - 0.2, 0.24, 0.28, 0x7a5530, light(s));
     }
-    for (let s = (LAMPS - ((this.index * 11) % LAMPS)) % LAMPS; s < this.len; s += LAMPS) if (s > start) box(s, 0, R * 0.7, 0.16, 0.22, 0.16, 0xffc25a, 1);
-    // A blind end: rock across it.
-    for (const [s, p] of [[0, this.pts[0]], [this.len, this.pts[1]]]) {
-      if (this.mouth && s === 0) continue;
-      if (runs.some((r) => r !== this && r.pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1))) continue;
-      // A metre at a time, left open where another run goes through it.
-      for (let o = -W; o < W - 0.01; o += 1) {
-        const o1 = Math.min(W, o + 1), m = at(s, (o + o1) / 2, 0);
-        const other = Run.inside(runs, this, m[0], m[2], -0.2);
-        if (other) {
-          const h = other.roof - 0.3;
-          if (h < R - 0.5) quad(at(s, o, h), at(s, o1, h), at(s, o, R), at(s, o1, R), 0x6b5846, light(s));
-          continue;
-        }
-        quad(at(s, o, 0), at(s, o1, 0), at(s, o, R), at(s, o1, R), 0x6b5846, light(s));
-        addStaticBox(world, m[0], m[1] + R / 2, m[2], (o1 - o) / 2, R / 2 + 0.6, 0.3, GROUP.BUILDING, rot);
-      }
+    for (let s = (LAMPS - ((this.index * 11) % LAMPS)) % LAMPS; s < this.len; s += LAMPS) if (s > start) box(s, 0, R * 0.7, 0.16, 0.22, 0.16, 0xffc25a, 1, lampG);
+    const out = [];
+    for (const [g, map] of [[rockG, rockTexture()], [woodG, woodTexture()], [lampG, null]]) {
+      if (!g.pos.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, map }));
+      mesh.name = 'tunnel';
+      out.push(mesh);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    mesh.name = 'tunnel';
-    const out = [mesh];
     if (this.mouth) out.push(this._mouth(world, visual));
     return out;
   }
@@ -213,8 +243,8 @@ class Run {
     const y = this.floorAt(s), rot = Math.atan2(dx, dz);
     const group = new THREE.Group();
     group.name = 'tunnel';
-    const rock = new THREE.MeshLambertMaterial({ color: 0x6d675e, flatShading: true });
-    const wood = new THREE.MeshLambertMaterial({ color: 0x6e4a28 });
+    const rock = new THREE.MeshLambertMaterial({ color: 0x9a9287, map: rockTexture(), flatShading: true });
+    const wood = new THREE.MeshLambertMaterial({ color: 0xa06c3a, map: woodTexture() });
     const put = (mat, w, h, d, o, up, along, solid) => {
       const x = a.x + dx * (s + along) - dz * o, z = a.z + dz * (s + along) + dx * o;
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -237,7 +267,7 @@ class Run {
     put(wood, W * 2 + 1.2, 0.5, 0.55, 0, R + 0.1, -0.55, false);
     // Broken rock heaped over the face, so that it is a hillside and not a wall: clear of the opening.
     const lump = new THREE.DodecahedronGeometry(1, 0);
-    const tones = [0x6d675e, 0x5d574f, 0x7b746a].map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
+    const tones = [0x6d675e, 0x5d574f, 0x7b746a].map((c) => new THREE.MeshLambertMaterial({ color: c, map: rockTexture(), flatShading: true }));
     const rnd = (k) => { const v = Math.sin(k * 127.1 + this.index * 311.7) * 43758.5453; return v - Math.floor(v); };
     const span = this.slot + 2.5;
     let k = 0;
@@ -271,6 +301,73 @@ class Run {
     }
     return group;
   }
+}
+
+/** A canvas that tiles, painted once: `paint(g, size, rnd)`. */
+function tiled(paint) {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  paint(cv.getContext('2d'), 256, rnd);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+/** Draws at (x, y) and again over each edge, so that the tile has no seam. */
+const wrapped = (S, x, y, draw) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) draw(x + ox, y + oy); };
+
+let ROCK = null, WOOD = null;
+/** Hewn rock: blotches, facets, cracks and grit. */
+function rockTexture() {
+  if (ROCK) return ROCK;
+  ROCK = tiled((g, S, rnd) => {
+    g.fillStyle = '#b4ada4'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 130; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 8 + rnd() * 30, v = Math.round(115 + rnd() * 125), n = 5 + Math.floor(rnd() * 3), turn = rnd() * 6;
+      const radii = Array.from({ length: n }, () => r * (0.6 + rnd() * 0.7));
+      g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.5)`;
+      wrapped(S, x, y, (cx, cy) => {
+        g.beginPath();
+        radii.forEach((q, k) => g[k ? 'lineTo' : 'moveTo'](cx + Math.cos(turn + (k / n) * 6.283) * q, cy + Math.sin(turn + (k / n) * 6.283) * q * 0.7));
+        g.closePath(); g.fill();
+      });
+    }
+    g.strokeStyle = 'rgba(30,24,20,0.75)';
+    for (let i = 0; i < 26; i++) {
+      let x = rnd() * S, y = rnd() * S;
+      const steps = Array.from({ length: 6 }, () => [(rnd() - 0.3) * 18, (rnd() - 0.5) * 16]);
+      g.lineWidth = 0.8 + rnd() * 1.8;
+      wrapped(S, x, y, (cx, cy) => { g.beginPath(); g.moveTo(cx, cy); for (const [a, b] of steps) { cx += a; cy += b; g.lineTo(cx, cy); } g.stroke(); });
+    }
+    for (let i = 0; i < 3200; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(40,32,26,0.45)' : 'rgba(240,232,220,0.35)';
+      g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+  });
+  return ROCK;
+}
+/** Old timber: the grain running up it, splits and knots. */
+function woodTexture() {
+  if (WOOD) return WOOD;
+  WOOD = tiled((g, S, rnd) => {
+    g.fillStyle = '#c09a6c'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 220; i++) {
+      const x = rnd() * S, w = 1 + rnd() * 4, v = rnd();
+      g.fillStyle = v < 0.6 ? `rgba(70,42,20,${0.15 + rnd() * 0.4})` : `rgba(235,205,160,${0.15 + rnd() * 0.3})`;
+      g.fillRect(x, 0, w, S);
+      g.fillRect(x - S, 0, w, S);
+    }
+    for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(30,16,6,0.8)'; g.fillRect(rnd() * S, rnd() * S, 1.5, 10 + rnd() * 60); }
+    for (let i = 0; i < 7; i++) {
+      const x = 20 + rnd() * (S - 40), y = 20 + rnd() * (S - 40);
+      g.fillStyle = 'rgba(52,28,12,0.9)'; g.beginPath(); g.ellipse(x, y, 4 + rnd() * 5, 8 + rnd() * 8, 0, 0, 6.3); g.fill();
+    }
+  });
+  return WOOD;
 }
 
 let SIGN = null;

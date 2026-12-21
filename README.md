@@ -13814,3 +13814,18 @@ before; not on the flat.
 
 35 climbs straight up at 30 mph, grade 0.25-0.8, before -> after: rolled 9 -> 1, runs with a hop 27 -> 13, thrown over 1 m 28 -> 17,
 kicks 43 -> 23. 32 gentler climbs at 20 mph after: rolled 0, hops 7.
+
+## The mine again: the camera, the rock, the lift at the door (2026-12-21)
+
+*"There's glitches with the camera ... you need to texture the mineshaft. Also ... when I went in, there was a bit of weird sort of
+movement from my car. It seemed to like kind of go up a bit."*
+
+* **Lift:** between a mouth's open cutting and the first roofed cell, the ground the wheels were told of stood between the floor and
+  the mountain. Now anything under a run's roof gets the floor. Two mouths also sat on a rise and the run climbed from them: moved
+  to the foot of the slope, everything downhill of the mouths.
+* **Camera:** it is brought in along the line from the car until no rock is between (round bends, into joins), not clamped to the
+  nearest run; nothing hides the sky and terrain any more (that popped).
+* **Holes:** `holes()` in `tests/mine.js` looks six ways from every run with the sky magenta: 166 of 1014 views showed it, up to 97%
+  of the screen (the caverns had no roof over their rounded ends; a sloped profile left wedges at every join). Runs are now square in
+  section, rounded at the ends, a wall only where it is in no other run: 21 views, none over 1.6%.
+* Rock and timber textures, painted on canvases.

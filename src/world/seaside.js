@@ -15,7 +15,9 @@ import { groundDetail } from './groundtex.js';
 import { tunnelTexture } from './buildtex.js';
 import { RoadGraph } from './roadgraph.js';
 import { approachesAt, addNodeWedges } from './junctions.js';
-import { GROUP, addStaticBox, RAPIER, groups, setEdgeFace } from '../physics/world.js';
+import { GROUP, addStaticBox, RAPIER, groups, setEdgeFace, raycast } from '../physics/world.js';
+
+const _eye = { x: 0, y: 0, z: 0 }, _to = { x: 0, y: 0, z: 0 };
 import { makeRng, clamp, lerp, TAU, smoothstep } from '../util/math.js';
 import {
   WORLD_HALF, KERB_H, SURF_ROAD, SURF_PAVED, PALETTE, paintDisc, rasteriseRoads, makeSurfaceAt, makeHeightAt, DRAW_ORDER,
@@ -221,10 +223,18 @@ export function buildSeaside(sim, scene, seed = 61724) {
   // the ground is gets the mountain again (the road's tarmac sagged 140 m down into it), and only something down there the floor.
   const floorH = mine.length ? Float32Array.from(hgrid.H) : null;
   for (const b of mine) for (const k of b.keep.keys()) hgrid.H[k] = V[k];
+  // By where the mine's runs are, not by the ground over them: between a mouth's open cutting and the first roofed cell that stood
+  // somewhere in between, and the wheels climbed it going in ("it seemed to like kind of go up a bit").
   const under = (x, z, y) => {
     if (!floorH || y === undefined) return null;
-    const f = gridAt(hgrid.n, hgrid.half, hgrid.step, floorH, x, z), g = hgrid.at(x, z);
-    return g - f > 2 && y < (g + f) * 0.5 && y < f + 9 ? f : null;
+    for (const m of mine) {
+      const B = m.box, r = m.half + 1.5;
+      if (x < B.x0 - r || x > B.x1 + r || z < B.z0 - r || z > B.z1 + r) continue;
+      const q = m.near(x, z);
+      if (q.d > r || y > q.y + m.roof + 1) continue;
+      return gridAt(hgrid.n, hgrid.half, hgrid.step, floorH, x, z);
+    }
+    return null;
   };
 
   // ---------------------------------------------------------------- the harbour's arms and the pier: ground over the sea
@@ -414,21 +424,27 @@ export function buildSeaside(sim, scene, seed = 61724) {
     }),
     /** Down the old mine (world/mine.js): nobody climbs after you there, and it is not being wedged in. */
     inMine: (x, z, y) => mine.some((b) => b.contains(x, z, b.half + 1) && y < b.near(x, z).y + b.roof + 1),
+    mineFloor: (x, z) => (floorH ? gridAt(hgrid.n, hgrid.half, hgrid.step, floorH, x, z) : hgrid.at(x, z)),
+    /** How far outside every run's walls, m: 0 or less is inside one. */
+    mineOut: (x, z) => Math.min(Infinity, ...mine.map((m) => m.near(x, z).d - m.half)),
     /** The camera kept in with a car down there: under the roof, between the walls (game/camera.js). */
     mineHold: (p, car) => {
-      if (under(car.x, car.z, car.y) === null) return;
-      let best = null, out = Infinity;
-      for (const b of mine) {
-        const q = b.near(p.x, p.z);
-        if (q.d - b.half < out) { out = q.d - b.half; best = [b, q]; }
+      const f = under(car.x, car.z, car.y);
+      if (f === null) return false;
+      let roof = 4.2;
+      for (const m of mine) if (m.near(car.x, car.z).d <= m.half) roof = Math.max(roof, m.roof);
+      p.y = clamp(p.y, f + 1, f + roof - 0.6);
+      // In from the car until there is no rock between: round bends and into the joins, as far back as there is room for.
+      _eye.x = car.x; _eye.y = Math.min(car.y + 1.3, f + roof - 0.6); _eye.z = car.z;
+      const dx = p.x - _eye.x, dy = p.y - _eye.y, dz = p.z - _eye.z, d = Math.hypot(dx, dy, dz);
+      if (d < 0.2) return true;
+      _to.x = dx / d; _to.y = dy / d; _to.z = dz / d;
+      const hit = raycast(sim.world, _eye, _to, d + 0.35, groups(0xFFFF, GROUP.BUILDING));
+      if (hit && hit.toi - 0.35 < d) {
+        const k = Math.max(1.2, hit.toi - 0.35);
+        p.x = _eye.x + _to.x * k; p.y = _eye.y + _to.y * k; p.z = _eye.z + _to.z * k;
       }
-      const [b, q] = best, a = b.pts[0];
-      p.y = Math.min(p.y, q.y + b.roof - 0.7);
-      if (out > -0.5 && q.d > 0.01) {
-        const cx = a.x + b.d.x * q.s, cz = a.z + b.d.z * q.s, k = (b.half - 0.5) / q.d;
-        p.x = cx + (p.x - cx) * k;
-        p.z = cz + (p.z - cz) * k;
-      }
+      return true;
     },
     // For the rigs (tests/seaside.js, tests/boats.js).
     arms: harbour.arms.map((a) => a.pts.map((q, k) => ({ x: q.x, z: q.z, y: a.top[k] }))),
@@ -1002,7 +1018,8 @@ class TunnelDark {
       const B = b.box;
       if (p.x < B.x0 - 10 || p.x > B.x1 + 10 || p.z < B.z0 - 10 || p.z > B.z1 + 10) continue;
       const q = b.near(p.x, p.z);
-      if (q.end || q.d > b.half + 1 || p.y > q.y + b.roof + 1) continue;
+      // (A mine's runs are rounded at their ends, where they meet.)
+      if ((q.end && b.kind !== 'mine') || q.d > b.half + 1 || p.y > q.y + b.roof + 1) continue;
       inside = Math.max(inside, b.depth ? b.depth(q) : clamp(Math.min(q.s, b.len - q.s) / 25, 0, 1));
     }
     const hemi = this.hemiLight || (this.hemiLight = game.scene.children.find((o) => o.isHemisphereLight));
@@ -1012,14 +1029,6 @@ class TunnelDark {
       this.sun = game.sun.intensity;
       this.hemi = hemi ? hemi.intensity : null;
       return;
-    }
-    // Down the mine, black wherever rock does not quite meet: no sky, no far hills through a join.
-    const deep = this.bores.some((b) => b.kind === 'mine' && b.contains(p.x, p.z, b.half + 1) && p.y < b.near(p.x, p.z).y + b.roof + 1
-      && b.depth(b.near(p.x, p.z)) > 0.5);
-    if (deep !== !!this.hid) {
-      this.hid = deep;
-      for (const n of ['sky', 'terrain']) { const o = game.scene.getObjectByName(n); if (o) o.visible = !deep; }
-      if (deep) { this.bg = game.scene.background; game.scene.background = new THREE.Color(0x050404); } else game.scene.background = this.bg;
     }
     const want = 1 - 0.82 * inside;
     this.k += (want - this.k) * 0.12;
