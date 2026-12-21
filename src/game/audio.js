@@ -1731,6 +1731,31 @@ export class GameAudio {
     this._crash(this.ctx, this.master, this.noiseBuffer, clamp01(strength), this.ctx.currentTime);
   }
 
+  /** A car going up (game/burnout.js): a thump that drops away, a roar of noise after it, and the crash of the panels. */
+  boom(level) {
+    if (!this.ready || this.muted || this.ctx.state !== 'running' || !(level > 0.01)) return;
+    const ctx = this.ctx, now = ctx.currentTime, k = clamp01(level);
+    const low = ctx.createOscillator(), lg = ctx.createGain();
+    low.frequency.setValueAtTime(95, now);
+    low.frequency.exponentialRampToValueAtTime(28, now + 0.7);
+    lg.gain.setValueAtTime(0.9 * k, now);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+    low.connect(lg).connect(this.master);
+    low.start(now); low.stop(now + 1.2);
+    const noise = ctx.createBufferSource(), f = ctx.createBiquadFilter(), ng = ctx.createGain();
+    noise.buffer = this.noiseBuffer;
+    noise.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(3200, now);
+    f.frequency.exponentialRampToValueAtTime(180, now + 1.8);
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.exponentialRampToValueAtTime(1.1 * k, now + 0.03);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
+    noise.connect(f).connect(ng).connect(this.master);
+    noise.start(now); noise.stop(now + 2.3);
+    this.impact(k);
+  }
+
   /**
    * The crash, again: "make the crash sound much better, because like the sound at the moment when you hit something is terrible."
    * The last one was a sine thump, a few noise knocks and five triangle partials, which rang like a bell, and sine pings for

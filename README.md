@@ -13829,3 +13829,32 @@ movement from my car. It seemed to like kind of go up a bit."*
   of the screen (the caverns had no roof over their rounded ends; a sloped profile left wedges at every join). Runs are now square in
   section, rounded at the ends, a wall only where it is in no other run: 21 views, none over 1.6%.
 * Rock and timber textures, painted on canvases.
+
+## Cars that blow up, car fire of its own, thinner smoke (2026-12-21)
+
+"I want cars to now be able to blow up ... once smoke appears, the police cars will be disabled. But if you keep ramming them, then
+it might like catch fire and then blow up ... a fire engine per car ... make sure that I never do like a little bump and then it'll
+blow up. It should only happen if there's a big bump, massive smash." Police and civilian cars (never a person's, never the daily).
+`src/game/burnout.js`; `window.__noBurnout`.
+
+What does it (`Vehicle.bigHit`, the hardest change of speed in a step):
+
+* 18 m/s or more in one knock; or 8.5 m/s of fall landed on the roof; or 16 m/s of fall any way up.
+* A car already done for (police disabled, civilian past 0.7 damage): three rams of 5 m/s or more (10 counts two), then 3.5-5 s alight.
+
+Measured (`tests/burnout.js`): 2.5 m on to the roof no, 3.5 m on to the wheels no, 10 m on to the roof yes, 21 m on the wheels yes;
+six 20 km/h bumps on a disabled car no; one 45 km/h ram on a whole car no; rams at 60 and 100 on a disabled one yes; into a building
+at 50 km/h no (13 m/s), at 100 yes (29). 150 s of five-star chase: nothing blew up. (One did in an earlier run, at the moment the rig
+teleported the player on to the road: the rig's, so far as the timing shows, not proven.)
+
+The wreck is the car's own model with its paint charred (rust and ash where it was light, so doors and windows still read), sat on
+bare rims. An exploded car's body is replaced by an inert stand-in: anything still holding it would otherwise panic Rapier.
+
+**Fire on vehicles** (`src/game/carfire.js`): "the fire always looks a bit odd ... It just doesn't look very good on vehicles."
+It was drawing the buildings' flames, metres across. Now nine small noise-shaped tongues per car (bonnet, windows, roof, arches),
+thinner smoke and fewer sparks; buildings and woods are as they were. `window.__oldCarFire`.
+
+Also: crash camera for civilian cars (`window.__oldSlowCars`); your own car's smoke thinner, to the side, and faded near the lens
+(`window.__oldSmoke`); at one star, wrecking a police car within 25 m makes it two.
+
+Not tried: a joined game (the host sends `boom`; the guest's side has only been called by hand).

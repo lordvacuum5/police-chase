@@ -1279,6 +1279,33 @@ export class Emergency {
     return true;
   }
 
+  /**
+   * A blown-up car's wreck alight (game/burnout.js): "then fire engines will be called. Well, a fire engine per car." A car fire of
+   * its own, or added to the one going with another engine. False while there is some other fire: it waits.
+   */
+  wreckFire(w) {
+    const f = this.fire;
+    if (!f) {
+      if (!this.startCarFire([w])) return false;
+      for (const o of [...this.fire.spots, ...this.fire.cells.values()]) o.small = true;
+      this.fire.wrecks = 1;
+      this.fire.reportAt = 2;
+      return true;
+    }
+    if (f.kind !== 'car' || f.out) return false;
+    const k = f.spots.length;
+    for (const d of [0.32, -0.05]) {
+      const x = w.position.x + w.forward.x * w.spec.dims.l * d, z = w.position.z + w.forward.z * w.spec.dims.l * d;
+      const o = { key: 'car' + f.spots.length, i: f.spots.length + 1, j: 'c', x, z, y: w.position.y + 0.3, tall: 0.3, row: 1, car: w, small: true };
+      f.spots.push(o);
+      if (f.spots.length === k + 1) f.cells.set(o.key, { ...o, heat: 0.5, burning: true, phase: Math.random() * 10 });
+    }
+    f.size = f.spots.length;
+    f.wrecks = (f.wrecks || 1) + 1;
+    if (f.called) this._sendEngines(1);
+    return true;
+  }
+
   /** A plane in the air or its pieces still coming to rest (game/planecrash.js): no other fire or crash starts meanwhile. */
   planeComing() {
     const pc = this.game.planeCrash, dr = this.game.derail;
@@ -1566,7 +1593,7 @@ export class Emergency {
         if (g.service && g.service.kind === 'fireengine') g.service._mine = f;
         // One, the nearest free: "only ever send one fire engine at a time. Unless obviously a plane crash or a train crash." (It was all
         // three: "the fire department should send all 3 fire engines at all times." `window.__allEngines` for that.)
-        this._sendEngines(window.__allEngines ? this.engines.length : 1);
+        this._sendEngines(window.__allEngines ? this.engines.length : f.wrecks || 1);
       }
       if (!window.__noCordon) this._planCordon(f);
     }
@@ -2149,6 +2176,9 @@ export class Emergency {
     const burningCells = [];
     let nw = 0, nsoot = 0, nwf = 0;
     for (const c of cells) {
+      // A car's fire is drawn its own way (game/carfire.js). (`window.__oldCarFire`: as a building's.)
+      const onCar = f && f.kind === 'car' && this.game.carFire && !window.__oldCarFire;
+      if (onCar) c.gy = c.car ? c.car.position.y : c.y - 0.5;
       if (c.wall || c.roof) {
         // Soot up the front from the window: taller and darker the longer it burnt.
         if (c.wall && c.char > 0.02) {
@@ -2169,6 +2199,11 @@ export class Emergency {
       burningCells.push(c);
       // Doused, it dies down: the flames shrink with the heat.
       const heat = Math.max(0.15, c.heat);
+      if (onCar) {
+        const car = c.car;
+        this.game.carFire.add(c.x, c.gy, c.z, car ? car.forward.x : 0, car ? car.forward.z : 1, heat, c.phase, t, 1 + (c.i % 2));
+        continue;
+      }
       if (c.wall) {
         // The window lit from inside, and flames out of it and up the front.
         p.set(c.x - c.nx * 0.64, c.y, c.z - c.nz * 0.64);
@@ -2193,21 +2228,23 @@ export class Emergency {
         continue;
       }
       q.setFromAxisAngle(_up, yaw);
+      // A blown-up car's (wreckFire) smaller, so that the wreck shows in it.
+      const low = c.small ? 0.5 : 1;
       // A wood's square goes up into the trees; a roof's a little more than the ground's.
       const up = 1 + 0.75 * (c.tall || 0) + (c.roof ? 0.3 : 0);
       for (let k = 0; k < FLAMES_PER; k++) {
         const ph = c.phase + k * 2.39;
         const big = k === 0 ? 1.35 : 0.7 + 0.5 * ((ph * 3.7) % 1);
-        const h = up * big * (1.4 + 4.2 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
-        const w = (1 + 0.12 * (c.tall || 0)) * big * (1.2 + 2.2 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
-        const r = k === 0 ? 0 : CELL * (c.roof ? 0.25 : 0.42);
+        const h = low * up * big * (1.4 + 4.2 * heat) * (0.8 + 0.22 * Math.sin(t * 8.3 + ph) + 0.14 * Math.sin(t * 21 + ph * 3));
+        const w = low * (1 + 0.12 * (c.tall || 0)) * big * (1.2 + 2.2 * heat) * (0.9 + 0.12 * Math.sin(t * 6.1 + ph * 2));
+        const r = k === 0 ? 0 : CELL * (c.roof ? 0.25 : c.small ? 0.16 : 0.42);
         p.set(c.x + Math.cos(ph * 1.7) * r, c.y - 0.1, c.z + Math.sin(ph * 1.7) * r);
         s.set(w, h, 1);
         m.compose(p, q, s);
         this.flames.setMatrixAt(n++, m);
       }
       if (c.roof) continue;
-      const gk = (0.6 + 0.5 * heat) * (0.92 + 0.08 * Math.sin(t * 11 + c.phase));
+      const gk = low * (0.6 + 0.5 * heat) * (0.92 + 0.08 * Math.sin(t * 11 + c.phase));
       p.set(c.x, c.y + 0.1, c.z);
       s.set(gk, 1, gk);
       m.compose(p, q.identity(), s);
@@ -2228,6 +2265,10 @@ export class Emergency {
     // Embers: up fast, drifting, out in a second or two.
     const ep = this._emberP;
     let eEmit = burningCells.length ? Math.min(80, burningCells.length * 5) * dt : 0;
+    // Off a car, a few small sparks.
+    const onACar = f && f.kind === 'car' && !window.__oldCarFire;
+    if (onACar) eEmit *= 0.3;
+    this.embers.material.size = onACar ? 0.12 : 0.35;
     for (const o of ep) {
       if (o.life > 0) {
         o.life -= dt;
@@ -2237,7 +2278,8 @@ export class Emergency {
         eEmit -= 1;
         const c = burningCells[Math.floor(Math.random() * burningCells.length)];
         o.life = 0.8 + Math.random() * 1.4;
-        o.x = c.x + (Math.random() - 0.5) * CELL; o.y = c.y + 1 + Math.random() * 2; o.z = c.z + (Math.random() - 0.5) * CELL;
+        const wide = f && f.kind === 'car' ? 1.4 : CELL;
+        o.x = c.x + (Math.random() - 0.5) * wide; o.y = c.y + (wide < CELL ? 0.3 + Math.random() : 1 + Math.random() * 2); o.z = c.z + (Math.random() - 0.5) * wide;
         o.vx = (Math.random() - 0.5) * 1.5; o.vy = 3 + Math.random() * 4; o.vz = (Math.random() - 0.5) * 1.5;
       }
     }
@@ -2257,7 +2299,10 @@ export class Emergency {
     // Ordinary fires keep to the 160 puffs they have always had.
     const puffs = wild ? SMOKE_N : 160;
     const ms = this.smoke.material;
-    ms.size += ((wild ? SMOKE_WILD : SMOKE_SIZE) - ms.size) * Math.min(1, dt * 0.4);
+    // A car's is a thin column you can drive past and see by, not a building's cloud.
+    const carSmoke = f && f.kind === 'car' && !window.__oldCarFire;
+    if (carSmoke) emit *= 0.4;
+    ms.size += ((carSmoke ? SMOKE_SIZE * 0.45 : wild ? SMOKE_WILD : SMOKE_SIZE) - ms.size) * Math.min(1, dt * (carSmoke ? 4 : 0.4));
     let at = 0;
     for (const o of sp) {
       at++;
@@ -2269,7 +2314,8 @@ export class Emergency {
         emit -= 1;
         const c = burningCells[Math.floor(Math.random() * burningCells.length)];
         o.life = 6 + Math.random() * 4;
-        o.x = c.x + (Math.random() - 0.5) * CELL; o.y = c.y + 2.5; o.z = c.z + (Math.random() - 0.5) * CELL;
+        const wide = f && f.kind === 'car' ? 1.2 : CELL;
+        o.x = c.x + (Math.random() - 0.5) * wide; o.y = c.y + (wide < CELL ? 1.6 : 2.5); o.z = c.z + (Math.random() - 0.5) * wide;
         o.vx = (Math.random() - 0.5) * 0.8; o.vy = 2.2 + Math.random() * 1.6; o.vz = (Math.random() - 0.5) * 0.8;
         if (wild) { o.vy += 3 + Math.random() * 2; o.life += 2; }
       }

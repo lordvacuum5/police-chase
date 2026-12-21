@@ -19,10 +19,11 @@ export class CarSmoke {
     this.game = game;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOKE_PUFFS * 3), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SMOKE_PUFFS * 3), 3));
+    // With how solid each puff is (the fourth).
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SMOKE_PUFFS * 4), 4));
     geo.setDrawRange(0, 0);
     this.points = new THREE.Points(geo, new THREE.PointsMaterial({
-      map: puffTexture(), size: 3.2, sizeAttenuation: true, transparent: true, opacity: 0.55, depthWrite: false, vertexColors: true,
+      map: puffTexture(), size: 2.6, sizeAttenuation: true, transparent: true, opacity: 0.55, depthWrite: false, vertexColors: true,
     }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
@@ -56,7 +57,8 @@ export class CarSmoke {
     // No car smoking and no puff left in the air (most of the time): nothing to do, nothing sent to the graphics card, no draw.
     if (!this.cars.length && !this._alive) { this.points.visible = false; return; }
     // Each car's share of new puffs this frame, thicker the worse it is.
-    const emit = this.cars.map((c) => ({ c, n: (6 + 16 * Math.min(1, (c.hurt - SMOKE_FROM) / (1 - SMOKE_FROM))) * dt }));
+    // Yours less than anybody's: you are looking through it.
+    const emit = this.cars.map((c) => ({ c, n: (6 + 16 * Math.min(1, (c.hurt - SMOKE_FROM) / (1 - SMOKE_FROM))) * dt * (c.v === this.game.player ? 0.45 : 1) }));
     const pos = this.points.geometry.attributes.position, col = this.points.geometry.attributes.color;
     let n = 0;
     for (const o of this.puffs) {
@@ -78,12 +80,23 @@ export class CarSmoke {
         o.vy = 1.4 + Math.random() * 0.9;
         o.max = o.life = 1.8 + Math.random() * 1.4;
         o.dark = Math.min(1, (e.c.hurt - SMOKE_FROM) / (1 - SMOKE_FROM));
+        // "Smoke, it seems to obscure my view a bit too much when I'm driving": yours thin, and off to one side of the windscreen.
+        o.thin = v === this.game.player && !window.__oldSmoke ? 0.45 : 1;
+        if (o.thin < 1) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          o.vx += -v.forward.z * side * 1.5;
+          o.vz += v.forward.x * side * 1.5;
+          o.vy *= 0.75;
+        }
       }
       if (o.life <= 0) continue;
       pos.setXYZ(n, o.x, o.y, o.z);
       // Grey to near black with the damage, paler as it thins out.
       const age = 1 - o.life / o.max, k = 0.42 - 0.3 * o.dark + 0.35 * age;
-      col.setXYZ(n, k, k, k * 1.02);
+      // Thinned as it comes by the camera: nothing sits across the lens.
+      const cam = this.game.camera.position, near = Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z);
+      const clear = window.__oldSmoke ? 1 : Math.min(1, Math.max(0.08, (near - 4) / 14));
+      col.setXYZW(n, k, k, k * 1.02, (o.thin || 1) * clear);
       n++;
     }
     this._alive = n;

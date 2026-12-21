@@ -112,6 +112,8 @@ import { SkidMarks, LightBars, HazardLights } from './game/effects.js';
 import { session, packCar, AI_ID, SCENE_ID, FLAG } from './net/session.js';
 import { GameAudio } from './game/audio.js';
 import { CarSmoke } from './game/carsmoke.js';
+import { Burnout } from './game/burnout.js';
+import { CarFire } from './game/carfire.js';
 import { ServiceMode } from './game/servicemode.js';
 import { PoliceJobs } from './game/policejobs.js';
 import { PlaneCrash } from './game/planecrash.js';
@@ -679,6 +681,9 @@ class Game {
     // The pad on the police station's roof now, not the garage's (game/garage.js Garages.helipad hides the garage's).
     void this.garage.helipad;
     this.carSmoke = new CarSmoke(this);
+    // Cars alight and blowing up, and their wrecks (game/burnout.js).
+    this.burnout = new Burnout(this);
+    this.carFire = new CarFire(this.scene);
     // The fire engine or the ambulance as yours (game/servicemode.js): after the emergency services, whose station and hospital it uses.
     this.service = this.serviceMode ? new ServiceMode(this, this.serviceMode) : null;
     this.honks = new Honks(this);
@@ -2907,11 +2912,12 @@ class Game {
     return dt;
   }
 
-  /** A police car your car is about to hit hard, or null. */
+  /** A police or civilian car your car is about to hit hard, or null. */
   _aboutToHit(p) {
     let best = null, soonest = SLOW_AHEAD;
     for (const v of this.vehicles) {
-      if (v === p || !v.isPolice || v.removed || v.disabled) continue;
+      // Civilian cars too: "make the crash camera also appear for civilian cars". (`window.__oldSlowCars`: police only.)
+      if (v === p || !(v.isPolice || (v.isTraffic && !window.__oldSlowCars)) || v.removed || v.disabled || v.dormant) continue;
       // Not one on another level: "the crash camera keeps on activating when a police car is underneath" --
       // on Ashfield's motorway, a unit on the street 10 m below read as head-on across the ground.
       if (Math.abs(v.position.y - p.position.y) > 3) continue;
@@ -3336,6 +3342,7 @@ class Game {
     this.lockdown.reset();
     // The fire and whoever was trapped gone, everybody home: a run lost to the TRAPPED or PATIENT gauge (game/servicemode.js) starts clean.
     if (this.emergency && this.emergency.reset && !this.emergency.mirror) this.emergency.reset();
+    if (this.burnout) this.burnout.reset();
     if (this.service) this.service.reset();
     if (this.vehicleLimit > MAX_VEHICLES) this.vehicleLimit = MAX_VEHICLES;
     this.helicopter.reset();
@@ -4573,6 +4580,7 @@ class Game {
       // A guest fire crew's water on the host's fire (ServiceMode._douse): the fire is the host's, so what puts it out is done here.
       if (msg.e === 'douse' && session.isHost) { this._netDouse(msg.k); continue; }
       // Another player's hose: drawn here from their engine or boat (Emergency.otherJets).
+      if (msg.e === 'boom') { if (!session.isHost && this.burnout) this.burnout.netBoom(msg); continue; }
       if (msg.e === 'jet') { if (this.emergency) this.emergency.applyJet(msg.from, msg); continue; }
       // Air support calling a car in. Only the escapee's machine runs the
       // chase, so a pilot's fix is applied here and reaches everybody else
@@ -4825,6 +4833,8 @@ class Game {
         this._openWorldMarker();
         // As police too: the ambulance and the fire engines, and the horns.
         if (this.emergency) this.emergency.update(dt);
+        if (this.burnout) this.burnout.update(dt);
+        if (this.carFire) this.carFire.flush(this.clock);
         // Yours the fire engine or the ambulance: the calls, the hose (game/servicemode.js).
         if (this.service) this.service.update(dt);
         if (this.policeJobs) this.policeJobs.update(dt);
@@ -4851,6 +4861,8 @@ class Game {
         if (this.cornered) this.cornered.update(dt);
         if (this.edgeWarn) this.edgeWarn.update();
         if (this.emergency) this.emergency.update(dt);
+        if (this.burnout) this.burnout.update(dt);
+        if (this.carFire) this.carFire.flush(this.clock);
         // The daily challenge's Fire Crew and Paramedic: yours, here (no open world in a daily).
         if (this.service) this.service.update(dt);
         if (this.honks) this.honks.update(dt);

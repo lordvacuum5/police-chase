@@ -1194,11 +1194,20 @@ export class Vehicle {
     // full, so landing into something is still a crash.
     const dx = _v1.x - this._prevVel.x, dz = _v1.z - this._prevVel.z;
     let dy = _v1.y - this._prevVel.y;
+    // A fall's stop, whole: the landing's share below is for damage, not for what blows a car up (game/burnout.js).
+    const fall = dy > 0 && this._prevVel.y < 0 ? dy : 0;
     if (dy > 0 && this._prevVel.y < 0) dy *= window.__landingShare === undefined ? LANDING_SHARE : window.__landingShare;
     const dv = Math.hypot(dx, dy, dz) + spinStop;
     // A hard one, kept with the way it pushed the car, for the dents (game/dents.js).
     // `edge`: the wall round the map, which costs nothing (takeImpact) and leaves no dent either: "I get visible damage from hitting
     // the edge of the map barrier ... make sure you don't get any damage from it, like visible damage".
+    // The hardest since game/burnout.js last looked. Not what the train carries, nor the map's edge.
+    if ((dv > HIT_KEEP || fall > 8) && !this.carried && Math.abs(this.position.x) <= EDGE_FACE - 6 && Math.abs(this.position.z) <= EDGE_FACE - 6) {
+      const b = this.bigHit || (this.bigHit = { dv: 0, fall: 0 });
+      // (The ground's own knocks count for no more than they do as damage, but for a fall.)
+      b.dv = Math.max(b.dv, this._onlyGround() ? dv * GROUND_SHARE : dv);
+      b.fall = Math.max(b.fall, fall);
+    }
     if (dv > HIT_KEEP) {
       const edge = Math.abs(this.position.x) > EDGE_FACE - 6 || Math.abs(this.position.z) > EDGE_FACE - 6;
       this.lastHit = { x: dx, y: dy, z: dz, dv, ground: this._onlyGround(), edge, at: performance.now() };

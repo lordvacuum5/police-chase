@@ -189,19 +189,23 @@ export class Heat {
     this.lastEvent = reason;
   }
 
+  /**
+   * A police car wrecked beside you at one star is two, there and then: "if I'm on to level 1 and I wreck a police car, instant
+   * bump up ... to level 2". Each car once, whether it was disabled or blown up (game/burnout.js).
+   */
+  wrecked(v) {
+    if (this._done.has(v)) return;
+    this._done.add(v);
+    const p = this.game.player;
+    if (this.value > 0 && this.tier < 2 && p && v !== p && v.position.distanceTo(p.position) < 25) {
+      this.bump(2 - this.value, 'wrecking a police car');
+    }
+  }
+
   update(dt, player, dispatcher) {
     const k = dispatcher.knowledge;
 
-    // A police car wrecked beside you at one star is two, there and then: "if I'm on to level 1 and I wreck a police car, instant
-    // bump up ... to level 2". Each car once.
-    for (const u of dispatcher.units || []) {
-      const v = u.vehicle;
-      if (!v || !v.disabled || this._done.has(v)) continue;
-      this._done.add(v);
-      if (this.value > 0 && this.tier < 2 && player === this.game.player && u.distanceTo(player.position) < 25) {
-        this.bump(2 - this.value, 'wrecking a police car');
-      }
-    }
+    for (const v of this.game.vehicles) if (v.isPolice && v.disabled) this.wrecked(v);
 
     if (this.value > 0) {
       if (k.seen) {
