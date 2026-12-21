@@ -834,12 +834,57 @@ export class Boats {
     return true;
   }
 
+  /** Something standing in the water at (x, z): a pier's deck or leg, a hull on its mooring; not a bridge overhead. */
+  _solidAt(x, z, lv) {
+    return !!raycast(this.game.world, { x, y: lv + 3.5, z }, { x: 0, y: -1, z: 0 }, 4, AI_SOLID, null);
+  }
+
+  /** Open water the whole straight way from a to b, but for the last few metres (the one there is in it). */
+  _lineOpen(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+    for (let s = 8; s < d - 12; s += 8) {
+      const x = a.x + (dx / d) * s, z = a.z + (dz / d) * s, lv = this.map.waterAt(x, z);
+      if (lv === null || this.ground(x, z) > lv - 0.9 || this._solidAt(x, z, lv)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Where the police boat steers for: "the police boats, because their routing system is kind of bad". It drove straight at you, and
+   * swung off a little for land within 26 m: round a headland, a pier or the harbour wall it had no way. With open water between, you,
+   * led a little; else the way round (_waterPath), looked for again every 2 s, making for the furthest point of it in a clear line.
+   */
+  _policeWay(v, p, dt) {
+    this._wayT = (this._wayT || 0) - dt;
+    if (this._wayT <= 0 || !this._way) {
+      this._wayT = 0.5;
+      const lead = Math.min(2, dist2(v.position.x, v.position.z, p.position.x, p.position.z) / 40);
+      const led = { x: p.position.x + p.linvel.x * lead, z: p.position.z + p.linvel.z * lead };
+      if (this._lineOpen(v.position, led)) { this._way = led; this._route = null; }
+      else if (this._lineOpen(v.position, p.position)) { this._way = { x: p.position.x, z: p.position.z }; this._route = null; }
+      else {
+        if (!this._route || (this._routeAge = (this._routeAge || 0) + 0.5) > 2) { this._route = this._waterPath(v.position, p.position); this._routeAge = 0; }
+        const r = this._route;
+        if (!r) this._way = p.position;
+        else {
+          let near = 0, nd = Infinity;
+          for (let i = 0; i < r.length; i++) { const q = dist2(r[i].x, r[i].z, v.position.x, v.position.z); if (q < nd) { nd = q; near = i; } }
+          let at = Math.min(r.length - 1, near + 1);
+          while (at + 1 < r.length && at < near + 14 && this._lineOpen(v.position, r[at + 1])) at++;
+          this._way = r[at];
+        }
+      }
+    }
+    return this._way;
+  }
+
   _chase(dt, afloat) {
     const g = this.game, v = this.police, p = g.player;
     const dx = p.position.x - v.position.x, dz = p.position.z - v.position.z, d = Math.hypot(dx, dz);
     // Steer at you, and off the land: of three lines ahead, the one with water furthest along it nearest your way.
-    // Round a river's bends by the river (world/citygen.js waterWay).
-    const way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, p.position.x, p.position.z) : p.position;
+    // Round a river's bends by the river (world/citygen.js waterWay); else by the way round, where the straight line is not open water.
+    const way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, p.position.x, p.position.z)
+      : window.__oldBoatRoute ? p.position : this._policeWay(v, p, dt);
     const want = Math.atan2(way.x - v.position.x, way.z - v.position.z), now = Math.atan2(v.forward.x, v.forward.z);
     let aim = want, bestClear = -1;
     for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
@@ -847,7 +892,7 @@ export class Boats {
       let clear = 0;
       for (let s = 6; s <= LOOK; s += 5) {
         const x = v.position.x + Math.sin(a) * s, z = v.position.z + Math.cos(a) * s, lv = this.map.waterAt(x, z);
-        if (lv === null || this.ground(x, z) > lv - 0.9) break;
+        if (lv === null || this.ground(x, z) > lv - 0.9 || (!window.__oldBoatRoute && d > 20 && this._solidAt(x, z, lv))) break;
         clear = s;
       }
       if (clear > bestClear + 4) { bestClear = clear; aim = a; }

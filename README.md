@@ -13776,3 +13776,10 @@ interceptor... they should deploy from there."* Three at the station, nose out, 
 (`game/stationcars.js`). *"The car park at the train station... has a bit of a dip."* Station Road pulled its mouth down 0.9 m; level
 now (`levelStationParks`).
 
+## The police boat's way (2026-12-21)
+
+*"The police boats, because their routing system is kind of bad."* It drove at you and swung off for land within 26 m. Now, with
+open water between, it goes for you, led a little; else round by `_waterPath`. `tests/policeboat.js`, Saltmouth, 8 pairs with no
+straight line, seconds to within 15 m: before 20, 33, 29, 24, never, 32, 16, 47; now 19, 19, 28, 24, 11, 23, 11, 23.
+`window.__oldBoatRoute`.
+
