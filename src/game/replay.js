@@ -204,7 +204,7 @@ export class Replay {
     const yaw = this.orbit + (cam ? cam.lookYaw : 0), up = CAM_UP + (cam ? Math.sin(cam.lookPitch) * CAM_OUT : 0);
     camera.position.set(c.x + Math.sin(yaw) * CAM_OUT, c.y + up, c.z + Math.cos(yaw) * CAM_OUT);
     const h = this.game.sim && this.game.sim.heightAt;
-    if (h) camera.position.y = Math.max(camera.position.y, h(camera.position.x, camera.position.z) + 1.2);
+    if (h) camera.position.y = Math.max(camera.position.y, h(camera.position.x, camera.position.z, c.y) + 1.2);
     camera.up.set(0, 1, 0);
     camera.lookAt(c.x, c.y + 0.6, c.z);
     if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }

@@ -754,7 +754,11 @@ class Game {
     this.camera3.groundAt = (x, z) => {
       const map = this.world && this.world.__map;
       if (map && map.bedAt && afloat()) return Math.max(map.bedAt(x, z), map.waterAt(x, z) ?? -Infinity);
-      return this.sim.heightAt ? this.sim.heightAt(x, z) : this.groundAt(x, z);
+      return this.sim.heightAt ? this.sim.heightAt(x, z, this.player && this.player.position.y) : this.groundAt(x, z);
+    };
+    this.camera3.holdIn = (p) => {
+      const map = this.world && this.world.__map;
+      if (map && map.mineHold && this.player) map.mineHold(p, this.player.position);
     };
     this.camera3.roofAt = (x, z) => {
       const map = this.world && this.world.__map;
@@ -1824,7 +1828,7 @@ class Game {
    */
   _tippedLift(v, up) {
     const p = v.view.position, q = v.view.quaternion, s = v.spec, d = s.dims;
-    const ground = this.sim.heightAt(p.x, p.z);
+    const ground = this.sim.heightAt(p.x, p.z, p.y);
     let low = Infinity;
     const cy = s.colliderY === undefined ? 0.1 : s.colliderY, cz = s.colliderZ || 0;
     for (let i = 0; i < 8; i++) {
@@ -1850,7 +1854,8 @@ class Game {
    * ground or the wheels" (tests/jumpoff.js).
    */
   _landedLift(v, wheels = v.view.quaternion) {
-    const H = this.sim.heightAt, p = v.view.position, q = v.view.quaternion, s = v.spec, d = s.dims;
+    const at = this.sim.heightAt, p = v.view.position, q = v.view.quaternion, s = v.spec, d = s.dims;
+    const H = at && ((x, z) => at(x, z, p.y));
     if (!H || p.y - H(p.x, p.z) > 1.6) return 0;
     let lift = 0;
     const cy = (s.colliderY === undefined ? 0.1 : s.colliderY) - d.h * 0.5, cz = s.colliderZ || 0;
@@ -2961,7 +2966,7 @@ class Game {
     }
     const h = this.sim && this.sim.heightAt;
     if (h) {
-      const floor = h(cam.position.x, cam.position.z) + 0.6;
+      const floor = h(cam.position.x, cam.position.z, my) + 0.6;
       if (cam.position.y < floor) { cam.position.y = floor; cam.lookAt(mx, my + 0.5, mz); }
     }
     cam.up.set(0, 1, 0);

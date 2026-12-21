@@ -324,7 +324,7 @@ export class Heat {
   /** On top of a building, or up off the ground against one with no wheel down. */
   _strandedNow(player) {
     const g = this.game, w = g.world, p = player.position;
-    const ground = g.sim && g.sim.heightAt ? g.sim.heightAt(p.x, p.z) : 0;
+    const ground = g.sim && g.sim.heightAt ? g.sim.heightAt(p.x, p.z, p.y) : 0;
     const solid = (c) => {
       const m = c && c.collisionGroups ? (c.collisionGroups() >>> 16) : 0;
       // A building, and not a quarry rock (RAMP) or a hedge with a wall in it (HEDGE): those are driven on.
@@ -356,6 +356,8 @@ export class Heat {
       }
     }
     if (!near) return false;
+    const m = this.game.world && this.game.world.__map;
+    if (m && m.inMine && m.inMine(p.x, p.z, p.y)) return false;
     _boxO.x = p.x; _boxO.y = p.y + 0.3; _boxO.z = p.z;
     let boxed = false;
     const seen = [];

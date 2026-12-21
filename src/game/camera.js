@@ -486,6 +486,8 @@ export class ChaseCamera {
   _aboveGround(p, clear) {
     const at = this.groundAt;
     if (!at) return;
+    // Down a mine: in with the car (`holdIn`, Game).
+    if (this.holdIn) this.holdIn(p);
     let g = at(p.x, p.z);
     for (const [ox, oz] of CLEAR_RING) g = Math.max(g, at(p.x + ox, p.z + oz));
     // Under a bridge, in a boat: below its deck (`roofAt`, Game: null where there is none, or you are not under one).

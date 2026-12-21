@@ -13783,3 +13783,23 @@ open water between, it goes for you, led a little; else round by `_waterPath`. `
 straight line, seconds to within 15 m: before 20, 33, 29, 24, never, 32, 16, 47; now 19, 19, 28, 24, 11, 23, 11, 23.
 `window.__oldBoatRoute`.
 
+
+## The old mine under the Black Carn (2026-12-21)
+
+*"I want there to be a shaft going down with a little danger sort of symbol, really tight, barely lit. And just have a massive tunnel
+system underneath the mountain ... and have multiple openings."* `src/world/mine.js`, Saltmouth only: two mouths at the west foot
+(about -250, -560 and -250, -745) and one on the Kilnworth side (515, -545), runs 5.4 m wide dropping to 54 m, two caverns, a dead
+end, a bulb every 27 m. Police do not follow (no road goes in), and being down there does not count as cornered.
+
+What it took, all measured with `tests/mine.js` (every route driven both ways):
+
+* The runs go 160 m under the Gap Road. Cutting the height grid for them sagged the road's tarmac down into the mine, so after the
+  collider is made the grid is put back to the mountain, and only something far below it is given the mine's floor
+  (`heightAt(x, z, y)`, the camera, the crash camera, the heat's stranded test).
+* A cut 3.6 m wider than the walls tilted the car on diagonal runs (a 4 m cell's far corner was still mountain): 5.8 m.
+* Floors are level into every join; sloped to the node, the cavern's floor and the run's differed and the car sank into it.
+* Sharp turns in the caverns: a follower got through 5 of 10 waypoints of one route; wider caverns and two runs re-joined away
+  from the first cavern, all four routes complete with 0-1 touches.
+* Underground the sky and the terrain are not drawn and the background is black, so no join shows daylight.
+
+`window.__noMine` for none.

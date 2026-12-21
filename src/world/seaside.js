@@ -8,6 +8,7 @@
 // American stuff, they're all very big, but I want to have like tight little alleyways." And: "I want the map to be like probably as
 // big as the US map ... Just lots of cool little stuff ... I want to focus on the like kind of the naturalness of it all."
 
+import { planMine } from './mine.js';
 import * as THREE from 'three';
 import { chunkMesh } from './chunks.js';
 import { groundDetail } from './groundtex.js';
@@ -153,6 +154,9 @@ export function buildSeaside(sim, scene, seed = 61724) {
     const open = [k0 > 0, k1 < railPts.length - 1], tight = open[0] && open[1];
     bores.push(new Bore(pts, ys, { half: tight ? TIGHT_WALL : RAIL_WALL, roof: tight ? TIGHT_ROOF : RAIL_ROOF, slot: RAIL_SLOT, kind: 'rail', open, tight }));
   }
+  // The old mine under the Carn (world/mine.js): dug with them. `window.__noMine` for none.
+  const mine = typeof window !== 'undefined' && window.__noMine ? [] : planMine();
+  bores.push(...mine);
   ctx.bores = bores;
   const railBores = bores.filter((b) => b.kind === 'rail');
   const inRailBore = (x, z) => railBores.some((b) => b.contains(x, z, b.slot));
@@ -213,6 +217,15 @@ export function buildSeaside(sim, scene, seed = 61724) {
   addHeightfield(sim.world, hgrid);
   // And a net over each tunnel, as the heightfield is under everything else: a car on the mountain over one is held up by it.
   for (const b of bores) addLid(sim.world, b, visual, mark);
+  // The mine runs deep under the Gap Road and the mountain's face. The collider above is cut for it; everyone who asks how high
+  // the ground is gets the mountain again (the road's tarmac sagged 140 m down into it), and only something down there the floor.
+  const floorH = mine.length ? Float32Array.from(hgrid.H) : null;
+  for (const b of mine) for (const k of b.keep.keys()) hgrid.H[k] = V[k];
+  const under = (x, z, y) => {
+    if (!floorH || y === undefined) return null;
+    const f = gridAt(hgrid.n, hgrid.half, hgrid.step, floorH, x, z), g = hgrid.at(x, z);
+    return g - f > 2 && y < (g + f) * 0.5 && y < f + 9 ? f : null;
+  };
 
   // ---------------------------------------------------------------- the harbour's arms and the pier: ground over the sea
   const harbour = planHarbour(ctx, hgrid);
@@ -250,10 +263,12 @@ export function buildSeaside(sim, scene, seed = 61724) {
   for (const y of ctx.works.yards) paintDisc(surface, y.x, y.z, y.r, SURF_PAVED);
   ctx.surfAt = makeSurfaceAt(surface);
   const kerbAt = makeHeightAt(surface, PAVE_OVER, ROAD_OVER);
-  const heightAt = (x, z) => at(x, z) + kerbAt(x, z);
+  const heightAt = (x, z, y) => under(x, z, y) ?? at(x, z) + kerbAt(x, z);
   // For something at height `y`: on the mountain over a tunnel, the mountain, not the road in the tunnel under it; well under the
   // pier or a harbour arm, the sea floor.
   const heightAtY = (x, z, y) => {
+    const low = under(x, z, y);
+    if (low !== null) return low;
     const dk = deckAt(x, z), g = hgrid.at(x, z);
     if (dk > -Infinity && y < dk - 1.4) return g;
     const v = visual.at(x, z);
@@ -285,7 +300,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   meshes.push(buildPavements(ctx));
   ctx.placed = new Placed();
   TM.tunnels = performance.now();
-  for (const b of bores) meshes.push(...b.build(sim.world, visual));
+  for (const b of bores) meshes.push(...b.build(sim.world, visual, mine));
   TM.town = performance.now();
   meshes.push(...buildHarbour(ctx));
   meshes.push(...buildSeafront(ctx));
@@ -314,7 +329,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
     railway.addTube(L.near(a.x, a.z).s - 7, L.near(z.x, z.z).s + 7, b.half);
   }
   ctx.buildMs = Math.round(performance.now() - T0);
-  const dark = new TunnelDark(bores.filter((b) => b.kind === 'road' || b.tight));
+  const dark = new TunnelDark(bores.filter((b) => b.kind === 'road' || b.kind === 'mine' || b.tight));
 
   // The minimap's water: the bay's shore and the foot of the cliffs south from it, and the reservoir.
   const seaPoly = [];
@@ -397,6 +412,24 @@ export function buildSeaside(sim, scene, seed = 61724) {
       if (!b.contains(x, z, b.half + 1)) return false;
       return y < b.near(x, z).y + b.roof;
     }),
+    /** Down the old mine (world/mine.js): nobody climbs after you there, and it is not being wedged in. */
+    inMine: (x, z, y) => mine.some((b) => b.contains(x, z, b.half + 1) && y < b.near(x, z).y + b.roof + 1),
+    /** The camera kept in with a car down there: under the roof, between the walls (game/camera.js). */
+    mineHold: (p, car) => {
+      if (under(car.x, car.z, car.y) === null) return;
+      let best = null, out = Infinity;
+      for (const b of mine) {
+        const q = b.near(p.x, p.z);
+        if (q.d - b.half < out) { out = q.d - b.half; best = [b, q]; }
+      }
+      const [b, q] = best, a = b.pts[0];
+      p.y = Math.min(p.y, q.y + b.roof - 0.7);
+      if (out > -0.5 && q.d > 0.01) {
+        const cx = a.x + b.d.x * q.s, cz = a.z + b.d.z * q.s, k = (b.half - 0.5) / q.d;
+        p.x = cx + (p.x - cx) * k;
+        p.z = cz + (p.z - cz) * k;
+      }
+    },
     // For the rigs (tests/seaside.js, tests/boats.js).
     arms: harbour.arms.map((a) => a.pts.map((q, k) => ({ x: q.x, z: q.z, y: a.top[k] }))),
     bores: bores.map((b) => ({ kind: b.kind, a: [Math.round(b.pts[0].x), Math.round(b.pts[0].z)], b: [Math.round(b.pts[b.pts.length - 1].x), Math.round(b.pts[b.pts.length - 1].z)], len: Math.round(b.len), y: [Math.round(b.ys[0]), Math.round(b.ys[b.ys.length - 1])] })),
@@ -970,7 +1003,7 @@ class TunnelDark {
       if (p.x < B.x0 - 10 || p.x > B.x1 + 10 || p.z < B.z0 - 10 || p.z > B.z1 + 10) continue;
       const q = b.near(p.x, p.z);
       if (q.end || q.d > b.half + 1 || p.y > q.y + b.roof + 1) continue;
-      inside = Math.max(inside, clamp(Math.min(q.s, b.len - q.s) / 25, 0, 1));
+      inside = Math.max(inside, b.depth ? b.depth(q) : clamp(Math.min(q.s, b.len - q.s) / 25, 0, 1));
     }
     const hemi = this.hemiLight || (this.hemiLight = game.scene.children.find((o) => o.isHemisphereLight));
     if (this.k >= 0.999 && inside === 0) {
@@ -979,6 +1012,14 @@ class TunnelDark {
       this.sun = game.sun.intensity;
       this.hemi = hemi ? hemi.intensity : null;
       return;
+    }
+    // Down the mine, black wherever rock does not quite meet: no sky, no far hills through a join.
+    const deep = this.bores.some((b) => b.kind === 'mine' && b.contains(p.x, p.z, b.half + 1) && p.y < b.near(p.x, p.z).y + b.roof + 1
+      && b.depth(b.near(p.x, p.z)) > 0.5);
+    if (deep !== !!this.hid) {
+      this.hid = deep;
+      for (const n of ['sky', 'terrain']) { const o = game.scene.getObjectByName(n); if (o) o.visible = !deep; }
+      if (deep) { this.bg = game.scene.background; game.scene.background = new THREE.Color(0x050404); } else game.scene.background = this.bg;
     }
     const want = 1 - 0.82 * inside;
     this.k += (want - this.k) * 0.12;

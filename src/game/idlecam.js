@@ -75,7 +75,9 @@ export class IdleCam {
     // starts (or the run is over), it is as if you had touched it: back behind the car, the HUD and the BUSTED screen in view, and
     // another minute before it wanders again. Before, it went on flying over the arrest, and on a phone there was no way out of it.
     if (g.outcome || (g.heat && g.heat.bustTimer > 0)) this.lastInput = performance.now();
-    const allowed = p && !g.paused && !g.daily && !window.__noIdleCam && !document.hidden;
+    const allowed = p && !g.paused && !g.daily && !window.__noIdleCam && !document.hidden
+      // Not down the mine: its views are of the sky over it.
+      && !(g.world && g.world.__map && g.world.__map.inMine && g.world.__map.inMine(p.position.x, p.position.z, p.position.y));
     const idle = (performance.now() - this.lastInput) / 1000;
     if (this.active && (idle < 0.5 || !allowed)) { this._stop(); return; }
     if (!this.active) {

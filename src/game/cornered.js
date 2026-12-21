@@ -48,6 +48,8 @@ export class Cornered {
   /** Out of reach of every police car where you are now. */
   unreachable() {
     const g = this.game, p = g.player, x = p.position.x, y = p.position.y, z = p.position.z;
+    const m = g.world && g.world.__map;
+    if (m && m.inMine && m.inMine(x, z, y)) return false;
     if (!this._benched(x, y, z)) {
       // Only on the mountain itself: a wooded hill is not one. "It shouldn't activate through there because it's just some hills ...
       // It's only on the massive mountain bit. At the if you're on a ledge or whatever." (`window.__oldCornered`.)
