@@ -3398,7 +3398,9 @@ class Game {
     // rather than swallowed.
     // Watching the replay, the game holds still: nothing is simulated to play it (game/replay.js).
     const replaying = this.replay.playing && this.replay.advance(dt);
-    if (!this.paused && !replaying) {
+    // Never held in a shared game: the others are still playing, and a car that sends nothing is taken off their screens after
+    // five seconds (Session.prune). "When you're on multiplayer, you go into the customization menu. It makes your car vanish."
+    if ((!this.paused || (session.active && !window.__oldNetPause)) && !replaying) {
       try {
         this._update(dt);
       } catch (e) {
