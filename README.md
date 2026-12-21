@@ -13763,3 +13763,16 @@ So one car was already near what the road allows: 1-2 s gained. In a whole chase
 2 of 15 reached you and 5 stood still on the hairpins with no route, in the way. Now a unit stood so for 4 s comes after you
 (`window.__oldIdle`). One run since (`tests/carnchase.js`): none stuck, busted. Not a proof: it happened in some runs and not others.
 
+## The police station, resets in a shared game, and the station car park (2026-12-21)
+
+*"Every time he should load in, he should always be at the police station... if the person hosting the game presses R or restarts
+the game, the other person's car should always reset... His damage didn't reset."* A police guest starts in a station bay, not two
+streets from the suspect; the host's R or restart mends their car and puts it back (`_netResetMine`). *"I also kept on seeing
+civilian cars spawn in front of me. Maybe when he was far away."* "Too far to see in the fog" was measured from the one player the
+car was made near; now from everybody. *"The computer controlled one should always take off from the police station helipad... have
+it go back and actually land on top."* It does, at 75 m/s over the extra distance, and the refuel clock runs as before, so wanted
+level 5 is no easier (on Saltmouth: there in 8 s from 600 m, back and down in 12 s). *"More police cars... one really fast
+interceptor... they should deploy from there."* Three at the station, nose out, one an interceptor; wanted within 300 m they turn out
+(`game/stationcars.js`). *"The car park at the train station... has a bit of a dip."* Station Road pulled its mouth down 0.9 m; level
+now (`levelStationParks`).
+

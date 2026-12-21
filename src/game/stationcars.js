@@ -11,9 +11,19 @@
 
 import { dist2 } from '../util/math.js';
 import { session } from '../net/session.js';
+import { Officer } from '../ai/officer.js';
+import { SKILL } from '../ai/driver.js';
 
-/** The bays, in the station's frame (u along the road, v in from it): game/landmarks.js marks them. The car's middle this far in. */
-const BAYS = [-14.5, -11.5];
+/**
+ * The bays, in the station's frame (u along the road, v in from it): game/landmarks.js marks them. The car's middle this far in.
+ * "At the police station, there should be more police cars. Even maybe one really fast interceptor, and I think that if you're near the
+ * police station, they should deploy from there." Three now, nose out, the third an interceptor, and they turn out after you.
+ */
+const BAYS = [[-14.5, 'patrol'], [-11.5, 'patrol'], [-8.5, 'interceptor']];
+/** Wanted this near the station, m, they turn out, one every so often, s. New ones are there again after this long, unwanted and unseen. */
+const DEPLOY_NEAR = 300;
+const DEPLOY_EVERY = 2.5;
+const RESTOCK = 60;
 const BAY_V = 3.6;
 /** You knocking one this hard, m/s, the gap between the cars under this, m: you rammed it. */
 const RAM_HIT = 3;
@@ -30,25 +40,55 @@ export class StationCars {
     if (!st || !st.site || game.daily || game.runner || (session && session.active) || window.__noStationCars) return;
     this.station = st;
     const s = st.site;
-    // Nose in, towards the building.
-    const heading = Math.atan2(s.nx, s.nz);
-    for (const u of BAYS) {
+    // Nose out, ready to go.
+    const heading = Math.atan2(-s.nx, -s.nz);
+    for (const [u, kind] of BAYS) {
       const w = st.toWorld(u, -st.D * 0.5 + BAY_V);
-      const y = game.groundAt ? game.groundAt(w.x, w.z) : 0;
-      const v = game.createVehicle('patrol', 'patrol', { x: w.x, y: y + 0.95, z: w.z }, heading, { police: true, spawn: true });
-      if (!v) continue;
-      v.stationCar = true;
-      v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
-      this.cars.push({ v, home: { x: w.x, z: w.z, heading }, away: 0 });
+      const c = { v: null, kind, home: { x: w.x, z: w.z, heading }, away: 0, gone: 0 };
+      this._park(c);
+      if (c.v) this.cars.push(c);
     }
+    this._next = 0;
+  }
+
+  _park(c) {
+    const g = this.game, y = g.groundAt ? g.groundAt(c.home.x, c.home.z) : 0;
+    const v = g.createVehicle(c.kind, c.kind, { x: c.home.x, y: y + 0.95, z: c.home.z }, c.home.heading, { police: true, spawn: true });
+    if (!v) return;
+    v.stationCar = true;
+    v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
+    c.v = v;
+    c.away = 0;
+  }
+
+  /** Wanted near the station: the next car out of its bay and into the chase. */
+  _deploy(dt) {
+    const g = this.game, p = g.player, st = this.station;
+    this._next -= dt;
+    if (window.__oldStationCars || this._next > 0 || !p || p.isPolice || g.outcome || !(g.heat && g.heat.value >= 1) || !g.dispatcher) return;
+    const s = st.site;
+    if (dist2(p.position.x, p.position.z, s.cx, s.cz) > DEPLOY_NEAR) return;
+    const c = this.cars.find((k) => k.v && !k.v.removed && !k.v.disabled && dist2(k.v.position.x, k.v.position.z, k.home.x, k.home.z) <= MOVED);
+    if (!c) return;
+    this._next = DEPLOY_EVERY;
+    c.v.stationCar = false;
+    g.dispatcher.adopt(new Officer(g, c.v, { skill: c.kind === 'interceptor' ? SKILL.pursuit : SKILL.advanced, kind: c.kind }));
+    c.v = null;
+    c.gone = 0;
   }
 
   update(dt) {
     if (!this.cars.length) return;
     const g = this.game, p = g.player;
+    this._deploy(dt);
     for (const c of this.cars) {
       const v = c.v;
-      if (v.removed) continue;
+      if (!v || v.removed) {
+        // Gone out (or cleared away): another in its bay later, when nobody is wanted and nobody is looking.
+        if (!(g.heat && g.heat.value > 0)) c.gone += dt;
+        if (c.gone > RESTOCK && !(g.seenByAnyone && g.seenByAnyone(c.home))) { c.gone = 0; this._park(c); }
+        continue;
+      }
       v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 });
       // Back in its bay once it has been shoved out and nobody is there to see it go.
       if (dist2(v.position.x, v.position.z, c.home.x, c.home.z) > MOVED) {
@@ -70,7 +110,7 @@ export class StationCars {
     if (h.ground || h.edge || !(h.dv > RAM_HIT)) return;
     for (const c of this.cars) {
       const v = c.v;
-      if (v.removed) continue;
+      if (!v || v.removed) continue;
       const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
       if (gap < RAM_GAP) { if (g.crashes && g.crashes.policeHit) g.crashes.policeHit(v, this.station); break; }
     }

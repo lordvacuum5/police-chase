@@ -494,12 +494,15 @@ export class Traffic {
       // Ahead along a raised road is in view whatever the barrier says: it hides the road, not a car over it.
       const open = up && n.elevated && me && (n.x - w.x) * me.x + (n.z - w.z) * me.z > 0;
       if (open && d < FOG_HID * g.scene.fog.far) continue;
-      const hazy = map.trafficFar ? d > FOG_HID * g.scene.fog.far : n.elevated && d > DECK_HAZE;
+      // Hidden by the fog from everybody playing, not only from the one it is being made near: with the other player far off, a car
+      // "too far to see" from them came out right in front of you. "I also kept on seeing civilian cars spawn in front of me."
+      const from = window.__oldHazy ? d : g.watcherDistance(place.position);
+      const hazy = map.trafficFar ? d > FOG_HID * g.scene.fog.far && from > FOG_HID * g.scene.fog.far : n.elevated && d > DECK_HAZE && from > DECK_HAZE;
       // From a helicopter that is most of the map, so nothing ever came: "when I'm the
       // helicopter ... there's literally no traffic spawns." From up there a car coming on
       // to a road SKY_CLEAR off is a dot nobody is watching appear.
       const flying = g.player && g.player.isAircraft;
-      if (flying ? dist2(place.position.x, place.position.z, w.x, w.z) < SKY_CLEAR : (!hazy && g.seenByAnyone(place.position))) continue;
+      if (flying ? (dist2(place.position.x, place.position.z, w.x, w.z) < SKY_CLEAR || g.nearHuman(place.position)) : (!hazy && g.seenByAnyone(place.position))) continue;
       const id = `t${++this._made}`;
       const kind = KINDS[Math.floor(g.rng() * KINDS.length)];
       const v = g.createVehicle(kind, kind, place.position, place.heading, {

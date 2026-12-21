@@ -99,6 +99,9 @@ const TOP_SPEED = 78;
  */
 const LEAD = 34;
 
+/** To and from the police station, m/s; and how high its middle sits over the roof pad, m. */
+const FERRY_SPEED = 75, PAD_SIT = 1.5;
+
 /** Nominal beam length; the cone is scaled from this to reach the ground. */
 const BEAM_LEN = 100;
 
@@ -203,7 +206,15 @@ export class Helicopter {
     // when that is no further from you than where it would have come in from, so it is never later over you for it: "don't make wanted
     // level 5 any easier". `window.__oldPad` for before.
     const pad = !window.__oldPad && this.game.garage && this.game.garage.helipad;
-    if (pad && Math.hypot(pad.x - target.position.x, pad.z - target.position.z) <= from) this.pos.set(pad.x, pad.y + 1.5, pad.z);
+    // Always now: "the computer controlled one should always take off from the police station helipad". From further off than it came
+    // in from before, it flies the difference at FERRY_SPEED, so it is no later over you (`this._hurry`).
+    this._hurry = 0;
+    if (pad) {
+      // Sat on the pad already (flown back to refuel): from there as it is.
+      if (!this.ferry) this.pos.set(pad.x, pad.y + PAD_SIT, pad.z);
+      if (Math.hypot(pad.x - target.position.x, pad.z - target.position.z) > from) this._hurry = from;
+    }
+    this.ferry = null;
     this.vel.set(0, 0, 0);
     this.game.say('heli-up', [
       'India 99, airborne, en route.',
@@ -239,12 +250,49 @@ export class Helicopter {
     this._syncMesh();
   }
 
+  /**
+   * Flying home to the police station's roof and sat on it: "when the police helicopter says I'm going back to refuel, actually have
+   * it refuel at the police station ... actually land on top of the police station roof". It sees nothing on the way (not `active`);
+   * the refuel clock runs from when it broke off, as before, so it is up again no later.
+   */
+  _ferry(dt) {
+    const pad = this.game.garage && this.game.garage.helipad;
+    if (!pad || !this.mesh) { this._stow(); return; }
+    const dx = pad.x - this.pos.x, dz = pad.z - this.pos.z, d = Math.hypot(dx, dz);
+    const down = this.ferry === 'down';
+    if (!down) {
+      const sp = Math.min(FERRY_SPEED, 4 + d * 0.5);
+      const k = Math.min(1, (sp * dt) / (d || 1));
+      this.pos.x += dx * k;
+      this.pos.z += dz * k;
+      // Up at height till it is nearly there, then down on to it.
+      const high = d > 60 ? ALTITUDE + (this.game.groundAt ? this.game.groundAt(this.pos.x, this.pos.z) : 0) : pad.y + PAD_SIT + d * 0.4;
+      this.pos.y = damp(this.pos.y, high, d > 60 ? 1.2 : 2.5, dt);
+      if (d > 2) this.heading = Math.atan2(dx, dz);
+      this.roll = damp(this.roll, 0, 3, dt);
+      if (d < 0.5 && Math.abs(this.pos.y - (pad.y + PAD_SIT)) < 0.3) { this.ferry = 'down'; this._sat = 0; this.pos.set(pad.x, pad.y + PAD_SIT, pad.z); }
+    } else this._sat += dt;
+    // Rotors winding down on the roof.
+    this.rotor += dt * (down ? Math.max(4, 34 - this._sat * 8) : 34);
+    this.vel.set(0, 0, 0);
+    this._syncMesh();
+    // Put away once it has sat there, nobody wants it and nobody is looking.
+    if (down && this.refuelTimer <= 0 && this._sat > 30 && !(this.game.seenByAnyone && this.game.seenByAnyone(this.pos))) this._stow();
+  }
+
+  _stow() {
+    this.ferry = null;
+    if (this.mesh) this.game.scene.remove(this.mesh);
+  }
+
   stand_down(why) {
     if (!this.active) return;
     this.active = false;
     if (this.light) this.light.intensity = 0;
+    const home = !window.__oldFerry && why !== 'reset' && this.game.garage && this.game.garage.helipad;
+    if (home) this.ferry = 'home';
     if (this.mesh) {
-      this.game.scene.remove(this.mesh);
+      if (!home) this.game.scene.remove(this.mesh);
       this.game.scene.remove(this.mesh.userData.beam);
       this.game.scene.remove(this.mesh.userData.pool);
     }
@@ -275,7 +323,7 @@ export class Helicopter {
     if (surveying || !target) target = { position: { x: sv ? sv.x : 0, y: 0, z: sv ? sv.z : 0 }, forward: { x: 0, z: 1 }, linvel: { x: 0, y: 0, z: 0 }, speed: 0 };
     if (this.wanted && !this.active) this.launch(target);
     else if (!this.wanted && this.active) this.stand_down();
-    if (!this.active) return;
+    if (!this.active) { if (this.ferry) this._ferry(dt); return; }
 
     // Burn fuel, and go home when it runs low. Warned on the radio first, so
     // the window is something you can hear coming and use.
@@ -324,10 +372,11 @@ export class Helicopter {
     // it read as flying rather than sliding along a rail.
     const dx = wantX - this.pos.x, dz = wantZ - this.pos.z;
     const dist = Math.hypot(dx, dz) || 1;
-    const want = Math.min(TOP_SPEED, dist * 0.85);
+    if (this._hurry && dist < this._hurry) this._hurry = 0;
+    const want = this._hurry ? FERRY_SPEED : Math.min(TOP_SPEED, dist * 0.85);
     const ax = (dx / dist) * want - this.vel.x;
     const az = (dz / dist) * want - this.vel.z;
-    const accel = 9.5;
+    const accel = this._hurry ? 45 : 9.5;
     this.vel.x += clamp(ax, -accel, accel) * dt;
     this.vel.z += clamp(az, -accel, accel) * dt;
 
@@ -610,7 +659,9 @@ export class Helicopter {
   }
 
   reset() {
-    this.stand_down();
+    this.stand_down('reset');
+    this._stow();
+    this._hurry = 0;
   }
 }
 

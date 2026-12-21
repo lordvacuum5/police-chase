@@ -1416,10 +1416,16 @@ class Game {
   _policeBay() {
     const p = this.player, st = this.landmarks && this.landmarks.police;
     if (!p || !p.isPolice || !p.humanDriven || p.isAircraft || !st || !st.site || this.daily || window.__oldPoliceStart) return;
-    const bays = [-8.5, -5.5, -2.5, 0.5, 3.5, 6.5];
+    const bays = [-5.5, -2.5, 0.5, 3.5, 6.5];
     let h = 0;
     for (const ch of String((session.active && session.id) || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const s = st.site, w = st.toWorld(bays[h % bays.length], -st.D * 0.5 + 3.6);
+    // The next bay along if another player is sat in that one.
+    let k = h % bays.length;
+    for (let i = 0; i < bays.length; i++) {
+      const q = st.toWorld(bays[(h + i) % bays.length], -st.D * 0.5 + 3.6);
+      if (!this.humanPositions().some((o) => dist2(o.x, o.z, q.x, q.z) < 3)) { k = (h + i) % bays.length; break; }
+    }
+    const s = st.site, w = st.toWorld(bays[k], -st.D * 0.5 + 3.6);
     const y = (this.groundAt ? this.groundAt(w.x, w.z) : 0) + 0.95;
     const heading = Math.atan2(-s.nx, -s.nz);
     this.startPlace = { position: { x: w.x, y, z: w.z }, heading };
@@ -3566,6 +3572,8 @@ class Game {
       // player restarting their own copy of it would only desynchronise them.
       // Righting an upside-down car is still theirs to do.
       const guest = session.active && !session.isHost;
+      // The host's R resets everybody else's car too, game over or not (_netResetMine).
+      if (!this.outcome && session.active && session.isHost) session.sendEvent('reset');
       if (this.outcome) { if (!guest) this.restart(); }
       // Aground in a boat, the way back offered (game/boats.js): "a thing pops up saying respawn".
       else if (this.boats && this.boats.offer && this.boats.respawn()) { /* back at its mooring */ }
@@ -4342,6 +4350,14 @@ class Game {
     // dropped in at altitude a quarter of a mile from the chase. Starting a
     // sortie is part of flying one, and the pad is where the fuel is.
     if (this.player.isAircraft) { this._landOnPad(); return; }
+    // At the police station, always: "every time he should load in, he should always be at the police station". (`window.__oldPoliceStart`.)
+    const st = this.landmarks && this.landmarks.police;
+    if (st && st.site && this.player.isPolice && this.player.humanDriven && !window.__oldPoliceStart) {
+      this.player.repair();
+      this._policeBay();
+      this.player._readState();
+      return;
+    }
     let best = null;
     for (let i = 0; i < 60; i++) {
       const node = this.graph.randomNode(this.rng, 'street');
@@ -4586,7 +4602,7 @@ class Game {
         // it doesn't work because the host is free roaming".
         this.hud.hideOverlay();
         this.hud.flash('SUSPECT LOST', 'They have shaken the pursuit &nbsp;·&nbsp; resume patrol');
-      } else if (msg.e === 'restart') {
+      } else if (msg.e === 'restart' || msg.e === 'reset') {
         this.outcome = null;
         this.hud.hideOverlay();
         // Out in the police boat: back in their own car, as the getaway driver is (restart), or the boat was put on a road near them.
@@ -4599,9 +4615,32 @@ class Game {
           this.steal.reset();
           if (this.boats) this.boats.reset();
         }
-        this.netPlaced = false;
+        this._netResetMine();
       }
     }
+  }
+
+  /**
+   * A guest's own car put back as it started, mended and stopped: on the host's restart or R. "If the person hosting the game presses R
+   * or restarts the game, the other person's car should always reset and go back to where they started ... His damage didn't reset. He
+   * was still in the same place." It only asked to be placed again, which waited for a suspect to place it by, and there is none in an
+   * open game.
+   */
+  _netResetMine() {
+    const p = this.player;
+    if (!p) return;
+    this.netPlaced = true;
+    this.netPlacedAt = this.clock;
+    this.drowned = false;
+    p.repair();
+    if (this.service) { this.service.reset(); p.repair(); }
+    else if (p.isAircraft) this._landOnPad();
+    else if (p.isPolice && this.landmarks && this.landmarks.police && this.landmarks.police.site) this._policeBay();
+    else if (this.startPlace) p.teleport(this.startPlace.position, this.startPlace.heading);
+    if (p.setVelocity) p.setVelocity({ x: 0, y: 0, z: 0 });
+    if (p._readState) p._readState();
+    if (this.skids) this.skids.clear();
+    if (this.camera3 && this.camera3.snapTo) this.camera3.snapTo(p);
   }
 
   /** This client's own cars, twenty times a second. */

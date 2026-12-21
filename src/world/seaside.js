@@ -205,6 +205,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   for (const b of bores) b.carve(hgrid, mark);
   carveLake(hgrid);
   levelLots(hgrid);
+  if (!(typeof window !== 'undefined' && window.__oldStationPark)) levelStationParks(hgrid, ctx.stations);
   // What is drawn: the mountain over the tunnels, where the ground the cars are on is the slot cut through it.
   const V = Float32Array.from(hgrid.H);
   for (const b of bores) for (const [k, v] of b.keep) V[k] = v;
@@ -463,6 +464,29 @@ function levelLots(hgrid) {
         if (d >= FADE) continue;
         const k = j * n + i;
         H[k] = lerp(y, H[k], smoothstep(0, FADE, d));
+      }
+    }
+  }
+}
+
+/**
+ * A station's car park level right to its mouth: Station Road, graded down from it, pulled the mouth of Saltmouth's 0.9 m into a dip
+ * ("the car park at the train station, the small city side ... has a bit of a dip in it"). The car park (world/station.js: 44 m each
+ * way along the line, 24 to 62 m out from it), 2 m over its mouth, eased out over 14 m.
+ */
+function levelStationParks(hgrid, stations) {
+  const { n, half, step, H } = hgrid, FADE = 14, R = 100;
+  for (const st of stations) {
+    const i0 = Math.max(0, Math.floor((st.cx - R + half) / step)), i1 = Math.min(n - 1, Math.ceil((st.cx + R + half) / step));
+    const j0 = Math.max(0, Math.floor((st.cz - R + half) / step)), j1 = Math.min(n - 1, Math.ceil((st.cz + R + half) / step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const { u, v } = st.local(i * step - half, j * step - half);
+        const d = Math.hypot(Math.max(0, Math.abs(u) - 46), Math.max(0, 24 - v, v - 64));
+        // Not back towards the line: the platforms are as they were.
+        if (d >= FADE || v < 20) continue;
+        const k = j * n + i;
+        H[k] = lerp(st.level, H[k], smoothstep(0, FADE, d));
       }
     }
   }
