@@ -139,3 +139,6 @@ export function trace(i) {
   }
   return first < 0 ? 'no hop' : out.slice(Math.max(0, first - 60), first + 10).filter((_, k) => k % 3 === 0);
 }
+
+/** The run under way, for poking at from the page. */
+export const state = () => S;

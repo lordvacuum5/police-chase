@@ -89,6 +89,8 @@ const HEDGE_QUERY = groups(0xFFFF, GROUP.HEDGE);
 /** _guardFlip: the tilt it starts at, radians (about 23 degrees), and how hard it rights the car. */
 const FLIP_FROM = 0.4;
 const FLIP_RIGHT = 3.0;
+/** Vehicle._onSteepHill: ground rising more than this, m a metre, is a steep hill. */
+const STEEP_HILL = 0.25;
 /** Steadying in the air (_airLevel): after this long, this far up, m, its tumble taken out this quickly. */
 const AIR_AFTER = 0.3;
 /** A slipping clutch pulling away in first: held at this share of the way from idle to the redline. */
@@ -692,7 +694,10 @@ export class Vehicle {
     if (this.spec.boat) { this._readState(); this.body.resetForces(false); this.body.resetTorques(false); this._boatPass(dt); return; }
     this._readState();
     if (this.assist.noSpin > 0) this._guardSpin(dt);
-    if (this.assist.noFlip) this._guardFlip();
+    // The same on a steep hill for anybody's car, with a wheel down and under HOP_SPEED: "it's just pretty weird physics when you're
+    // going up these big hills". One wheel meeting a bank at 8 mph rolled it over (9 of 35 rough climbs in tests/hop.js; 0 with this).
+    // Not in the air (cliffs tumble as they did), not on the flat, not at speed. `window.__oldHillFlip` for before.
+    if (this.assist.noFlip || this._onSteepHill()) this._guardFlip();
     this._airLevel(dt);
     this._hillContact();
     this._updateSteering(dt);
@@ -857,6 +862,14 @@ export class Vehicle {
    * Only the tipping part of the spin is changed; the yaw and any rotation
    * that does not change the tilt are left alone.
    */
+  _onSteepHill() {
+    if (!this.sim.terrainAt || this.spec.traffic || !(this.grounded > 0) || this.speed > HOP_SPEED || window.__oldHillFlip) return false;
+    // Only asked for a car already well over.
+    if (this.up.y > Math.cos(FLIP_FROM)) return false;
+    const HY = this.sim.heightAtY, p = this.position, H = HY ? (x, z) => HY(x, z, p.y) : this.sim.heightAt, R = 3;
+    return Math.hypot(H(p.x + R, p.z) - H(p.x - R, p.z), H(p.x, p.z + R) - H(p.x, p.z - R)) / (2 * R) > STEEP_HILL;
+  }
+
   _guardFlip() {
     const u = this.up;
     const tilt = Math.acos(clamp(u.y, -1, 1));

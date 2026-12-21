@@ -13803,3 +13803,14 @@ What it took, all measured with `tests/mine.js` (every route driven both ways):
 * Underground the sky and the terrain are not drawn and the background is black, so no join shows daylight.
 
 `window.__noMine` for none.
+
+## Big hills: your car no longer rolls off a bank (2026-12-21)
+
+*"It's just pretty weird physics when you're going up these big hills."* Traced in `tests/hop.js`'s rough climbs on Saltmouth: one
+wheel meets a steep bank, at anything down to 8 mph, the car tips on past 50 degrees, and every big upward kick after it is the body
+bouncing on the hill on its side. The police already had a guard against rolling; your car now has it too, only with a wheel down, on
+ground rising more than 1 in 4, under 22 m/s (`Vehicle._onSteepHill`, `window.__oldHillFlip`). Not in the air, so cliffs tumble as
+before; not on the flat.
+
+35 climbs straight up at 30 mph, grade 0.25-0.8, before -> after: rolled 9 -> 1, runs with a hop 27 -> 13, thrown over 1 m 28 -> 17,
+kicks 43 -> 23. 32 gentler climbs at 20 mph after: rolled 0, hops 7.
