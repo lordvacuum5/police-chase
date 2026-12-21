@@ -753,8 +753,8 @@ export function buildLandmarks(ctx) {
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 
 /** A rough boulder: an icosahedron, its corners pushed about, squashed a little. */
-function boulderGeo(seed) {
-  const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+function boulderGeo(seed, detail = 0) {
+  const g = new THREE.IcosahedronGeometry(1, detail).toNonIndexed();
   const p = g.attributes.position;
   const bump = new Map();
   for (let k = 0; k < p.count; k++) {
@@ -778,6 +778,7 @@ const ROCK_BACK = 2.2;
 export function buildRocks(ctx) {
   const { graph } = ctx, W = ctx.sim.world, at = ctx.at, rng = ctx.lrng;
   const geos = [0, 1, 2, 3, 4, 5].map((k) => boulderGeo(k * 17.3));
+  const crags = [0, 1, 2, 3].map((k) => boulderGeo(5 + k * 31.7, 1));
   const b = new MeshBuilder(), fence = new MeshBuilder(), fencePieces = [];
   const rockCol = (x, z) => new THREE.Color().setHSL(0.08, 0.06 + hash(x, z, 1) * 0.05, 0.36 + hash(x, z, 2) * 0.12);
   const boulder = (x, z, r, solid = true) => {
@@ -868,10 +869,16 @@ export function buildRocks(ctx) {
   }
   for (const [z, dx, r, hgt] of [[700, 34, 9, 26], [760, 58, 6, 18], [1180, 26, 5, 14], [1240, 44, 4, 9]]) {
     const x = seaEdgeX(z) - dx;
-    _e.set(0, z, 0); _q.setFromEuler(_e);
-    _s.set(r, hgt * 0.55, r * 0.8); _v.set(x, hgt * 0.42, z);
-    _m.compose(_v, _q, _s);
-    b.addGeometry(geos[Math.abs(z) % 6 | 0], _m, new THREE.Color(0xa9a194));
+    // A column of broken rock, narrowing to its top: one smooth twenty-sided lump each, they looked like dice in the water.
+    for (let k = 0, y = -1.5; k < 6; k++) {
+      const t = k / 5, rr = r * (0.95 - 0.6 * t), hh = hgt / 6;
+      _e.set((hash(z, k, 1) - 0.5) * 0.3, hash(z, k, 2) * TAU, (hash(z, k, 3) - 0.5) * 0.3); _q.setFromEuler(_e);
+      _s.set(rr * (0.85 + hash(z, k, 4) * 0.35), hh, rr * (0.7 + hash(z, k, 5) * 0.3));
+      _v.set(x + (hash(z, k, 6) - 0.5) * r * 0.35, y + hh * 0.7, z + (hash(z, k, 7) - 0.5) * r * 0.35);
+      _m.compose(_v, _q, _s);
+      b.addGeometry(crags[(k + z) % crags.length | 0], _m, new THREE.Color(k < 2 ? 0x6f6a5f : 0xa9a194));
+      y += hh * 1.05;
+    }
     addStaticBox(W, x, hgt / 2, z, r * 0.7, hgt / 2, r * 0.55, GROUP.BUILDING);
   }
   ctx.boulders = boulders;
@@ -1054,10 +1061,27 @@ export function buildEggs(ctx) {
   }
   // The smugglers' cave: a dark mouth in the cliff at the water, facing out to sea, barrels and a lantern inside.
   {
-    const z = 880, x = seaEdgeX(z) + 1, g = SEA - 0.4, st = b.vertexCount;
-    b.addBox(8, 6, 9, x + 3, g + 3, z, 0x0b0b0c, 0);
-    for (let k = 0; k < 4; k++) b.addTaperedBox(1, 1.2, 1, x + 1, g + 0.6 + (k === 3 ? 1.2 : 0), z - 2.5 + k * 1.4, 0x5a3a20, 0.85, 0.85, 0);
-    b.addBox(0.4, 0.5, 0.4, x + 1, g + 1.6, z + 2.5, 0xffb347, 0);
+    // Where the cliff meets the water there, and the mouth set into it: an arch of dark, a rim of fallen rock round it. It was a
+    // black block 8 m deep, sticking out of the cliff.
+    const z = 880, g = SEA - 0.4, st = b.vertexCount;
+    let x = seaEdgeX(z) - 8;
+    while (x < seaEdgeX(z) + 14 && at(x, z) < SEA + 0.8) x += 0.5;
+    // Leaning back with the face: how far it has gone in by the top of the mouth.
+    let top = x;
+    while (top < x + 10 && at(top, z) < SEA + 5) top += 0.5;
+    const lean = Math.atan2(top - x, 5), back = Math.tan(lean);
+    x -= 0.3;
+    const mouth = new THREE.CircleGeometry(4.2, 14, 0, Math.PI).toNonIndexed();
+    _e.set(0, -Math.PI / 2, -lean, 'ZYX'); _q.setFromEuler(_e); _e.order = 'XYZ'; _s.set(1, 1.25 / Math.cos(lean), 1); _v.set(x - 0.5, g, z);
+    _m.compose(_v, _q, _s);
+    b.addGeometry(mouth, _m, new THREE.Color(0x0b0b0c));
+    mouth.dispose();
+    for (let k = 0; k <= 10; k++) {
+      const a = (k / 10) * Math.PI, rim = 0.9 + hash(k, z, 1) * 0.6;
+      b.addTaperedBox(rim * 1.6, rim * 1.6, rim * 1.6, x - 0.2 + Math.sin(a) * 5.2 * back, g + Math.sin(a) * 5.4, z + Math.cos(a) * 4.5, 0x8d877a, 0.6, 0.7, hash(k, z, 2) * 3);
+    }
+    for (let k = 0; k < 4; k++) b.addTaperedBox(1, 1.2, 1, x - 1.5, g + 0.6 + (k === 3 ? 1.2 : 0), z - 2.5 + k * 1.4, 0x5a3a20, 0.85, 0.85, 0);
+    b.addBox(0.4, 0.5, 0.4, x - 1.5, g + 1.6, z + 2.5, 0xffb347, 0);
     pieces.push([st, b.vertexCount, x, z, 0]);
     names.push("smugglers' cave");
   }
