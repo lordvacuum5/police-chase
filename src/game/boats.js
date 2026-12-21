@@ -372,8 +372,10 @@ export class Boats {
     v.sirenOn = !A.back;
     const end = A.path[A.path.length - 1];
     while (A.i < A.path.length - 1 && Math.hypot(A.path[A.i].x - v.position.x, A.path[A.i].z - v.position.z) < 14) A.i++;
-    const to = A.path[A.i], left = Math.hypot(end.x - v.position.x, end.z - v.position.z);
-    if (left < AI_THERE && A.i === A.path.length - 1) {
+    // On a river, round its bends by its middle, as the police boat goes: a grid's way hugged the banks and hung up on them.
+    const to = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, end.x, end.z) : A.path[A.i];
+    const left = Math.hypot(end.x - v.position.x, end.z - v.position.z);
+    if (left < AI_THERE) {
       v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 });
       if (A.back) {
         if (A.extra) { v.removed = true; g.removeVehicle(v); }
@@ -425,8 +427,8 @@ export class Boats {
     // Deep enough, and nothing standing there: the pier's deck is over deep water, and it ran into it at full throttle.
     const clear = this._clear || (this._clear = new Map()), world = this.game.world;
     const open = (x, z, lv) => {
-      for (const [ox, oz] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) {
-        if (raycast(world, { x: x + ox, y: lv + 25, z: z + oz }, { x: 0, y: -1, z: 0 }, 25.5, AI_SOLID, null)) return false;
+      for (const [ox, oz] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) {
+        if (raycast(world, { x: x + ox, y: lv + 3.5, z: z + oz }, { x: 0, y: -1, z: 0 }, 4, AI_SOLID, null)) return false;
       }
       return true;
     };
