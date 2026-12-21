@@ -708,15 +708,31 @@ export function buildLandmarks(ctx) {
   }
   // The lighthouse on Saltmouth Head, at the end of its road: white, a black band, its lamp turning at night (buildEggs).
   {
-    const x = -1372, z = coastZ(-1372) - 22, g = at(x, z), s = b.vertexCount;
-    b.addTaperedBox(6, 18, 6, x, 9, z, 0xf4f2ec, 0.62, 0.62, 0);
-    b.addTaperedBox(4.6, 3, 4.6, x, 12, z, 0x1e1e1e, 0.92, 0.92, 0);
-    b.addBox(4.2, 2.6, 4.2, x, 19.4, z, 0x9fb6c4, 0);
-    b.addTaperedBox(4.6, 1.8, 4.6, x, 21.6, z, 0x1e1e1e, 0.1, 0.1, 0);
-    b.addBox(8, 3.5, 6, x + 6, 1.75, z - 2, 0xf4f2ec, 0);
-    pieces.push([s, b.vertexCount, x, z, g]);
+    const x = -1372, z = coastZ(-1372) - 22, g = at(x, z);
+    // Down to the lowest ground under the tower and the keeper's house: built on the middle's height alone, the house hung in the
+    // air off the slope ("the lighthouse isn't seated properly"). White and black as painted, not brick: its own mesh.
+    const drop = g - footing(at, x + 3, z - 1, 16, 8, 0).lo + 0.6;
+    const lb = new MeshBuilder();
+    lb.addBox(6.6, drop + 0.4, 6.6, x, (0.4 - drop) / 2, z, 0x8a8274, 0);
+    lb.addTaperedBox(6, 18, 6, x, 9, z, 0xf4f2ec, 0.62, 0.62, 0);
+    lb.addTaperedBox(4.85, 3, 4.85, x, 12, z, 0x1e1e1e, 0.92, 0.92, 0);
+    lb.addBox(4.2, 2.6, 4.2, x, 19.4, z, 0x9fb6c4, 0);
+    lb.addTaperedBox(4.6, 1.8, 4.6, x, 21.6, z, 0x1e1e1e, 0.1, 0.1, 0);
+    lb.addBox(8, 3.5, 6, x + 6, 1.75, z - 2, 0xf4f2ec, 0);
+    lb.addBox(8.4, drop, 6.4, x + 6, -drop / 2, z - 2, 0x8a8274, 0);
+    lb.addTaperedBox(8.6, 1.8, 6.6, x + 6, 4.4, z - 2, 0x3d3c3a, 1, 0.1, 0);
+    // A door and windows.
+    lb.addBox(1.1, 2.1, 0.1, x + 6, 1.05, z + 1.05, 0x2c4a6b, 0);
+    for (const wx of [3.6, 8.4]) lb.addBox(1.2, 1.1, 0.1, x + wx, 1.9, z + 1.05, 0x33475a, 0);
+    for (const wy of [4.5, 8.5, 15]) lb.addBox(0.6, 0.9, 0.1, x, wy, z + 3 * (1 - 0.38 * wy / 18) + 0.04, 0x33475a, 0);
+    liftBuilder(lb, [[0, lb.vertexCount, x, z, g]], at);
+    const tower = new THREE.Mesh(lb.build(), vertexColorMaterial());
+    tower.name = 'town';
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    out.push(tower);
     addStaticBox(W, x, g + 10, z, 2.6, 10, 2.6, GROUP.BUILDING);
-    addStaticBox(W, x + 6, g + 1.75, z - 2, 4, 1.75, 3, GROUP.BUILDING);
+    addStaticBox(W, x + 6, g + 1.75 - drop / 2, z - 2, 4, 1.75 + drop / 2, 3, GROUP.BUILDING);
     ctx.placed.add(x, z, 8);
     ctx.lighthouse = { x, z, y: g + 19.4 };
   }

@@ -12,7 +12,7 @@ import { chunkMesh } from './chunks.js';
 import { buildingDetail } from './buildtex.js';
 import { addWindows, litWindows } from './windows.js';
 import { GROUP, addStaticBox, RAPIER, groups } from '../physics/world.js';
-import { liftBuilder } from './wexbury.js';
+import { liftBuilder, footing } from './wexbury.js';
 import { lerp, TAU } from '../util/math.js';
 import { DAM, LAKE } from './seasideplan.js';
 
@@ -277,9 +277,12 @@ export function buildWorks(ctx) {
       let tries = 0;
       while (tries++ < 8 && graph.overlapsRoad(x, z, 9, 9, 0, 3)) x -= 9;
       const g0 = at(x, z), H = 38;
+      const drop = g0 - footing(at, x, z, 7.6, 7.6, 0).lo + 0.6;
       towersAt.push({ x, z, top: g0 + H - 4 });
       piece(() => {
         b.addTaperedBox(7, H, 7, x, H / 2, z, 0x868c90, 0.18, 0.18);
+        // Its concrete footing, down to the lowest ground under it: on the mountain one side hung in the air.
+        b.addBox(7.6, drop + 0.6, 7.6, x, (0.6 - drop) / 2, z, 0x8a867d);
         for (const [y, w] of [[H - 4, 15], [H - 10, 18], [H - 16, 13]]) b.addBox(w, 0.7, 1, x, y, z, 0x868c90, Math.PI / 2);
       }, x, z, g0 - 0.3);
       addStaticBox(W, x, g0 + H / 2, z, 1.6, H / 2, 1.6, GROUP.BUILDING);
