@@ -282,6 +282,13 @@ const AIR_SOLID = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP);
 /** And where the map has raised roads (Ashfield City): their decks, which it flew straight through. */
 const AIR_SOLID_DECKS = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP | GROUP.RAMP);
 const DECK_RAYS = groups(0xFFFF, GROUP.RAMP);
+/**
+ * A roof is ground to land on: "when I land the helicopter on the police station ... it doesn't properly land". The swept hull held it
+ * 0.11 m over the roof's collider, short of the floor test, so it never counted as down: no shut-down, no refuel. Looked for this far, m.
+ */
+const ROOF_RAYS = groups(0xFFFF, GROUP.BUILDING);
+const ROOF_LOOK = 30;
+const _from = new THREE.Vector3();
 const _deckO = { x: 0, y: 0, z: 0 };
 const _deckD = { x: 0, y: -1, z: 0 };
 /**
@@ -613,7 +620,17 @@ export class FlyingHelicopter {
       const hit = raycast(this.game.world, _deckO, _deckD, 60, DECK_RAYS);
       if (hit) g = Math.max(g, hit.point.y);
     }
+    const roof = this._roofUnder();
+    if (roof !== null) g = Math.max(g, roof);
     return pad ? Math.max(g, pad.y) : g;
+  }
+
+  /** The top of a building straight under it, or null. Not one it is inside (a ray from within hits at once). */
+  _roofUnder() {
+    if (!this.game.world || window.__oldRoof) return null;
+    _deckO.x = this.position.x; _deckO.y = this.position.y + 0.3; _deckO.z = this.position.z;
+    const hit = raycast(this.game.world, _deckO, _deckD, ROOF_LOOK, ROOF_RAYS, this._parked || null);
+    return hit && hit.toi > 0.02 ? hit.point.y : null;
   }
 
   /** The landing pad, if the aircraft is over it. */
@@ -1040,6 +1057,13 @@ export class FlyingHelicopter {
       if (dist < 1e-6) continue;
       const sign = move < 0 ? -1 : 1;
 
+      // Down on to a roof: the floor test stops it there, on the roof itself (groundY).
+      if (axis === 'y' && sign < 0 && this._roofUnder() !== null) {
+        this.position[axis] += move;
+        this._blocked[axis] = 0;
+        continue;
+      }
+
       // Backing off whatever stopped us is always allowed, and is the whole
       // reason the blocked direction is remembered: refuse everything while
       // touching and the aircraft is welded to the wall for the rest of the
@@ -1054,8 +1078,11 @@ export class FlyingHelicopter {
       _v[axis] = sign;
       // Excluding its own parked collider, or the box that lets cars hit a
       // landed helicopter would also stop that helicopter taking off.
+      // Sat on a roof, the swept plate is in it, and every way read as blocked: it could not take off again. Swept from just over it.
+      const under = this._roofUnder(), from = under === null ? this.position
+        : _from.set(this.position.x, Math.max(this.position.y, under + 0.5 + CONTACT_GAP + 0.01), this.position.z);
       const toi = sweepBox(
-        world, this.position, _v, dist + CONTACT_GAP, solid, this._parked, HULL_R,
+        world, from, _v, dist + CONTACT_GAP, solid, this._parked, HULL_R,
       );
       // Room to move, keeping the gap. Swept a little further than the step
       // so that resting against something is seen as no room rather than as

@@ -401,7 +401,8 @@ export class PoliceStation extends Landmark {
     // A box a storey high for each floor: the fires' list of buildings (game/emergency.js _buildingList) takes boxes over 6 m tall
     // and picks the day's fire by its place in that list, so one more there would have moved the daily challenge's fire.
     this._solid(-4, 8, y0 + 1.9, 24, 3.8, 12);
-    this._solid(-4, 8, y0 + 5.7, 24, 3.8, 12);
+    // To the roof as drawn (its trim, 8.1 up): the helicopter lands on it, off the pad as well.
+    this._solid(-4, 8, y0 + 5.95, 24, 4.3, 12);
     this._solid(12.5, 9, y0 + 2, 9, 4, 10);
     this._solid(FU, FV, y0 + 4.5, 0.2, 9, 0.2, GROUP.PROP);
     this.lamp = lamp;
