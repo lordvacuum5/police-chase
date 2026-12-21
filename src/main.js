@@ -233,6 +233,8 @@ const TRAIN_EASE = 1.5;
 const NET_RANGE = 400;   // m
 /** Within this of your own car, a followed car is treated as in contact. */
 const NET_CONTACT = 6;   // m
+/** A remote car you have just hit, or are pushing, is left to this machine's physics this long, ms, before its own line takes it back. */
+const NET_SHOVED = 900;
 /** The clear space kept round a police car's outline when it is made, m. See createVehicle. */
 const SPAWN_MARGIN = 0.6;
 /** How far another player can be taken to see a clear spot, m. See nearHuman. */
@@ -3973,6 +3975,15 @@ class Game {
       return;
     }
 
+    // Hit by you, or being pushed: left to go. Held to its packets every frame, a police car rammed by a fire engine on another
+    // player's screen stood like a post: "it felt like it was stuck to the ground. It hardly moved." (`window.__oldNetShove`.)
+    if (!window.__oldNetShove) {
+      const p = this.player, now = performance.now();
+      const rx = v.position.x - p.position.x, rz = v.position.z - p.position.z, d = Math.hypot(rx, rz) || 1;
+      if (d - (v.spec.dims.l + p.spec.dims.l) * 0.5 < 0.5 && (p.linvel.x * rx + p.linvel.z * rz) / d > 0.8) v._shovedUntil = now + NET_SHOVED;
+      if (now < (v._shovedUntil || 0)) return;
+    }
+
     // Close enough to be touching, the pull gives way. Holding a car on its
     // line while somebody leans on it is what made a hit feel wrong: the car
     // you hit carried on as though nothing had happened and pushed you along
@@ -4389,6 +4400,12 @@ class Game {
     let nx = other.position.x - p.position.x, nz = other.position.z - p.position.z;
     const l = Math.hypot(nx, nz) || 1;
     nx /= l; nz /= l;
+    // Here too, at once: it is on this screen that you felt it not move.
+    if (!window.__oldNetShove) {
+      other._shovedUntil = performance.now() + NET_SHOVED;
+      const dv = Math.min(theirs, 14), m = other.spec.mass || 1500;
+      if (other.body && dv > 0) other.body.applyImpulse({ x: nx * dv * m, y: 0, z: nz * dv * m }, true);
+    }
     session.sendEvent('hit', {
       target: hit,
       dv: Math.round(theirs * 100) / 100,
