@@ -26,7 +26,7 @@
 import * as THREE from 'three';
 import { boatSpec } from './vehicles.js';
 import { Vehicle } from '../physics/vehicle.js';
-import { EDGE_FACE } from '../physics/world.js';
+import { EDGE_FACE, raycast, groups, GROUP } from '../physics/world.js';
 import { session, AI_ID } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
@@ -76,6 +76,9 @@ const BOAT_SPOT_TRIES = 10, NOZZLE_UP = 2.1;
  * found it really hard to put out a fire because it was so high up ... too far away, too high up on a building. I couldn't actually reach it."
  */
 const BOAT_REACHES = 0.8, BOAT_HIGH = 16;
+/** The computer's fire boat (_aiFireBoat): its pace, m/s; lain this near its spot, m, it sprays; no nearer you than this does the station's set off, m. */
+const AI_PACE = 14, AI_THERE = 9, AI_NOT_BY_YOU = 40;
+const AI_SOLID = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP);
 /** Two boats at one mooring lie this far apart, m (Boats._berth). Every REMOOR s, a mooring whose boat has gone with its player gets another. */
 const BERTH = 11, REMOOR = 4;
 /** A multiplayer guest's fire engine, left by the lifeboat station for the fire boat, this much further up for each crew before them, m. */
@@ -275,10 +278,11 @@ export class Boats {
     for (const v of this.boats) {
       if (v.removed) continue;
       // Held (both brakes, Vehicle._boatPass), as a boat on its ropes: one nudged off its mooring went 100 m down the river.
-      if (v !== p) { v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 }); v.sirenOn = false; }
+      if (v !== p && !(this.ai && this.ai.v === v)) { v.setControls({ throttle: 0, brake: 1, steer: 0, handbrake: 1 }); v.sirenOn = false; }
       if (v.isBoat === 'police') v.isPolice = v === p;
     }
     this._monitor(dt);
+    this._aiFireBoat(dt);
     this._aground(dt);
     this._fireNav();
     if (session.active && g.clock - (this._remoorAt ?? 0) > REMOOR) { this._remoorAt = g.clock; this._remoor(); }
@@ -316,6 +320,94 @@ export class Boats {
     if (c && !this._hinted && g.hud) { this._hinted = true; g.hud.toast('Fire in reach · hold Space for the monitor'); }
     if (!j.spraying) return;
     j.target.x = c.x; j.target.y = c.y || (g.groundAt ? g.groundAt(c.x, c.z) : 0); j.target.z = c.z;
+    this._playOn(f, c, dt);
+  }
+
+  /**
+   * The computer's fire boat: "there are no other fireboats that kind of move. That actually like go to take calls." A building fire
+   * called in that the water can reach (as _canReach), and it goes: the station's off its mooring, or a second if you have that one;
+   * by the water round the land (_waterPath), lies off the burning side and plays its monitor on it, and home again. On your own
+   * only, not in a shared game. (`window.__noAiBoat`.)
+   */
+  _aiFireBoat(dt) {
+    const g = this.game, em = g.emergency, p = g.player;
+    if (!em || session.active || window.__noAiBoat) return;
+    const A = this.ai, f = em.fire;
+    if (!A) {
+      if (!f || !f.called || f.kind !== 'building' || !f.face || f._boatAsked || g.outcome) return;
+      f._boatAsked = true;
+      const s = this.shoreFor(f);
+      if (!s || Math.hypot(s.x - f.x, s.z - f.z) > FIREBOAT_REACH) return;
+      const level = this.map.waterAt(s.x, s.z) ?? 0;
+      if (!f.slots || f.slots.some((t) => t.y - level > BOAT_HIGH)) return;
+      const fb = this.fireBoat;
+      let v = fb && !fb.removed && !fb._boarded && fb !== p && p && Math.hypot(p.position.x - fb.position.x, p.position.z - fb.position.z) > AI_NOT_BY_YOU ? fb : null;
+      const extra = !v;
+      if (!v) {
+        const home = (fb && fb.home) || (this.spots || []).find((q) => q.kind === 'fire');
+        if (!home) return;
+        const b = this._berth(home, fb, 1);
+        v = this._make('fire', b.x, b.z, b.heading, false, CIVIL_PAINT[0]);
+        if (!v) return;
+        v.home = b;
+      }
+      const path = this._waterPath(v.position, s);
+      if (!path) { if (extra) { v.removed = true; g.removeVehicle(v); } return; }
+      this.ai = { v, f, s, path, i: 0, extra, back: false, still: 0, jet: { v, cannon: v.cannon, spraying: false, target: { x: 0, y: 0, z: 0 } } };
+      em.boatJet = this.ai.jet;
+      v.aiDriven = true;
+      if (g.service && g.service.kind === 'fireengine' && g.hud) g.hud.toast('The fire boat is on its way too');
+      return;
+    }
+    const v = A.v;
+    // Taken by you, or gone: no longer the computer's.
+    if (v.removed || v === p) { v.aiDriven = false; em.boatJet = null; this.ai = null; return; }
+    const out = !f || f !== A.f || f.out;
+    if (out && !A.back) {
+      A.back = true;
+      A.path = this._waterPath(v.position, v.home) || [v.home];
+      A.i = 0;
+      A.jet.spraying = false;
+    }
+    v.sirenOn = !A.back;
+    const end = A.path[A.path.length - 1];
+    while (A.i < A.path.length - 1 && Math.hypot(A.path[A.i].x - v.position.x, A.path[A.i].z - v.position.z) < 14) A.i++;
+    const to = A.path[A.i], left = Math.hypot(end.x - v.position.x, end.z - v.position.z);
+    if (left < AI_THERE && A.i === A.path.length - 1) {
+      v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 });
+      if (A.back) {
+        if (A.extra) { v.removed = true; g.removeVehicle(v); }
+        else { v.teleport({ x: v.home.x, y: (this.map.waterAt(v.home.x, v.home.z) ?? 0) + 0.4, z: v.home.z }, v.home.heading); v.setVelocity({ x: 0, y: 0, z: 0 }); }
+        v.aiDriven = false;
+        em.boatJet = null;
+        this.ai = null;
+        return;
+      }
+      const c = em.nearestBurning(v.position.x, v.position.z, FIREBOAT_REACH), j = A.jet;
+      j.spraying = !!c;
+      if (c) {
+        j.target.x = c.x; j.target.y = c.y || (g.groundAt ? g.groundAt(c.x, c.z) : 0); j.target.z = c.z;
+        this._playOn(f, c, dt);
+      }
+      return;
+    }
+    A.jet.spraying = false;
+    let err = Math.atan2(to.x - v.position.x, to.z - v.position.z) - Math.atan2(v.forward.x, v.forward.z);
+    err = Math.atan2(Math.sin(err), Math.cos(err));
+    const pace = Math.min(AI_PACE, 2.5 + left * 0.25) * (Math.abs(err) > 1.2 ? 0.35 : 1);
+    const along = v.linvel.x * v.forward.x + v.linvel.z * v.forward.z;
+    v.setControls({ steer: clamp(err * 1.8, -1, 1), throttle: along < pace ? clamp((pace - along) / 4, 0.2, 1) : 0, brake: along > pace + 2 ? 0.6 : 0, handbrake: 0 });
+    // Hung up on something: put on to the next of its way, out of anybody's sight.
+    A.still = v.speed < 0.8 ? A.still + dt : 0;
+    if (A.still > 6 && !(g.seenByAnyone && g.seenByAnyone(v.position))) {
+      A.still = 0;
+      v.teleport({ x: to.x, y: (this.map.waterAt(to.x, to.z) ?? 0) + 0.4, z: to.z }, Math.atan2(end.x - to.x, end.z - to.z));
+      v.setVelocity({ x: 0, y: 0, z: 0 });
+    }
+  }
+
+  /** A fire boat's water on burning square `c` of fire `f` and those by it, for `dt`. */
+  _playOn(f, c, dt) {
     const douse = f.kind === 'building' ? FIREBOAT_DOUSE_BUILDING : FIREBOAT_DOUSE;
     for (const q of f.cells.values()) {
       if (!q.burning) continue;
@@ -324,6 +416,56 @@ export class Boats {
       q.heat -= douse * (1 - 0.4 * d / FIREBOAT_SPLASH) * dt;
       q.doused = true;
     }
+  }
+
+  /** The way by water from `a` to `b`: the shortest over a SHORE_STEP grid of water deep enough, or null. */
+  _waterPath(a, b) {
+    const at = this.map.waterAt, H = this.ground, step = SHORE_STEP, half = EDGE_FACE - 30;
+    const n = Math.floor((half * 2) / step) + 1;
+    // Deep enough, and nothing standing there: the pier's deck is over deep water, and it ran into it at full throttle.
+    const clear = this._clear || (this._clear = new Map()), world = this.game.world;
+    const open = (x, z, lv) => {
+      for (const [ox, oz] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) {
+        if (raycast(world, { x: x + ox, y: lv + 25, z: z + oz }, { x: 0, y: -1, z: 0 }, 25.5, AI_SOLID, null)) return false;
+      }
+      return true;
+    };
+    const floats = (i, j) => {
+      const k = i * n + j;
+      let ok = clear.get(k);
+      if (ok === undefined) {
+        const x = i * step - half, z = j * step - half, lv = at(x, z);
+        clear.set(k, ok = lv !== null && H(x, z) < lv - SHORE_DEEP && open(x, z, lv));
+      }
+      return ok;
+    };
+    const cell = (q) => {
+      const ci = Math.round((q.x + half) / step), cj = Math.round((q.z + half) / step);
+      let best = null, bd = Infinity;
+      for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
+        const d = dist2(i * step - half, j * step - half, q.x, q.z);
+        if (d < bd && i >= 0 && j >= 0 && i < n && j < n && floats(i, j)) { bd = d; best = i * n + j; }
+      }
+      return best;
+    };
+    const from = cell(a), goal = cell(b);
+    if (from === null || goal === null) return null;
+    const came = new Int32Array(n * n).fill(-1), q = [from];
+    came[from] = from;
+    for (let h = 0; h < q.length && came[goal] < 0; h++) {
+      const i = Math.floor(q[h] / n), j = q[h] % n;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const x = i + di, y = j + dj;
+        if (x < 0 || y < 0 || x >= n || y >= n || came[x * n + y] >= 0 || !floats(x, y)) continue;
+        if (di && dj && !(floats(x, j) && floats(i, y))) continue;
+        came[x * n + y] = q[h];
+        q.push(x * n + y);
+      }
+    }
+    if (came[goal] < 0) return null;
+    const pts = [{ x: b.x, z: b.z }];
+    for (let c = goal; c !== from; c = came[c]) pts.push({ x: Math.floor(c / n) * step - half, z: (c % n) * step - half });
+    return pts.reverse();
   }
 
   _wireMouse() {

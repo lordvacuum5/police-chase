@@ -1802,6 +1802,8 @@ export class Emergency {
   /** The other players' hoses, on their engines and boats as this machine has them, to be drawn as ours is; off if unheard of for a second. */
   get otherJets() {
     const out = [];
+    // And the computer's fire boat's (game/boats.js _aiFireBoat).
+    if (this.boatJet && this.boatJet.v && !this.boatJet.v.removed) out.push(this.boatJet);
     if (!this._jetsOf || !this._jetsOf.size) return out;
     for (const [id, m] of this._jetsOf) {
       const v = this.game.netCars && this.game.netCars.get(id);

@@ -268,6 +268,8 @@ export class Steal {
     const g = this.game, p = g.player;
     for (const v of this.left.slice()) {
       if (v === p || v.destroyed) { this.left.splice(this.left.indexOf(v), 1); continue; }
+      // (The computer's fire boat on a call drives itself: game/boats.js _aiFireBoat.)
+      if (v.aiDriven) continue;
       v.setControls({ throttle: 0, brake: 0, steer: 0, handbrake: 1 });
       // The boats stay on their moorings, wherever you are (game/boats.js).
       if (v === this.own || v.isBoat) continue;
