@@ -374,6 +374,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
     railway,
     spans: [],
     clearAt: ctx.clearAt,
+    /** Up on the Black Carn itself, over its foot: the only hillside officers climb after you (game/cornered.js). */
+    mountainAt: (x, z) => ridgeU(x, z) < 0.93 && hgrid.at(x, z) > 40,
     minimapWater: { rivers: [], lakes: [seaPoly, lakePoly] },
     props: ctx.props,
     inWater: (x, z, y) => { const lv = waterAt(x, z); return lv !== null && y < lv + 0.4; },

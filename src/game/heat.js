@@ -6,6 +6,7 @@
 // falls only once they have genuinely lost you -- breaking line of sight
 // starts a clock, and being seen again resets it.
 
+import { FOOT_SPEED } from './cornered.js';
 import { clamp, clamp01, lerp } from '../util/math.js';
 import { SEARCH_SECONDS } from '../ai/dispatcher.js';
 import { raycast, groups, GROUP } from '../physics/world.js';
@@ -245,6 +246,12 @@ export class Heat {
       this.boxTime = 0; this._boxAt = null;
       return;
     }
+    // Never at speed: "I was doing 40 miles an hour through these trees. And they managed to bust me somehow."
+    const lv = player.linvel;
+    if (!window.__oldCornered && Math.hypot(lv.x, lv.z) >= FOOT_SPEED) {
+      this.boxTime = 0; this._boxAt = null;
+      return;
+    }
     const p = player.position;
     // Out of the spot, and it runs back down slowly, not away: "I moved out that wall, and I moved back into it, and it reset the
     // timer ... once you go back in, the timer will resume instead of just resetting." Somewhere else altogether is a new spot.
@@ -355,7 +362,9 @@ export class Heat {
     for (let k = 0; k < BOX_RAYS && !boxed; k++) {
       const a = (k / BOX_RAYS) * Math.PI * 2;
       _boxD.x = Math.sin(a); _boxD.y = 0; _boxD.z = Math.cos(a);
-      if (!raycast(player.world, _boxO, _boxD, BOX_SOLID, BOX_MASK, player.body)) continue;
+      const hit = raycast(player.world, _boxO, _boxD, BOX_SOLID, BOX_MASK, player.body);
+      // A tree is not a wall: a wood is somewhere to drive through, not to be wedged in.
+      if (!hit || (!window.__oldCornered && player.world.__trunkColliders && player.world.__trunkColliders.has(hit.collider.handle))) continue;
       for (const o of seen) {
         const d = Math.abs(Math.atan2(Math.sin(a - o), Math.cos(a - o)));
         if (d >= BOX_ACROSS) { boxed = true; break; }

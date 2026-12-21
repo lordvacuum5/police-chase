@@ -21,6 +21,11 @@ const STEEP = 0.5;
 /** No police car within this, m, and this near your height, m. */
 const NEAR = 60;
 const LEVEL = 5;
+/** On foot they only have you under 20 mph, m/s: "you can only bust if you're going under 20 miles an hour". */
+export const FOOT_SPEED = 8.9;
+/** On the mountain (the map's mountainAt), a road you are on: this near it, m, and this near its height, m. */
+const ON_ROAD = 9;
+const ROAD_LEVEL = 5;
 /** Over the quarry floor by this, m: up on a bench (Cornered._benched). */
 const BENCH_UP = 4;
 /** This long out of reach before the call, s; then this long for the foot team to get to you, s. */
@@ -44,14 +49,26 @@ export class Cornered {
   unreachable() {
     const g = this.game, p = g.player, x = p.position.x, y = p.position.y, z = p.position.z;
     if (!this._benched(x, y, z)) {
-      const near = g.graph.nearestEdge(x, z, OFF_ROAD + 5);
-      if (near && near.dist < OFF_ROAD) return false;
-      // How high above the nearest road, and how steep it is here.
-      const far = near || g.graph.nearestEdge(x, z, 400);
-      const above = far ? y - g.sim.heightAt(far.x, far.z) : 0;
+      // Only on the mountain itself: a wooded hill is not one. "It shouldn't activate through there because it's just some hills ...
+      // It's only on the massive mountain bit. At the if you're on a ledge or whatever." (`window.__oldCornered`.)
+      const map = g.world && g.world.__map;
       const H = g.sim.heightAt;
       const steep = Math.max(Math.abs(H(x + 4, z) - H(x - 4, z)), Math.abs(H(x, z + 4) - H(x, z - 4))) / 8;
-      if (above < HIGH && steep < STEEP) return false;
+      if (!window.__oldCornered) {
+        if (!(map && map.mountainAt && map.mountainAt(x, z))) return false;
+        // A ledge between two hairpins is a few metres off a road on the map and well above or below it: the height says which.
+        const near = g.graph.nearestEdge(x, z, OFF_ROAD + 5);
+        if (near && near.dist < OFF_ROAD) {
+          const dy = Math.abs(y - H(near.x, near.z));
+          if (dy < ROAD_LEVEL && (near.dist < ON_ROAD || steep < STEEP)) return false;
+        }
+      } else {
+        const near = g.graph.nearestEdge(x, z, OFF_ROAD + 5);
+        if (near && near.dist < OFF_ROAD) return false;
+        const far = near || g.graph.nearestEdge(x, z, 400);
+        const above = far ? y - H(far.x, far.z) : 0;
+        if (above < HIGH && steep < STEEP) return false;
+      }
     }
     // A police car beside you, at your level: one down at the foot of the face, or on the quarry floor under your bench, is not.
     for (const v of g.vehicles) {
@@ -83,7 +100,8 @@ export class Cornered {
       if (this.out || this.called) this.reset();
       return;
     }
-    const away = this.unreachable();
+    const v = p.linvel;
+    const away = (window.__oldCornered || Math.hypot(v.x, v.z) < FOOT_SPEED) && this.unreachable();
     this.out = away ? this.out + dt : Math.max(0, this.out - dt * 2);
     if (!this.called && this.out >= CALL_AT) {
       this.called = true;

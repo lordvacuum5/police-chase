@@ -13736,3 +13736,13 @@ them burnt out. Cordons with the fire at their feet leave and the road is closed
 Nobody there 100 s after it took off, Control sends one more. A train or plane crash still gets three. `tests/wildfire.js`, the engine held
 60-70 s: Haldon, there at 138 s, six in all, out at 308 s. Saltmouth, the other side of the mountain: there at 266 s, 161 squares by the road,
 out at 624 s. 1 ms a frame to draw at 240 squares (5.5 ms a step without, 7.1 with).
+
+## Trees, speed and the mountain: officers on foot (2026-12-21)
+
+*"It activated when I went through there. It shouldn't activate through there because it's just some hills... It's only on the massive
+mountain bit... you can only bust if you're going under 20 miles an hour... I was doing 40 miles an hour through these trees. And they
+managed to bust me somehow."* Two rules said "officers on foot". The wedged-in one (`game/heat.js`) counted tree trunks as walls and
+went on counting while you drove; the climbing one (`game/cornered.js`) took any steep or high ground. Now neither runs at 20 mph or
+over, trunks are not walls, and the climbers come only on the Black Carn (`mountainAt`) and the quarry benches. `tests/onfoot.js`,
+off-road places on Saltmouth that count as out of reach, 40 m apart: off the mountain 747 before, 0 now; on it 739, now 964.
+

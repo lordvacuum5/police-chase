@@ -329,8 +329,10 @@ export function addTrunk(world, x, y, z, r) {
   if (!cell) world.__trunks.set(key, (cell = []));
   cell.push(x, z);
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + 2.6, z));
-  world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, r).setFriction(0.9).setRestitution(0.05)
+  const c = world.createCollider(RAPIER.ColliderDesc.cylinder(2.6, r).setFriction(0.9).setRestitution(0.05)
     .setCollisionGroups(groups(GROUP.PROP, 0xFFFF)), body);
+  // Which colliders are trees (game/heat.js _boxedIn).
+  (world.__trunkColliders || (world.__trunkColliders = new Set())).add(c.handle);
   return body;
 }
 
