@@ -993,6 +993,15 @@ export class Officer {
       default:             controls = this._patrol(dt); break;
     }
 
+    // Stood on a mountain road with no route while somebody is wanted, it is in everybody's way: after them. Five cars stood so on
+    // Saltmouth's hairpins in one chase of fifteen (tests/carnchase.js).
+    const P = this.game.player;
+    const idle = !window.__oldIdle && P && this.game.heat.value > 0 && this.driver.onSteep && !this.driver.hasPath && v.speed < 1
+      && (this.role === ROLE.PATROL || this.role === ROLE.SEARCH) && this.distanceTo(P.position) > 60;
+    this._idleSteep = idle || (this._idleSteep > 4 && this.game.heat.value > 0 && this.distanceTo(P.position) > 60)
+      ? (this._idleSteep || 0) + dt : 0;
+    if (this._idleSteep > 4 && this._idleSteep < 30) controls = this._goTo(dt, P.position, 1.0);
+
     v.setControls(controls);
   }
 

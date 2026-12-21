@@ -13746,3 +13746,20 @@ went on counting while you drove; the climbing one (`game/cornered.js`) took any
 over, trunks are not walls, and the climbers come only on the Black Carn (`mountainAt`) and the quarry benches. `tests/onfoot.js`,
 off-road places on Saltmouth that count as out of reach, 40 m apart: off the mountain 747 before, 0 now; on it 739, now 964.
 
+## The best way up the Carn Road (2026-12-21)
+
+*"They're super slow... find the actual optimal route for them to go up both sides of the windy road."* `tests/climb.js`, one unit
+from the foot to you at the tunnel's mouth, three stars, nobody else: west about 51 s, east about 43 s, 70 km/h.
+
+| What was tried | West, s (patrol, interceptor, SUV) | East, s | Kept |
+|---|---|---|---|
+| As it was | 52.5, 51, 50 | 44, 42.8, 42 | |
+| A line across the road's width (`Driver._raceMountain`) | 52.3, 50.3, 48.8 | 60.8 (hit twice), 42, 42.3 | yes |
+| Hairpins on 75% of grip, not 62% | 64.8, 53.8, 55, all hitting | 42.5, 41.3, 41.3 | no |
+| Full throttle on the climb whenever under speed | 51.3, 49.8, 48.8 | 43.3, 42, 42 | yes |
+| Braking later, counting the hill | 52.5, 50.3, 48.8 | not measured | no |
+
+So one car was already near what the road allows: 1-2 s gained. In a whole chase the loss is elsewhere. At three stars, 80 s,
+2 of 15 reached you and 5 stood still on the hairpins with no route, in the way. Now a unit stood so for 4 s comes after you
+(`window.__oldIdle`). One run since (`tests/carnchase.js`): none stuck, busted. Not a proof: it happened in some runs and not others.
+

@@ -31,11 +31,21 @@ export async function run({ frac = 0.6, side = 'west', secs = 90, stars = 2, tag
       const v = u.vehicle;
       if (!v || v.removed) continue;
       let r = track.get(v);
-      if (!r) track.set(v, (r = { first: t, reached: null, still: 0, stuck: false, y: v.position.y }));
+      if (!r) {
+        track.set(v, (r = { first: t, reached: null, still: 0, stuck: false, y: v.position.y, last: '' }));
+        // Who last gave it its route, for the stuck ones.
+        const sp = u.driver.setPath.bind(u.driver), rec = r;
+        u.driver.setPath = (q) => { rec.last = (q || []).length + ' ' + new Error().stack.split('\n').slice(2, 4).map((l) => l.trim().split(' ')[1] + ':' + l.split(':').slice(-2)[0]).join('<'); sp(q); };
+      }
       const d = Math.hypot(v.position.x - p.position.x, v.position.z - p.position.z);
       if (d < 30 && r.reached === null) r.reached = +(t - r.first).toFixed(1);
       r.still = v.speed < 1 && d > 60 ? r.still + 0.25 : 0;
-      if (r.still > 6 && !r.stuck) { r.stuck = true; r.stuckAt = [Math.round(v.position.x), Math.round(v.position.z), Math.round(d)]; }
+      if (r.still > 6 && !r.stuck) { r.stuck = true;
+        // What holds it: who it is, what its driver says, and the nearest other car.
+        let near = 999, who = '';
+        for (const o of g.vehicles) { if (o === v || o.removed) continue; const q = Math.hypot(o.position.x - v.position.x, o.position.z - v.position.z); if (q < near) { near = q; who = o === p ? 'you' : o.isPolice ? 'police' : 'car'; } }
+        const dr = u.driver, caps = Object.entries(dr.caps || {}).filter((e) => typeof e[1] === 'number').sort((x, y) => x[1] - y[1]).slice(0, 2).map((e) => e[0] + ':' + e[1].toFixed(1));
+        r.stuckAt = [Math.round(v.position.x), Math.round(v.position.z), Math.round(d), u.role, u.state || '', caps.join(' '), who + ' ' + near.toFixed(1), +v.controls.throttle.toFixed(1), +v.controls.brake.toFixed(1), dr.reverseTimer > 0 ? 'rev' : '', dr.path.length, +v.up.y.toFixed(2), u._mode, r.last]; }
       const onCarn = g.graph.edgesNear(v.position.x, v.position.z, 12).some((e) => e.tag === 'carn' || e.tag === 'pass');
       const vy = Math.abs(v.position.y - r.y) / 0.25, over = v.position.y - g.sim.heightAt(v.position.x, v.position.z) - v.spec.dims.h * 0.5;
       if (onCarn && vy > 6) { jumps++; if (jumpAt.length < 8) jumpAt.push([Math.round(v.position.x), Math.round(v.position.z), +vy.toFixed(1), +t.toFixed(1)]); }

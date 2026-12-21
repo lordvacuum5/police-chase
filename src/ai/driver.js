@@ -90,6 +90,8 @@ const STEEP_ROAD = 0.1, STEEP_TURN = 4;
 const STEEP_BEND = 40, STEEP_SHARE = 0.62;
 /** How far ahead along one its bends are looked for, m, and the share of its grip any unit takes them on (Driver._bendAhead). */
 const BEND_LOOK = 75, BEND_GRIP = 0.8;
+/** The mountain line (Driver._raceMountain): a point every this, m; its passes; and how near the road's edge it may put the middle of a car, m. */
+const LINE_STEP = 4, LINE_PASSES = 60, LINE_MARGIN = 1.4;
 const RAY_BUILT = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP), RAY_WALLS = groups(0xFFFF, GROUP.BUILDING);
 /**
  * How much of the rubber band's extra grip the driver counts on when it picks a
@@ -546,7 +548,7 @@ export class Driver {
   }
 
   setPath(points) {
-    this.path = points || [];
+    this.path = this._raceMountain(points || []);
     this.pathIndex = 0;
     // A route may now start a little behind the car (RoadGraph._pathAhead
     // begins its lead-in 25 m back, so a corner keeps its shape however late
@@ -570,8 +572,49 @@ export class Driver {
     this.crossTrack = 0;
   }
 
+  /**
+   * A mountain road's line across its whole width, as nearly straight as the road lets it be: wide into a hairpin, tight round the
+   * middle of it, wide out. "Find the actual optimal route for them to go up both sides of the windy road." Nothing but the police is
+   * ever up there. Points every LINE_STEP m, each pulled toward where its neighbours say the line would bend least, held within the
+   * road. `window.__oldLine` for the middle of the road as before.
+   */
+  _raceMountain(path) {
+    const g = this._graph;
+    const steep = (p) => p && p.edge && (p.edge.maxGrade || 0) >= STEEP_ROAD && !p.edge.inTown && !p.edge.jump;
+    if (!g || path.length < 4 || window.__oldLine || !path.some(steep)) return path;
+    const out = [];
+    for (let i = 0; i < path.length; i++) {
+      const a = path[i], b = path[i + 1];
+      out.push(steep(a) ? { ...a } : a);
+      if (!b || !steep(a) || !steep(b)) continue;
+      const n = Math.floor(dist2(a.x, a.z, b.x, b.z) / LINE_STEP);
+      for (let k = 1; k < n; k++) out.push({ ...a, x: lerp(a.x, b.x, k / n), z: lerp(a.z, b.z, k / n) });
+    }
+    const mid = out.map((p) => {
+      if (!steep(p)) return null;
+      const s = g.nearestEdge(p.x, p.z, 12);
+      return s && s.dist < p.edge.width ? { x: s.x, z: s.z, room: Math.max(0, s.edge.width * 0.5 - (window.__lineMargin ?? LINE_MARGIN)) } : null;
+    });
+    const hold = (p, c) => {
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
+      if (d > c.room) { p.x = c.x + (dx / d) * c.room; p.z = c.z + (dz / d) * c.room; }
+    };
+    for (let it = 0; it < LINE_PASSES; it++) {
+      for (let i = 2; i < out.length - 2; i++) {
+        const c = mid[i];
+        if (!c) continue;
+        const p = out[i], a = out[i - 2], b = out[i - 1], d = out[i + 1], e = out[i + 2];
+        p.x += ((4 * (b.x + d.x) - a.x - e.x) / 6 - p.x) * 0.7;
+        p.z += ((4 * (b.z + d.z) - a.z - e.z) / 6 - p.z) * 0.7;
+        hold(p, c);
+      }
+    }
+    return out;
+  }
+
   /** Four times a second: is it on a mountain road, and how far past the edge of it, m (`offEdge`)? See STEEP_ROAD. */
   markRoad(graph, dt) {
+    this._graph = graph;
     this._markT -= dt;
     if (this._markT > 0) return this.onSteep;
     this._markT = 0.25;
@@ -618,7 +661,7 @@ export class Driver {
       const p = graph.pointAt(e, s), h = Math.atan2(p.tx * k, p.tz * k), turn = Math.abs(angleDelta(was.shift(), h));
       was.push(h);
       if (turn < 0.15) continue;
-      const vc = cornerSpeedLimit(Math.min(15, gone) / turn, mu * BEND_GRIP);
+      const vc = cornerSpeedLimit(Math.min(15, gone) / turn, mu * (window.__bendGrip ?? BEND_GRIP));
       cap = Math.min(cap, Math.sqrt(vc * vc + 2 * aB * Math.max(0, gone - 15)));
     }
     return cap;
@@ -1101,7 +1144,7 @@ export class Driver {
       // Officer's PATROL_CORNER.
       // So is a mountain road's hairpin, whoever it is: wide of it there is a boulder, or nothing.
       const steep = R < STEEP_BEND && b.edge && (b.edge.maxGrade || 0) >= STEEP_ROAD && !b.edge.inTown && !window.__oldSteepRoad;
-      let vc = cornerSpeedLimit(R, mu * (R < TIGHT_TURN || steep ? Math.min(this.cornerShare || 1, steep ? STEEP_SHARE : 1) : 1));
+      let vc = cornerSpeedLimit(R, mu * (R < TIGHT_TURN || steep ? Math.min(this.cornerShare || 1, steep ? (window.__steepShare ?? STEEP_SHARE) : 1) : 1));
       if (b.edge && b.edge.jump) vc = Math.min(vc, b.edge.speed * 1.1);
       else if (b.speed) {
         vc = Math.min(vc, b.speed * this.limitScale * lerp(1.0, 1.35, skill.aggression - 0.7));
@@ -2595,7 +2638,11 @@ export class Driver {
 
     // ---- longitudinal ----
     const err = speed - Math.abs(v.forwardSpeed);
-    if (err > 0.4) {
+    // Up a mountain road, under the speed wanted: all of it. In proportion to how far under, half the climb was spent on part throttle.
+    if (!window.__oldThrottle && this.onSteep && err > 0.4 && v.forward.y > 0.05) {
+      out.throttle = 1;
+      out.brake = 0;
+    } else if (err > 0.4) {
       out.throttle = clamp01(err * 0.42);
       out.brake = 0;
     } else if (err < -1.2) {
