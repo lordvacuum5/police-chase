@@ -1,6 +1,7 @@
 /**
  * Fire on a vehicle. The buildings' and the woods' flames are tall sheets a few metres across, which on a car were a wall of orange
- * with no car in it: "It just doesn't look very good on vehicles." These are many small tongues from where a car burns (under the
+ * with no car in it: "It just doesn't look very good on vehicles." (Then, of the first try's smooth teardrops, "a bit cartoony".)
+ * These are many small flames from where a car burns (under the
  * bonnet, the windows, the roof, the wheel arches), shaped and moved by noise in the shader, the car still showing between them.
  *
  * Immediate: whoever has something alight says so each frame (`add`), then `flush` draws it. (game/emergency.js for a fire the
@@ -8,19 +9,24 @@
  */
 import * as THREE from 'three';
 
-const MAX = 420;
+const MAX = 640;
 
-/** Each tongue: across the car, along it, its foot above the road, its width, its height (m). */
+/** Where a car burns: across it, along it, the foot above the road, the width, the height of the flame there (m). */
 const TONGUES = [
-  [0.0, 0.05, 0.85, 1.15, 1.35],
-  [0.45, 0.45, 0.72, 0.6, 0.85],
-  [-0.5, -0.35, 0.8, 0.65, 0.95],
-  [0.92, -0.2, 0.55, 0.45, 0.8],
-  [-0.92, 0.25, 0.6, 0.45, 0.75],
-  [0.92, 0.5, 0.15, 0.4, 0.55],
-  [-0.92, -0.55, 0.15, 0.4, 0.5],
-  [0.15, -0.55, 1.05, 0.55, 0.9],
-  [-0.25, 0.6, 0.8, 0.55, 0.8],
+  [0.0, 0.05, 0.8, 1.1, 1.25],
+  [0.25, 0.2, 0.85, 0.75, 1.0],
+  [-0.3, -0.2, 0.8, 0.8, 1.05],
+  [0.4, 0.5, 0.68, 0.6, 0.75],
+  [-0.45, 0.45, 0.7, 0.55, 0.7],
+  [-0.15, -0.45, 0.95, 0.65, 0.9],
+  [0.5, -0.4, 0.85, 0.55, 0.75],
+  [0.9, -0.15, 0.55, 0.45, 0.75],
+  [-0.9, 0.2, 0.58, 0.45, 0.7],
+  [0.92, 0.5, 0.15, 0.35, 0.45],
+  [-0.92, -0.55, 0.15, 0.35, 0.45],
+  [-0.2, 0.62, 0.78, 0.55, 0.7],
+  [0.1, -0.05, 1.05, 0.7, 1.15],
+  [-0.55, -0.55, 0.75, 0.5, 0.65],
 ];
 
 const VERT = `
@@ -51,25 +57,28 @@ float noise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+float fbm(vec2 p) {
+  return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.15 * noise(p * 4.1 + 5.0) + 0.1 * noise(p * 8.3 + 31.0);
+}
 void main() {
-  float seed = vSeed.x, t = time * 2.4;
-  // Two sizes of noise running up it: the body of the flame licks, the edges tear.
-  float n = noise(vec2(vUv.x * 3.0 + seed, vUv.y * 2.6 - t)) * 0.65 + noise(vec2(vUv.x * 7.0 - seed, vUv.y * 6.0 - t * 2.1)) * 0.35;
-  float x = (vUv.x - 0.5) * 2.0 + (n - 0.5) * 1.1 * vUv.y;
-  float width = pow(max(0.0, 1.0 - vUv.y), 0.6) * 0.9 + 0.04;
-  float side = 1.0 - smoothstep(0.35, 1.0, abs(x) / width);
-  float up = 1.0 - smoothstep(0.2, 0.95, vUv.y + (n - 0.5) * 1.25);
-  float foot = smoothstep(0.0, 0.16, vUv.y);
-  float f = side * up * foot;
+  float seed = vSeed.x, t = time * 2.2;
+  vec2 p = vec2(vUv.x * 2.6 + seed, vUv.y * 2.2 - t);
+  // The noise bent by noise, rising: folds and curls, not a shape that wobbles.
+  vec2 bend = vec2(fbm(p * 1.1 + vec2(0.0, -t * 0.6)), fbm(p * 1.1 + vec2(4.7, -t * 0.8))) - 0.5;
+  float n = fbm(p * 1.3 + bend * 2.4);
+  float x = (vUv.x - 0.5) * 2.0 + bend.x * 1.5 * (0.25 + vUv.y);
+  float body = max(0.0, 1.0 - abs(x) / (0.95 - 0.55 * vUv.y)) * smoothstep(0.0, 0.22, vUv.y);
+  // Eaten from the top by the noise, so that pieces tear off and go out on their own; no outline anywhere.
+  float f = body * 1.5 + (n - 0.5) * 2.3 - vUv.y * 1.25 + 0.12;
+  f *= smoothstep(0.0, 0.25, 1.0 - abs(vUv.x - 0.5) * 2.0) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
   if (f < 0.02) discard;
-  // Hottest low in the middle: deep red at the torn edges, orange, then yellow, pale only at the heart.
-  float heat = f * (1.0 - vUv.y * 0.55) * (0.65 + 0.7 * n);
-  vec3 col = mix(vec3(0.45, 0.03, 0.0), vec3(0.98, 0.27, 0.01), smoothstep(0.06, 0.32, heat));
-  col = mix(col, vec3(1.0, 0.68, 0.08), smoothstep(0.34, 0.68, heat));
-  col = mix(col, vec3(1.0, 0.93, 0.62), smoothstep(0.72, 1.0, heat));
-  float a = smoothstep(0.02, 0.4, f) * vSeed.y;
-  // Premultiplied, and let some of what is behind through: it glows against night, and still shows in daylight.
-  gl_FragColor = vec4(col * a, a * 0.68);
+  float heat = clamp(f, 0.0, 1.2) * (1.0 - vUv.y * 0.45);
+  vec3 col = mix(vec3(0.22, 0.02, 0.0), vec3(0.78, 0.17, 0.01), smoothstep(0.04, 0.35, heat));
+  col = mix(col, vec3(1.0, 0.48, 0.04), smoothstep(0.32, 0.66, heat));
+  col = mix(col, vec3(1.0, 0.82, 0.38), smoothstep(0.66, 1.05, heat));
+  float a = smoothstep(0.02, 0.55, f) * vSeed.y * 0.85;
+  // Premultiplied and mostly light: what is behind shows through the thin of it.
+  gl_FragColor = vec4(col * a, a * 0.5);
 }`;
 
 export class CarFire {

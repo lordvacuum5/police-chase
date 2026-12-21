@@ -2178,7 +2178,17 @@ export class Emergency {
     for (const c of cells) {
       // A car's fire is drawn its own way (game/carfire.js). (`window.__oldCarFire`: as a building's.)
       const onCar = f && f.kind === 'car' && this.game.carFire && !window.__oldCarFire;
-      if (onCar) c.gy = c.car ? c.car.position.y : c.y - 0.5;
+      if (onCar) {
+        c.gy = c.car ? c.car.position.y : c.y - 0.5;
+        // Where the car is now, not where it was when it caught: "the flames didn't actually move onto the car".
+        const car = c.car;
+        if (car && !car.removed) {
+          const along = car.spec.dims.l * (c.i % 2 ? 0.32 : -0.05);
+          c.x = car.position.x + car.forward.x * along;
+          c.z = car.position.z + car.forward.z * along;
+          c.y = car.position.y + 0.4;
+        }
+      }
       if (c.wall || c.roof) {
         // Soot up the front from the window: taller and darker the longer it burnt.
         if (c.wall && c.char > 0.02) {
@@ -2201,7 +2211,9 @@ export class Emergency {
       const heat = Math.max(0.15, c.heat);
       if (onCar) {
         const car = c.car;
-        this.game.carFire.add(c.x, c.gy, c.z, car ? car.forward.x : 0, car ? car.forward.z : 1, heat, c.phase, t, 1 + (c.i % 2));
+        // About the middle of the car, each cell half its tongues.
+        this.game.carFire.add(car ? car.position.x : c.x, c.gy, car ? car.position.z : c.z, car ? car.forward.x : 0, car ? car.forward.z : 1,
+          heat, c.phase, t, 1 + (c.i % 2));
         continue;
       }
       if (c.wall) {

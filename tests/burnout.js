@@ -50,57 +50,30 @@ export async function check() {
   out.drop3mWheels = drop(3.5, 0);
   out.drop9mRoof = drop(10, Math.PI);
   out.drop20mWheels = drop(21, 0);
-  // Two cars, one driven into the other at `kph`; `times` goes; disabled first or not.
-  const ram = (kph, times, disabled) => {
+  // One car driven into another at `kph`, `times` goes: the hit car blows up when it is disabled and not before.
+  const ram = (kph, times, police, damage) => {
     g.burnout.reset();
-    const v = car(g, true, x, z, h);
-    const w = car(g, false, x - Math.sin(h) * 14, z - Math.cos(h) * 14, h);
+    const v = car(g, police, x, z, h), w = car(g, false, x - Math.sin(h) * 14, z - Math.cos(h) * 14, h);
     run(1);
-    if (disabled) { v.damage = 1; v.disabled = true; run(1.5); }
-    const r = [];
-    for (let k = 0; k < times && !v.removed; k++) {
-      const at = { x: v.position.x - Math.sin(h) * 9, z: v.position.z - Math.cos(h) * 9 };
-      if (w.removed) break;
-      w.repair();
-      w.teleport({ x: at.x, y: g.sim.heightAt(at.x, at.z) + 0.6, z: at.z }, h);
-      w.setVelocity({ x: Math.sin(h) * kph / 3.6, y: 0, z: Math.cos(h) * kph / 3.6 });
-      const seen = spy(v);
-      for (let t = 0; t < 1.2; t += STEP) g.stepHeadless(STEP, { throttle: 0, brake: 0, steer: 0 });
-      r.push(`${seen.join('/')}${v._rams ? ' r' + v._rams : ''}`);
-    }
-    const lit = g.burnout.burning.size;
-    run(7);
-    const res = { hits: r, alight: lit, blew: g.burnout.wrecks.length };
-    for (const c of [v, w]) if (!c.removed) g.removeVehicle(c);
-    return res;
-  };
-  out.bump20 = ram(20, 6, true);
-  out.ram45healthy = ram(45, 1, false);
-  out.ram60disabled = ram(60, 5, true);
-  out.ram100disabled = ram(100, 4, true);
-  // Into a wall: a building's side, at `kph`, by setting it going at one. (A tree is the same knock.)
-  // A civilian car: a bump while knocked about does nothing; hard rams on it do.
-  const civ = (kph, times) => {
-    g.burnout.reset();
-    const v = car(g, false, x, z, h), w = car(g, false, x - Math.sin(h) * 14, z - Math.cos(h) * 14, h);
-    run(1);
-    v.damage = 0.9;
-    run(1.5);
-    for (let k = 0; k < times && !v.removed; k++) {
-      if (w.removed) break;
+    v.damage = damage;
+    run(0.5);
+    const hits = [];
+    for (let k = 0; k < times && !v.removed && !w.removed; k++) {
       w.repair();
       const ax = v.position.x - Math.sin(h) * 9, az = v.position.z - Math.cos(h) * 9;
       w.teleport({ x: ax, y: g.sim.heightAt(ax, az) + 0.6, z: az }, h);
       w.setVelocity({ x: Math.sin(h) * kph / 3.6, y: 0, z: Math.cos(h) * kph / 3.6 });
       for (let t = 0; t < 1.2; t += STEP) g.stepHeadless(STEP, { throttle: 0, brake: 0, steer: 0 });
+      hits.push(+(v.damage || 0).toFixed(2));
     }
-    run(7);
-    const n = g.burnout.wrecks.length;
+    const res = { hits, blew: v.removed ? 1 : 0 };
     for (const c of [v, w]) if (!c.removed) g.removeVehicle(c);
-    return n;
+    return res;
   };
-  out.civBump20 = civ(20, 6);
-  out.civRam100 = civ(100, 4);
+  out.bumpWhole = ram(20, 6, true, 0);
+  out.ramWhole = ram(45, 1, true, 0);
+  out.ramBadlyHurt = ram(60, 4, true, 0.85);
+  out.civRamBadlyHurt = ram(60, 4, false, 0.85);
   out.errors = g.updateErrors || 0;
   return out;
 }

@@ -1,13 +1,12 @@
-// Cars catching fire and blowing up: "I want cars to now be able to blow up ... once smoke appears, the police cars will be disabled.
-// But if you keep ramming them, then it might like catch fire and then blow up. Then fire engines will be called ... a fire engine
-// per car ... police cars [that] have a massive fall when they land on their roof, for example, or go like really fast into a tree,
-// they should just blow up ... make sure that I never do like a little bump and then it'll blow up. It should only happen if there's
-// a big bump, massive smash." Police and civilian cars; never a person's.
+// Cars blowing up: "I want cars to now be able to blow up ... if a police car falls down off a cliff and hits itself hard, it should
+// blow up", and then, of what a wrecked one does: "they should start smoking when they have quite a lot of damage on them, and then
+// they should just blow up when they get disabled, basically when they can't move, and that's it." Police and civilian cars; never
+// a person's. (The smoke is game/carsmoke.js, from 0.55 damage.)
 //
-// What blows one up, from Vehicle.bigHit (the hardest knock since last looked, m/s of change):
-//   - anything of BLOW or more in one go (about 40 mph to nothing);
-//   - landing on its roof from ROOF_FALL, or coming down from FALL whichever way up;
-//   - already disabled (smoking): RAMS hard rams, RAM or more each, a HARD_RAM counting two -- then it burns FUSE s and goes up.
+// What blows one up:
+//   - being disabled: damaged past what it can drive with;
+//   - one knock of BLOW or more, about 40 mph to nothing (Vehicle.bigHit, the hardest change of speed in a step);
+//   - landing on its roof from ROOF_FALL, or coming down from FALL whichever way up.
 // The car is taken away and a wreck put in its place: its own model, burnt and buckled, loose to be shoved about.
 
 import * as THREE from 'three';
@@ -16,12 +15,6 @@ import { session } from '../net/session.js';
 
 /** One knock that does it, m/s; a fall landed on the roof; a fall landed any way (vertical speed stopped). */
 const BLOW = 18, ROOF_FALL = 8.5, FALL = 16;
-/** A ram on a disabled car that counts; one that counts twice; how many; no sooner than this after it was disabled, or each other, s. */
-const RAM = 5, HARD_RAM = 10, RAMS = 3, SETTLE = 1.2, BETWEEN = 0.8;
-/** A civilian car's damage past which it smokes and counts as done for. */
-const WRECKED_CIVIL = 0.7;
-/** Alight this long before it goes, s (and up to half as long again). A hard knock then sets it off at once. */
-const FUSE = 3.5;
 /** The blast: its reach, m, the shove at its middle, m/s, and the damage. */
 const REACH = 9, SHOVE = 7, HURT = 0.14;
 /** Wrecks kept at once. */
@@ -31,7 +24,7 @@ export class Burnout {
   constructor(game) {
     this.game = game;
     this.wrecks = [];
-    this.burning = new Map();
+    this._warm = null;
     this.fx = [];
     this.debris = [];
     this._queue = [];
@@ -51,37 +44,21 @@ export class Burnout {
   get off() { return window.__noBurnout || !!this.game.daily || (session.active && !session.isHost); }
 
   update(dt) {
-    const g = this.game, now = g.clock || 0;
+    const g = this.game;
+    if (!this._warm) this.warm();
     if (!this.off) {
       for (const v of g.vehicles) {
-        const hit = v.bigHit;
+        // Not in its first second on the road (just put down, or woken from afar): a jolt then is the placing, not a smash.
+        v._here = v.dormant ? 0 : (v._here || 0) + dt;
+        const hit = v._here > 1 ? v.bigHit : null;
         v.bigHit = null;
-        // Smoking and done for: a police car disabled; a civilian one knocked about badly enough.
-        const dead = v.disabled || (v.isTraffic && (v.damage || 0) >= WRECKED_CIVIL);
-        if (dead && v._deadAt === undefined) v._deadAt = now;
-        if (!dead) v._deadAt = v._rams = undefined;
-        if (!hit || !this._can(v)) continue;
-        const roofed = v.up.y < 0.25;
-        if (hit.dv >= BLOW || (roofed && hit.fall >= ROOF_FALL) || hit.fall >= FALL) { this.explode(v); break; }
-        if (this.burning.has(v)) { if (hit.dv >= HARD_RAM) { this.explode(v); break; } continue; }
-        if (!dead || hit.dv < RAM || now - v._deadAt < SETTLE || now - (v._ramAt || -9) < BETWEEN) continue;
-        v._ramAt = now;
-        v._rams = (v._rams || 0) + (hit.dv >= HARD_RAM ? 2 : 1);
-        if (v._rams >= RAMS) this.burning.set(v, { left: FUSE * (1 + Math.random() * 0.5), puff: 0 });
-      }
-      for (const [v, b] of this.burning) {
-        if (v.removed) { this.burning.delete(v); continue; }
-        b.left -= dt;
-        b.puff -= dt;
-        v.smoking = true;
-        // Small at first, under the bonnet, and grown by the time it goes.
-        b.full ??= b.left + dt;
-        const grown = 1 - Math.max(0, b.left) / b.full;
-        const ahead = v.spec.dims.l * 0.3 * (1 - grown);
-        if (g.carFire) g.carFire.add(v.position.x + v.forward.x * ahead, v.position.y, v.position.z + v.forward.z * ahead,
-          v.forward.x, v.forward.z, 0.15 + 0.85 * grown, 1.3, g.clock);
-        if (b.puff <= 0) { b.puff = 0.3; this._smoke(v.position, 0.14 + 0.2 * grown, 0.8 + grown); }
-        if (b.left <= 0) { this.explode(v); break; }
+        if (!this._can(v)) continue;
+        // (A civilian car is never marked disabled: the same damage, for it.)
+        const dead = v.disabled || (v.isTraffic && (v.damage || 0) >= (v.spec.wreckAt ?? 0.92));
+        if (hit && (hit.dv >= BLOW || (v.up.y < 0.25 && hit.fall >= ROOF_FALL) || hit.fall >= FALL)) { this.explode(v); break; }
+        if (!dead) { v._drove = true; continue; }
+        // Only one seen going: a car put on the road already wrecked stays as it was put, and a drowned one does not burn.
+        if (v._drove && !(v.flood >= 0.5)) { this.explode(v); break; }
       }
     } else for (const v of g.vehicles) v.bigHit = null;
     this._wrecksUpdate(dt);
@@ -89,10 +66,56 @@ export class Burnout {
     this._calls();
   }
 
+  /**
+   * Everything a blast draws with, built into the graphics card before the first one: its shaders compiled in the middle of a chase
+   * stopped the game -- "my whole game just freezes for like a second". The materials are kept, so the programs stay.
+   */
+  warm() {
+    const g = this.game, p = g.player;
+    if (!p || !p.view || !g.renderer || !g.camera) return;
+    const group = this._warm = new THREE.Group();
+    group.add(burnt(p.view));
+    const tex = this._textures();
+    // A painted car's burnt skin, whatever you are driving.
+    let map = null;
+    g.scene.traverse((o) => { if (!map && o.isMesh && o.material && o.material.map && o.material.map.image && o.material.isMeshStandardMaterial) map = o.material.map; });
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const mats = [new THREE.MeshLambertMaterial({ color: 0x17130f }), new THREE.MeshLambertMaterial({ color: 0x241b15, flatShading: true }),
+      new THREE.MeshBasicMaterial({ map: tex.puff, color: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })];
+    if (map) mats.push(charred(map));
+    for (const m of mats) group.add(new THREE.Mesh(box, m));
+    for (const blending of [THREE.AdditiveBlending, THREE.NormalBlending]) {
+      group.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.puff, transparent: true, depthWrite: false, blending })));
+    }
+    // Really drawn, once, tiny in front of the camera (the game draws over it in the same frame): `compile` alone built different
+    // shaders from the ones the drawing then asked for. The fires' own meshes with them.
+    const cam = g.camera;
+    group.scale.setScalar(0.001);
+    group.position.copy(cam.position).add(cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(2));
+    group.traverse((o) => { o.frustumCulled = false; });
+    const em = g.emergency || {}, shown = [];
+    for (const m of [em.flames, em.wallFlames, em.glow, em.scorch, em.soot, em.windows, em.embers, em.smoke, em.water, g.carFire && g.carFire.mesh]) {
+      if (!m || m.visible) continue;
+      shown.push([m, m.count, m.frustumCulled]);
+      m.visible = true;
+      m.frustumCulled = false;
+      if (m.isInstancedMesh) m.count = 1;
+    }
+    if (g.carFire) g.carFire.mesh.geometry.instanceCount = 1;
+    g.scene.add(group);
+    g.renderer.render(g.scene, cam);
+    g.scene.remove(group);
+    for (const [m, count, culled] of shown) {
+      m.visible = false;
+      m.frustumCulled = culled;
+      if (m.isInstancedMesh) m.count = count;
+    }
+    if (g.carFire) g.carFire.mesh.geometry.instanceCount = 0;
+  }
+
   /** The car gone and its wreck in its place, with the bang. */
   explode(v) {
     const g = this.game;
-    this.burning.delete(v);
     if (!v || v.removed || !v.view) return;
     if (v.isPolice && g.heat && g.heat.wrecked) g.heat.wrecked(v);
     const at = v.position.clone(), lv = v.body.linvel(), q = v.body.rotation(), t = v.body.translation();
@@ -109,6 +132,8 @@ export class Burnout {
     const g = this.game;
     const was = v.body && v.body.translation && { t: v.body.translation(), q: v.body.rotation() };
     const unit = g.dispatcher && g.dispatcher.units.find((u) => u.vehicle === v);
+    // Still one of yours for the chase's count, gone from the road as it is.
+    if (unit && g.chase && g.chase.wrecked) g.chase.wrecked.add(unit);
     if (unit) { g.dispatcher.retire(unit); if (!v.removed && g.vehicles.includes(v)) g.removeVehicle(v); }
     else {
       const c = g.traffic && g.traffic.recordOf(v);
@@ -367,7 +392,7 @@ export class Burnout {
     for (const e of this.fx) { this.game.scene.remove(e.s); e.s.material.dispose(); }
     for (const d of this.debris) { this.game.scene.remove(d.m); d.m.geometry.dispose(); }
     for (const m of this.scorches || []) { this.game.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
-    this.fx = []; this.debris = []; this.scorches = []; this._queue = []; this.burning.clear();
+    this.fx = []; this.debris = []; this.scorches = []; this._queue = [];
   }
 
   /** On a joined game: the host's says one blew up here. The nearest of its cars we are drawing, if it is still there. */
@@ -428,41 +453,30 @@ function hull(mesh, v, t, q) {
 const CHARRED = new Map();
 
 /** A car's paint after the fire: the same picture, near black, with rust come through and pale ash where it burnt hottest. */
+const CHAR = `#include <map_fragment>
+{
+  vec2 q = vMapUv * 1024.0;
+  float lum = pow(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), 0.4545) * 255.0;
+  float speck = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453) * 15.0;
+  // What was light left a little lighter, so the glass and the arches still read.
+  vec3 c = vec3(7.0, 6.0, 5.0) + lum * vec3(0.2, 0.17, 0.155);
+  float rust = sin(q.x / 37.0 + 2.0 * sin(q.y / 61.0)) * sin(q.y / 37.0 + 2.0 * sin(q.x / 61.0))
+    + 0.5 * sin(q.x / 13.0 + 2.0 * sin(q.y / 19.0)) * sin(q.y / 13.0 + 2.0 * sin(q.x / 19.0));
+  vec2 a = q + vec2(311.0, 97.0);
+  float ash = sin(a.x / 53.0 + 2.0 * sin(a.y / 29.0)) * sin(a.y / 53.0 + 2.0 * sin(a.x / 29.0));
+  if (lum > 80.0) {
+    c = mix(c, vec3(78.0 + speck, 34.0 + speck * 0.5, 14.0), clamp((rust - 0.45) * 2.5, 0.0, 1.0));
+    c = mix(c, vec3(92.0, 88.0, 82.0) + speck, clamp((ash - 0.6) * 2.5, 0.0, 1.0));
+  }
+  diffuseColor.rgb = pow(c / 255.0, vec3(2.2));
+}`;
+
 function charred(map) {
   let out = CHARRED.get(map.uuid);
   if (out) return out;
-  const size = 1024, canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(map.image, 0, 0, size, size);
-  const img = ctx.getImageData(0, 0, size, size), d = img.data;
-  const blot = (x, y, a, b) => Math.sin(x / a + 2 * Math.sin(y / b)) * Math.sin(y / a + 2 * Math.sin(x / b));
-  for (let y = 0, i = 0; y < size; y++) {
-    for (let x = 0; x < size; x++, i += 4) {
-      const lum = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
-      const speck = ((x * 73856093) ^ (y * 19349663)) & 15;
-      // The paint: what was light left a little lighter, so the glass and the arches still read.
-      let r = 7 + lum * 0.2, g = 6 + lum * 0.17, b = 5 + lum * 0.155;
-      const rust = blot(x, y, 37, 61) + 0.5 * blot(x, y, 13, 19);
-      if (lum > 80 && rust > 0.45) {
-        const k = Math.min(1, (rust - 0.45) * 2.5);
-        r += (78 + speck - r) * k; g += (34 + speck * 0.5 - g) * k; b += (14 - b) * k;
-      }
-      const ash = blot(x + 311, y + 97, 53, 29);
-      if (lum > 80 && ash > 0.6) {
-        const k = Math.min(1, (ash - 0.6) * 2.5);
-        r += (92 + speck - r) * k; g += (88 + speck - g) * k; b += (82 + speck - b) * k;
-      }
-      d[i] = r; d[i + 1] = g; d[i + 2] = b;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = map.flipY;
-  tex.colorSpace = map.colorSpace;
-  tex.wrapS = map.wrapS;
-  tex.wrapT = map.wrapT;
-  out = new THREE.MeshLambertMaterial({ map: tex, flatShading: true, side: THREE.DoubleSide });
+  out = new THREE.MeshLambertMaterial({ map, flatShading: true, side: THREE.DoubleSide });
+  out.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', CHAR); };
+  out.customProgramCacheKey = () => 'charred';
   CHARRED.set(map.uuid, out);
   return out;
 }

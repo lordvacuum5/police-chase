@@ -13858,3 +13858,18 @@ Also: crash camera for civilian cars (`window.__oldSlowCars`); your own car's sm
 (`window.__oldSmoke`); at one star, wrecking a police car within 25 m makes it two.
 
 Not tried: a joined game (the host sends `boom`; the guest's side has only been called by hand).
+
+### The same day, after it was played
+
+"My whole game just freezes for like a second" / "the flames didn't actually move onto the car" / "they almost look a bit cartoony"
+/ "they should start smoking when they have quite a lot of damage on them, and then they should just blow up when they get
+disabled, basically when they can't move, and that's it."
+
+* **Rule**: the three-rams-and-a-fuse stage is gone (and its numbers above). Smoke from 0.55 damage; disabled (civilians: the same
+  damage) = it blows. A massive hit, roof landing or big fall still does it at once. So the knock that tips a badly smoking car
+  over can be a modest one. A drowned car does not blow.
+* **Freeze**: the first blast cost 475 ms to paint the burnt skin on the CPU and 288 ms building shaders. The skin is now burnt in
+  the shader, and `Burnout.warm` draws everything once, tiny, at the start (about 200 ms there). First blast after: 23 ms + 19 ms,
+  no new shader programs. (`renderer.compile` alone did not do it: it built different programs from the drawing's.)
+* **Fire on the car**: the fire's cells were left where the car was when it caught. They ride it now (shoved 5.4 m, still on it).
+* **Flames**: smooth teardrops replaced by domain-warped noise that tears off at the top, no outline.
