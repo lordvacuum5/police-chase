@@ -55,6 +55,8 @@ const HOSE_MIN = 6;
 const HOSE_MAX = 46;
 /** From the fire boat (game/boats.js), its monitor: further, the fire being ashore and the boat on the water. */
 const BOAT_HOSE_MAX = 110;
+/** The boat's HOSE stick held and not pushed: the water goes on the flames nearest the aim, within this of it, m (_aimBoat). */
+const BOAT_LOCK = 25;
 // 0.5 lost to a small fire (ten squares, each catching again at 1/6 a second): sprayed on the nearest square for 35 s, it grew.
 // 1.6 over 6.5 m (and a third as much 3.5 m beyond) had a seven-square fire out in 3 s; 1.1 over 5.5 m, eight full squares in 8 s,
 // aimed at the nearest each half second (tests in the README). 0.8: a small fire a quarter of a minute's work, a big one a minute.
@@ -455,6 +457,9 @@ export class ServiceMode {
    */
   _aimHose(dt) {
     const g = this.game, p = g.player, cam = g.camera, em = g.emergency;
+    const boat = p && p.isBoat === 'fire' && !window.__oldBoatStick;
+    if (boat && this.stick && this.stick.on) { this._aimBoat(dt, p, em, cam); return; }
+    if (boat && this.aimRel && this.touchAimed && this.aim) { this.spraying = false; return; }
     if (this.stick && this.stick.on) {
       // A new touch starts on the nearest burning square in reach, unless the aim is already on the fire.
       // Only the first time: once it has been put somewhere it is picked up from there, "once you let go, it shouldn't auto go back
@@ -519,6 +524,35 @@ export class ServiceMode {
     dx *= r / d; dz *= r / d;
     this.aim = this._raise({ x: p.position.x + dx, z: p.position.z + dz });
     this.spraying = this.mouseDown;
+  }
+
+  /**
+   * The HOSE stick on the fire boat: "the fireboat on phone control is really hard for the hose to control". Aiming by hand from a
+   * boat that turns and bobs, at a fire 100 m off, the aim swung with every turn of the boat. Now held and not pushed, the water goes
+   * to the flames themselves (nearest the aim, else nearest the boat), and follows them as they go out; pushed, it moves as you push,
+   * faster for the longer reach; kept where it is on the ground, not turned with the boat. (`window.__oldBoatStick`.)
+   */
+  _aimBoat(dt, p, em, cam) {
+    const s = this.stick, pushed = Math.hypot(s.x, s.y) > 0.2;
+    let a = this.aim || { x: p.position.x + p.forward.x * 25, z: p.position.z + p.forward.z * 25 };
+    let lock = null;
+    if (pushed) {
+      const f = cam.getWorldDirection(this._camF || (this._camF = new THREE.Vector3()));
+      const fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, k = STICK_PACE * 1.8 * dt;
+      const mx = Math.sign(s.x) * s.x * s.x * k, my = -Math.sign(s.y) * s.y * s.y * k;
+      a = { x: a.x + fx * my - fz * mx, z: a.z + fz * my + fx * mx };
+    } else if (em && em.fire) {
+      lock = em.nearestBurning(a.x, a.z, BOAT_LOCK) || em.nearestBurning(p.position.x, p.position.z, this.reach);
+      if (lock && Math.hypot(lock.x - p.position.x, lock.z - p.position.z) > this.reach) lock = null;
+    }
+    if (lock) {
+      this.aim = { x: lock.x, z: lock.z, y: lock.y || (this.game.groundAt ? this.game.groundAt(lock.x, lock.z) : 0) };
+    } else {
+      const dx = a.x - p.position.x, dz = a.z - p.position.z, d = Math.hypot(dx, dz) || 1, r = Math.max(HOSE_MIN, Math.min(this.reach, d));
+      this.aim = this._raise({ x: p.position.x + (dx / d) * r, z: p.position.z + (dz / d) * r });
+    }
+    this.aimRel = this._toRel(this.aim.x, this.aim.z);
+    this.spraying = true;
   }
 
   /**
@@ -1271,7 +1305,7 @@ export class ServiceMode {
         for (const c of f.cells.values()) { all++; if (c.burning) left += Math.max(0.1, c.heat); }
         const near = em.nearestBurning(p.position.x, p.position.z, this.reach);
         const touch = document.body.classList.contains('touch');
-        if (near) text = touch ? 'Hold the HOSE stick and steer the water onto the flames' : 'Point at the flames and hold the left mouse button';
+        if (near) text = touch ? (this.game.player.isBoat === 'fire' ? 'Hold the HOSE stick: the water finds the flames. Push it to move along' : 'Hold the HOSE stick and steer the water onto the flames') : 'Point at the flames and hold the left mouse button';
         else {
           const c = em.nearestBurning(p.position.x, p.position.z);
           text = c ? `Fire ${g.roadName({ x: f.x, z: f.z })} · ${far(c.x, c.z)}` : 'Fire';
