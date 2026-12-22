@@ -455,8 +455,9 @@ export class Hud {
       btn._wired = true;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        // The turntable (cosmetics.js openShop), your own car on it, the game held while it is up. `window.__oldLooksRow`: the row.
-        if (window.__oldLooksRow) { row.hidden = !row.hidden; return; }
+        // The little row of what you own, to tick: "when it's at the repair station, I want the old options". The turntable is the main
+        // menu's (core/menu.js); `window.__turntableInGarage` for it here as well (cosmetics.js openShop).
+        if (!window.__turntableInGarage) { row.hidden = !row.hidden; return; }
         const g = this.game, was = g.paused;
         g.paused = true;
         g._shopOpen = true;
@@ -488,12 +489,39 @@ export class Hud {
     }
   }
 
+  /** CHANGE CAR: the cars you can take where you stand (Game.carChoices), the one you are in marked. */
+  _paintCars(choices) {
+    const grp = this.carGrp || (this.carGrp = document.getElementById('cargrp'));
+    if (!grp) return;
+    const show = !!choices;
+    if (grp.hidden === show) grp.hidden = !show;
+    const row = grp.querySelector('#carrow'), btn = grp.querySelector('#carbtn');
+    if (!show) { if (!row.hidden) row.hidden = true; return; }
+    if (!btn._wired) {
+      btn._wired = true;
+      btn.addEventListener('click', (e) => { e.stopPropagation(); row.hidden = !row.hidden; });
+    }
+    const me = this.game.player.specKey, ver = choices.map((c) => c.id).join(',') + '|' + me;
+    if (row._ver === ver) return;
+    row._ver = ver;
+    row.textContent = '';
+    for (const c of choices) {
+      const b = document.createElement('button');
+      b.textContent = c.name;
+      if (c.id === me) b.className = 'on';
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.game.swapCar(c.id); });
+      row.appendChild(b);
+    }
+  }
+
   _paintSpray(player) {
     const g = this.game;
     // The respray and the looks only in a garage's bay, at any stars (Game.canRespray, canRestyle).
     const can = !!g.canRespray, dress = !!g.canRestyle;
-    const any = can || dress;
+    const choices = g.carChoices;
+    const any = can || dress || !!choices;
     if (this.sprayEl && this.sprayEl.hidden === any) this.sprayEl.hidden = !any;
+    this._paintCars(choices);
     const grp = this.sprayGrp || (this.sprayGrp = document.getElementById('spraygrp'));
     if (grp && grp.hidden === can) grp.hidden = !can;
     const row = this.sprayEl && this.sprayEl.querySelector('#sprayrow');

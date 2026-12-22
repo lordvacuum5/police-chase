@@ -42,6 +42,12 @@ const KINDS = {
     mass: 18, radius: 0.11, height: 2.3, bite: 0.2,
     spacing: 55, chance: 0.7, out: 1.9,
   },
+  // A post-and-rail panel, 3 m long, along the edge of Saltmouth's shelf ("there's some fences that I can just seem to go straight
+  // through. They'd be hittable, and then they get knocked over"): light, so it goes over rather than stopping you.
+  fence: {
+    mass: 38, radius: 1.3, hx: 1.5, hz: 0.1, height: 1.1, bite: 0.06,
+    spacing: 0, chance: 0, out: 0,
+  },
   // Only where a map puts one (`map.props`): "make them look like benches ... make sure you can like push them around".
   // Long and shallow: `hx` and `hz` are its half length and half depth, `radius` what the car's sweep is given.
   bench: {
@@ -466,6 +472,10 @@ function geometryFor(kind, def) {
       b.addBox(0.07, 0.85, 0.06, x, 0.425, -0.26, 0x23272b);
       b.addBox(0.07, 0.06, 0.48, x, 0.43, -0.04, 0x23272b);
     }
+  } else if (kind === 'fence') {
+    for (const x of [-1.4, 0, 1.4]) b.addBox(0.14, 1.1, 0.14, x, 0.55, 0, 0x6b5136);
+    b.addBox(3.0, 0.1, 0.08, 0, 1.0, 0, 0x7a5e40);
+    b.addBox(3.0, 0.1, 0.08, 0, 0.55, 0, 0x7a5e40);
   } else if (kind === 'bin') {
     b.addTaperedBox(0.52, def.height * 0.86, 0.44, 0, def.height * 0.43, 0, 0x2f3a33, 1.06, 1.06);
     b.addBox(0.58, 0.07, 0.50, 0, def.height * 0.89, 0, 0x22282a);

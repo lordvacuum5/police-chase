@@ -103,7 +103,7 @@ export class Cornered {
       return;
     }
     const v = p.linvel;
-    const away = (window.__oldCornered || Math.hypot(v.x, v.z) < FOOT_SPEED) && this.unreachable();
+    const away = (window.__oldCornered || Math.hypot(v.x, v.z) < FOOT_SPEED) && g.heat.inReachOfSearch(p, g.dispatcher) && this.unreachable();
     this.out = away ? this.out + dt : Math.max(0, this.out - dt * 2);
     if (!this.called && this.out >= CALL_AT) {
       this.called = true;

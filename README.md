@@ -13873,3 +13873,28 @@ disabled, basically when they can't move, and that's it."
   no new shader programs. (`renderer.compile` alone did not do it: it built different programs from the drawing's.)
 * **Fire on the car**: the fire's cells were left where the car was when it caught. They ride it now (shoved 5.4 m, still on it).
 * **Flames**: smooth teardrops replaced by domain-warped noise that tears off at the top, no outline.
+
+## Repair station swaps, speeding alone, one police car at a wreck, a better boom, fences, tunnel seams (2026-12-22)
+
+* **Customization**: from the main menu it is still the turntable; at the repair station it is the old little row of options
+  again ("only like if you're in the main menu ... that's when I want the close up"; `window.__turntableInGarage` for the turntable).
+* **Another car**: in the repair bay, stopped, nobody after you, not the daily: CHANGE CAR gives the three free cars (paint and looks
+  kept; the police no longer know the car). A police player next to their station can change between the two police cars, in any
+  mode but the daily. `window.__noCarChange`.
+* **Speeding alone**: a driver who sees only speed no longer phones it in ("with just speeding, like nah, it's not enough"). Sliding,
+  the pavement, loose ground at pace, a knock or street furniture still can, fast or not. `window.__oldSpeedCalls`.
+* **A wrecked car**: one police car now drives in out of sight and holds short of the fire until it is out, with your description
+  if you were within 80 m ("they instantly just spawned like 2 police cars at either end of the road"). Plane and train crashes and
+  fires of buildings keep their closed roads. `window.__oldCarCordon`.
+* **Boom**: layered (crack, thump falling 115 to 30 Hz, rumble, whoosh, falling debris, an echo tail), peaks under 1.
+  `window.__oldBoom`. Judged by its numbers only: nobody has heard it yet.
+* **Officers on foot** (stuck between walls, or up the mountain out of reach) only counts in a pursuit or while you are within 60 m
+  of where they lost you ("I'm basically in the same place, but I kind of moved quite a lot"). `window.__oldFootAnywhere`.
+* **Saltmouth shelf fences** are street furniture now (8 panels, 38 kg): a car goes through and they go over. Before, drawn only.
+  `window.__oldFence`.
+* **Railway tunnel seam**: its walls were boxes 63 m long; a car 0.6 m off centre at 17 m/s dropped to 4 m/s (0.4 damage) at
+  the join. A straight run is one wall now: three lines through the 737 m bore at 17 m/s, no slowdown, no damage.
+  `window.__oldBoreWalls`.
+* **Not every disabled car blows** (same day, "they're just constantly blowing up ... fire engines just constantly everywhere"): a
+  police car goes up on a knock of 24 m/s (was 18), or when disabled if it took a hit of 11 m/s or more in the last 4 s, or one in
+  seven disabled ones just does; otherwise it stays stopped and smoking as before. Civilians keep 18. `window.__oldBlowAll`.

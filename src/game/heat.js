@@ -257,9 +257,22 @@ export class Heat {
    * two opposite sides and a police car near, BOX_GRACE seconds and then a BOX_COUNT countdown to an arrest.
    * Drive out and it starts again. Out in the open none of this applies: the ordinary arrest does.
    */
+  /**
+   * In a pursuit, or searching and you are still where they lost you: "the police were searching for me, and then it said officers on
+   * foot. That it should only be if they're in a pursuit. Or ... if I was basically where I was when I lost them. I'm basically in the
+   * same place, but I kind of moved quite a lot." (`window.__oldFootAnywhere`.)
+   */
+  inReachOfSearch(player, dispatcher) {
+    if (window.__oldFootAnywhere || !dispatcher || !dispatcher.knowledge) return true;
+    const k = dispatcher.knowledge;
+    if (k.seen) return true;
+    const at = k.position;
+    return !!at && Math.hypot(player.position.x - at.x, player.position.z - at.z) < 60;
+  }
+
   _checkBoxedIn(dt, player, dispatcher) {
     const g = this.game;
-    if (this.value <= 0 || player !== g.player || g.outcome || player.isAircraft) {
+    if (this.value <= 0 || player !== g.player || g.outcome || player.isAircraft || !this.inReachOfSearch(player, dispatcher)) {
       this.boxTime = 0; this._boxAt = null;
       return;
     }

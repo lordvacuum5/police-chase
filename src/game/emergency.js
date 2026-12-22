@@ -730,6 +730,47 @@ export class Emergency {
     return null;
   }
 
+  /** One police car to a burning car: driven in from out of sight along its road, stopped short of it, lights on, until the fire is out. */
+  _sceneCar(f) {
+    const g = this.game, s = this._sprayRoad(f.x, f.z);
+    if (!s || s.dist > CORDON_NEAR * 1.5) return;
+    for (const sgn of Math.random() < 0.5 ? [-1, 1] : [1, -1]) {
+      const stop = this._walkOut(s.edge, s.along, sgn, 11);
+      if (!stop) continue;
+      const p = g.graph.pointAt(stop.edge, stop.along);
+      const k = this._driveInCordon({ edge: stop.edge, along: stop.along, sgn: stop.sgn, kind: 'patrol' }, p);
+      if (!k) continue;
+      k.scene = f;
+      k.arriveFor = 0;
+      k.said = false;
+      this.cordons.push(k);
+      return;
+    }
+  }
+
+  /** The scene car: on its way in, then stopped short of the fire with its lights on, taking the description of whoever did it. */
+  _sceneCarUpdate(k, dt) {
+    const g = this.game, v = k.v, f = k.scene;
+    if (k.state === 'arrive') {
+      const gap = dist2(v.position.x, v.position.z, k.x, k.z);
+      k.driver.avoid(g.vehicles, dt, null);
+      if (gap > 6 && k.driver.hasPath) { v.setControls(k.driver.followPath(dt, Math.min(18, 3 + gap * 0.3))); return; }
+      if (gap > 6) { v.setControls(k.driver.driveTo({ x: k.x, z: k.z }, 6, dt)); return; }
+      k.state = 'block';
+    }
+    v.onCall = true;
+    v.setControls({ throttle: 0, brake: v.forwardSpeed > 0.4 ? 1 : 0, steer: 0, handbrake: v.speed < 0.6 ? 1 : 0 });
+    if (v.gear < 0) v.gear = 1;
+    if (k.said) return;
+    k.said = true;
+    // Your car on file, if it was you: not before it has got there.
+    if (f.byPlayer && g.crashes && g.crashes._file && g.heat.value <= 0 && !g.daily) g.crashes._file('hitrun');
+    g.say('wreckScene', [
+      () => 'Control, unit on scene at the burning vehicle. Holding here until the fire crew arrive.',
+      () => 'Control, we are at the vehicle fire. Keeping the road clear for the engine.',
+    ], {}, false, { every: 15 });
+  }
+
   _cordonUpdate(dt) {
     const g = this.game;
     this._cordonCheck = (this._cordonCheck || 0) - dt;
@@ -871,6 +912,7 @@ export class Emergency {
     const v = k.v, g = this.game;
     if (!v || v.removed || v.disabled) return;
     if (this._cordonSees(k)) { this._handOver(k); return; }
+    if (k.scene) { this._sceneCarUpdate(k, dt); return; }
     if (k.state === 'arrive') {
       // On its way in: along the road to the spot, then put across the road with its cones down the moment nobody is looking (or after
       // 20 s, looked at or not).
@@ -1290,6 +1332,7 @@ export class Emergency {
       for (const o of [...this.fire.spots, ...this.fire.cells.values()]) o.small = true;
       this.fire.wrecks = 1;
       this.fire.reportAt = 2;
+      this.fire.byPlayer = !!w.byPlayer;
       return true;
     }
     if (f.kind !== 'car' || f.out) return false;
@@ -1301,6 +1344,7 @@ export class Emergency {
       if (f.spots.length === k + 1) f.cells.set(o.key, { ...o, heat: 0.5, burning: true, phase: Math.random() * 10 });
     }
     f.size = f.spots.length;
+    f.byPlayer = f.byPlayer || !!w.byPlayer;
     f.wrecks = (f.wrecks || 1) + 1;
     if (f.called) this._sendEngines(1);
     return true;
@@ -1595,7 +1639,14 @@ export class Emergency {
         // three: "the fire department should send all 3 fire engines at all times." `window.__allEngines` for that.)
         this._sendEngines(window.__allEngines ? this.engines.length : f.wrecks || 1);
       }
-      if (!window.__noCordon) this._planCordon(f);
+      // A car on fire: one police car comes to it, out of sight and driving in, and waits there. "I just destroyed a civilian car, and
+      // they instantly just spawned like 2 police cars at either end of the road. They shouldn't do that. A police car should come to
+      // the scene and sit there until the fire engine has come ... and then they should also get my description." (The road closed
+      // either side is for a fire of buildings and woods, a plane or a train. `window.__oldCarCordon`.)
+      if (!window.__noCordon) {
+        if (f.kind === 'car' && !f.major && !window.__oldCarCordon) this._sceneCar(f);
+        else this._planCordon(f);
+      }
     }
     // Whoever is trapped: an ambulance up the road, and (yours to beat: Emergency.trappedClock) their time running out.
     const tr = f.trapped;

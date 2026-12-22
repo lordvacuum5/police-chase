@@ -15,6 +15,15 @@ import { session } from '../net/session.js';
 
 /** One knock that does it, m/s; a fall landed on the roof; a fall landed any way (vertical speed stopped). */
 const BLOW = 18, ROOF_FALL = 8.5, FALL = 16;
+/**
+ * A police car in a chase is disabled all the time and it was blowing every time: "I'm just driving around now in normal pursuits,
+ * like not even hitting police cars, and they're just constantly blowing up. So you need to make them have more health. Unless I
+ * almost intentionally ram them really hard ... it's good for them to occasionally blow up, but otherwise now there's just fire
+ * engines just constantly everywhere." Now: a knock of POLICE_BLOW outright (it was BLOW); disabled, it goes up only if it took a
+ * hit of HARD_HIT in the last HARD_FOR s, or one in DISABLED_BLOWS of them just does; else it sits there disabled and smoking as
+ * before. (`window.__oldBlowAll` for every disabled one.)
+ */
+const POLICE_BLOW = 24, HARD_HIT = 11, HARD_FOR = 4, DISABLED_BLOWS = 0.15;
 /** The blast: its reach, m, the shove at its middle, m/s, and the damage. */
 const REACH = 9, SHOVE = 7, HURT = 0.14;
 /** Wrecks kept at once. */
@@ -55,10 +64,14 @@ export class Burnout {
         if (!this._can(v)) continue;
         // (A civilian car is never marked disabled: the same damage, for it.)
         const dead = v.disabled || (v.isTraffic && (v.damage || 0) >= (v.spec.wreckAt ?? 0.92));
-        if (hit && (hit.dv >= BLOW || (v.up.y < 0.25 && hit.fall >= ROOF_FALL) || hit.fall >= FALL)) { this.explode(v); break; }
+        if (hit && hit.dv >= HARD_HIT) v._hardAt = g.clock;
+        if (hit && (hit.dv >= (v.isPolice && !window.__oldBlowAll ? POLICE_BLOW : BLOW) || (v.up.y < 0.25 && hit.fall >= ROOF_FALL) || hit.fall >= FALL)) { this.explode(v); break; }
         if (!dead) { v._drove = true; continue; }
         // Only one seen going: a car put on the road already wrecked stays as it was put, and a drowned one does not burn.
-        if (v._drove && !(v.flood >= 0.5)) { this.explode(v); break; }
+        if (v._drove && !(v.flood >= 0.5)) {
+          if (v._fate === undefined) v._fate = Math.random() < DISABLED_BLOWS;
+          if (window.__oldBlowAll || v._fate || g.clock - (v._hardAt ?? -1e9) < HARD_FOR) { this.explode(v); break; }
+        }
       }
     } else for (const v of g.vehicles) v.bigHit = null;
     this._wrecksUpdate(dt);
@@ -158,7 +171,9 @@ export class Burnout {
       .setTranslation(off.x, (top + low) * 0.5, off.z).setMass(spec.mass || 1400).setFriction(0.9).setRestitution(0.05)
       .setCollisionGroups(groups(GROUP.VEHICLE, 0xFFFF)), body);
     const w = { mesh, body, age: 0, burn: 40, puff: 0, police, l: d.l, position: new THREE.Vector3(t.x, t.y, t.z), forward: new THREE.Vector3(0, 0, 1),
-      spec, removed: false, told: false, off };
+      spec, removed: false, told: false, off,
+      // Yours, if you were by: the police get your description at the scene (Emergency._sceneCar).
+      byPlayer: !!(g.player && !g.player.isPolice && g.player.position.distanceTo(new THREE.Vector3(t.x, t.y, t.z)) < 80) };
     this._pose(w);
     this.wrecks.push(w);
     while (this.wrecks.length > WRECKS) this._drop(0);

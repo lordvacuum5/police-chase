@@ -1734,6 +1734,67 @@ export class GameAudio {
   /** A car going up (game/burnout.js): a thump that drops away, a roar of noise after it, and the crash of the panels. */
   boom(level) {
     if (!this.ready || this.muted || this.ctx.state !== 'running' || !(level > 0.01)) return;
+    if (window.__oldBoom) return this._boomOld(level);
+    // "Try and get a slightly better explosion sound ... it's pretty good, but you know, can be better." Layers, as a real one is:
+    // a crack (the first few ms, bright), the thump (a sine falling from 110 to 30 Hz with a little drive), a rumble (noise through a
+    // low-pass that closes slowly), the fireball (band-passed noise rising then falling, the whoosh), debris (grains falling on the
+    // road after), and a short echo off the buildings (a decaying-noise convolver) so it hangs rather than stops.
+    const ctx = this.ctx, now = ctx.currentTime, k = clamp01(level), R = Math.random;
+    const bus = ctx.createGain();
+    bus.gain.value = 0.82;
+    const clip = ctx.createWaveShaper();
+    clip.curve = softClipCurve(1.4);
+    bus.connect(clip); clip.connect(this.master);
+    if (!this._boomVerb) {
+      const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let n = 0; n < len; n++) d[n] = (R() * 2 - 1) * Math.pow(1 - n / len, 3.2); }
+      this._boomVerb = ctx.createConvolver();
+      this._boomVerb.buffer = buf;
+      this._boomVerb.connect(this.master);
+    }
+    const wet = ctx.createGain();
+    wet.gain.value = 0.32 * k;
+    wet.connect(this._boomVerb);
+    const noise = (at, len, type, f0, f1, q, g0, peak, tail, to = bus) => {
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = this.noiseBuffer; src.loop = true;
+      f.type = type; f.Q.value = q;
+      f.frequency.setValueAtTime(f0, at); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + len);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + g0);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len + tail);
+      src.connect(f); f.connect(g); g.connect(to);
+      if (to === bus) g.connect(wet);
+      src.start(at, R() * 1.5); src.stop(at + len + tail + 0.05);
+    };
+    // thump
+    const low = ctx.createOscillator(), lg = ctx.createGain(), drive = ctx.createWaveShaper();
+    drive.curve = softClipCurve(2.5);
+    low.type = 'sine';
+    low.frequency.setValueAtTime(115, now);
+    low.frequency.exponentialRampToValueAtTime(30, now + 0.55);
+    lg.gain.setValueAtTime(0.0001, now);
+    lg.gain.exponentialRampToValueAtTime(0.95 * k, now + 0.012);
+    lg.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
+    low.connect(drive); drive.connect(lg); lg.connect(bus);
+    low.start(now); low.stop(now + 1.3);
+    // crack
+    noise(now, 0.05, 'highpass', 5200, 1800, 0.6, 0.002, 0.7 * k, 0.12);
+    noise(now, 0.09, 'bandpass', 2400, 900, 0.8, 0.003, 0.8 * k, 0.15);
+    // rumble: the body of it
+    noise(now, 1.7, 'lowpass', 1500, 120, 0.9, 0.02, 1.0 * k, 0.8);
+    // fireball: the whoosh, opening and then falling away
+    noise(now + 0.02, 0.9, 'bandpass', 500, 1700, 0.7, 0.35, 0.42 * k, 0.9);
+    // debris landing, random and thinning
+    for (let n = 0; n < 7 + 8 * k; n++) {
+      const at = now + 0.25 + Math.pow(R(), 1.6) * 2.2;
+      noise(at, 0.03 + R() * 0.05, 'bandpass', 700 + R() * 3800, 400 + R() * 600, 2 + R() * 5, 0.003, (0.06 + R() * 0.16) * k, 0.05);
+    }
+    this.impact(k);
+  }
+
+  /** The earlier one, for `window.__oldBoom`. */
+  _boomOld(level) {
     const ctx = this.ctx, now = ctx.currentTime, k = clamp01(level);
     const low = ctx.createOscillator(), lg = ctx.createGain();
     low.frequency.setValueAtTime(95, now);

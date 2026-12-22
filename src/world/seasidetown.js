@@ -837,9 +837,14 @@ export function buildRocks(ctx) {
     }
   }
   // The shelf's edge: a post-and-rail fence you can put a car through.
+  // Now panels the street furniture can knock over (game/streetprops.js 'fence'): "there's some fences that I can just seem to go
+  // straight through. They'd be hittable, and then they get knocked over." They were a drawn mesh with nothing solid to them.
+  // (`window.__oldFence` for the drawn one.)
+  const oldFence = typeof window !== 'undefined' && window.__oldFence;
   for (const e of graph.edges) {
     if (e.dead || e.tag !== 'carn') continue;
     const pts = e.points;
+    const run = { '-1': 0, '1': 0 };
     for (let k = 0; k < pts.length - 1; k += 1) {
       const p = pts[k], q = pts[k + 1], len = Math.hypot(q.x - p.x, q.z - p.z);
       if (len < 0.5 || !onShelf(p.x, p.z)) continue;
@@ -848,6 +853,11 @@ export function buildRocks(ctx) {
         const o = e.width / 2 + 1.6, fx = (p.x + q.x) / 2 + nx * side * o, fz = (p.z + q.z) / 2 + nz * side * o;
         const g = at(fx, fz);
         if (g - at(fx + nx * side * 8, fz + nz * side * 8) < 3) continue;
+        if (!oldFence) {
+          run[side] += len;
+          if (run[side] >= 3) { run[side] = 0; ctx.props.push({ kind: 'fence', x: fx, z: fz, rot: Math.atan2(-nx * side, -nz * side) }); }
+          continue;
+        }
         const st = fence.vertexCount, rot = Math.atan2(q.x - p.x, q.z - p.z);
         fence.addBox(0.14, 1.1, 0.14, 0, 0.55, 0, 0x6b5136, rot);
         fence.addBox(0.08, 0.1, len + 0.2, 0, 1.0, 0, 0x7a5e40, rot);

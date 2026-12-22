@@ -11,7 +11,7 @@ import { WORLD_HALF, setWorldSize } from './world/common.js';
 import { MAPS, mapById } from './world/maps.js';
 import { buildCutGraph, CUTS_ON } from './world/cutgraph.js';
 import { addJumps } from './world/jumps.js';
-import { showMenu, hideMenu, chosenCar, chosenPoliceCar, soloRole } from './core/menu.js';
+import { showMenu, hideMenu, chosenCar, chosenPoliceCar, soloRole, CARS, POLICE_CARS } from './core/menu.js';
 import { takeCarCards } from './game/cards.js';
 import { DRIVE_SIDE } from './world/roadgraph.js';
 import { Dispatcher, SEARCH_SECONDS } from './ai/dispatcher.js';
@@ -1503,6 +1503,47 @@ class Game {
     // Not a fire engine or an ambulance: "it says you can respray paint your car when you're a fire engine".
     if (!p || p.isPolice || p.isService || p.isAircraft || this.daily || this.outcome || this.runner) return false;
     return p.speed < 0.6 && !!(this.garage && this.garage.inBay(p));
+  }
+
+  /**
+   * The cars you can change into where you are, or null. "At the repair station ... if the police don't know your identity, if you're
+   * not in a pursuit, you can change your vehicle to any of the free vehicles. The fast car, the normal sort of car, and the Land
+   * Rover. And then same with the police station. If you're a police officer, this is in any mode. Obviously not daily challenge."
+   * The fugitive: stopped in a garage's bay with no stars. The officer: stopped in the police station's forecourt. `window.__noCarChange`.
+   */
+  get carChoices() {
+    const p = this.player;
+    if (window.__noCarChange || !p || p.isService || p.isAircraft || p.humanDrivenAir || (p.spec && (p.spec.boat || p.spec.stolen)) || this.daily || this.outcome) return null;
+    if (p.speed >= 0.6) return null;
+    if (p.isPolice) {
+      const st = this.landmarks && this.landmarks.police, s = st && st.site;
+      if (!p.humanDriven || !s || Math.hypot(p.position.x - s.cx, p.position.z - s.cz) > 26) return null;
+      return POLICE_CARS;
+    }
+    if (this.runner || !(this.garage && this.garage.inBay(p)) || this.heat.value > 0) return null;
+    return CARS;
+  }
+
+  /** Into another car, where you stand: the same looks, the police no longer know the car. */
+  swapCar(id) {
+    const ch = this.carChoices, p = this.player;
+    if (!ch || !ch.some((c) => c.id === id) || !SPECS[id] || p.specKey === id) return;
+    const police = !!p.isPolice, heading = Math.atan2(p.forward.x, p.forward.z);
+    const at = { x: p.position.x, y: p.position.y + 0.3, z: p.position.z };
+    const v = police ? this.createVehicle(id, id, at, heading, { police: true, spec: drivablePoliceSpec(id) }) : this.createVehicle(id, id, at, heading, {});
+    if (police) v.humanDriven = true;
+    v.lampPhase = p.lampPhase ?? this.rng();
+    if (this.steal && this.steal.own === p) this.steal.own = v;
+    this.player = v;
+    this.removeVehicle(p);
+    if (!police) {
+      if (p.paint) this.paintCar(v, p.paint);
+      if (canDress(v)) dressCar(v);
+    }
+    if (this.known && this.known.resprayed) this.known.resprayed();
+    this.camera3.snapTo(v);
+    this.hud.toast(`CHANGED TO ${(ch.find((c) => c.id === id) || {}).name || id}`.toUpperCase());
+    if (this.audio && this.audio.spray) this.audio.spray();
   }
 
   /** Respray your car: a new colour, and the police no longer know it (game/known.js). */
@@ -5107,6 +5148,16 @@ class Game {
     }
   }
 
+  /** Driving badly in some way that is not just fast: sliding, the pavement, loose ground at pace, a knock, street furniture. */
+  _recklessApartFromSpeed(p) {
+    const fwd = Math.abs(p.forwardSpeed || 0);
+    if (p.isDrifting) return true;
+    if ((this._paveFor || 0) >= PAVE_FOR) return true;
+    if (p._onLoose && p._onLoose() && fwd > 8) return true;
+    if (p.propHitAt !== undefined && this.clock - p.propHitAt < PROP_HIT_RECENT) return true;
+    return !!(p.lastImpactAt && performance.now() - p.lastImpactAt < 2000 && (p.lastImpact || 0) > 2);
+  }
+
   _checkProvocation(dt) {
     const k = this.dispatcher.knowledge;
     // Whoever the force is watching, which on the police side of a solo
@@ -5138,7 +5189,10 @@ class Game {
       }
     }
     // And with no police to see it, a driver near you may phone it in (game/crashes.js witnessed): looked for once a second.
-    if (this.heat.value <= 0 && p === this.player && !p.isPolice && (Math.abs(p.forwardSpeed) > 25 || p.isDrifting)
+    // Not for speed alone: "I don't even run red lights and just civilians call the police. I don't like that ... with just speeding,
+    // like nah, it's not enough." Sliding, the pavement or the grass, a knock or street furniture, and then it can be fast as well.
+    // (`window.__oldSpeedCalls`: any speed over 25 m/s.)
+    if (this.heat.value <= 0 && p === this.player && !p.isPolice && (window.__oldSpeedCalls ? (Math.abs(p.forwardSpeed) > 25 || p.isDrifting) : this._recklessApartFromSpeed(p))
         && this.clock - (this._witnessLook ?? -1e9) > 1) {
       this._witnessLook = this.clock;
       // Each driver once (DANGER_CALL): one who let it go does not change their mind a second later.

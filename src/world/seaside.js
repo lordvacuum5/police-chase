@@ -890,7 +890,9 @@ class Bore {
     let k0 = 0;
     for (let k = 1; k < line.length; k++) {
       const a = line[k0], b = line[k], turn = Math.abs(Math.atan2(a.d.x * b.d.z - a.d.z * b.d.x, a.d.x * b.d.x + a.d.z * b.d.z));
-      if (k < line.length - 1 && turn < 0.03 && b.s - a.s < 60) continue;
+      // A straight run is one wall, not a box every 60 m: the car caught the seam between two ("I hit this random edge that just froze me",
+      // the railway's tunnel: 17 m/s to 4 and 0.4 damage at the join). `window.__oldBoreWalls` for the 60 m boxes.
+      if (k < line.length - 1 && turn < 0.03 && b.s - a.s < (window.__oldBoreWalls ? 60 : 2000)) continue;
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
       const dx = (b.x - a.x) / (len || 1), dz = (b.z - a.z) / (len || 1), rot = Math.atan2(dx, dz);
       const y0 = Math.min(a.y, b.y) - 1, y1 = Math.max(a.y, b.y) + roof;
