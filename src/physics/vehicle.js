@@ -2447,6 +2447,16 @@ export class Vehicle {
     for (const w of this.wheels) { w.condition = 1; w.punctured = false; }
   }
 
+  /** The damage, where it is, and the tyres of `o`, another car: you have changed from it into this one (Game.swapCar). */
+  wearFrom(o) {
+    this.damage = o.damage;
+    this.zones = o.zones ? { ...o.zones } : null;
+    this._pullSide = o._pullSide;
+    this.flood = o.flood;
+    this.disabled = o.disabled;
+    this.wheels.forEach((w, i) => { const b = o.wheels[i]; if (b) { w.condition = b.condition; w.punctured = b.punctured; } });
+  }
+
   /**
    * Give the body back to the physics world.
    *

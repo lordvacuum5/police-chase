@@ -13898,3 +13898,18 @@ disabled, basically when they can't move, and that's it."
 * **Not every disabled car blows** (same day, "they're just constantly blowing up ... fire engines just constantly everywhere"): a
   police car goes up on a knock of 24 m/s (was 18), or when disabled if it took a hit of 11 m/s or more in the last 4 s, or one in
   seven disabled ones just does; otherwise it stays stopped and smoking as before. Civilians keep 18. `window.__oldBlowAll`.
+
+## Ramming a police car on its way to a crash; a car change no longer mends (2026-12-22)
+
+* *"I hit a normal car, then they were called and I rammed them and they blew up, but there was no wanted level or anything."* A car
+  sent to a crash comes off the dispatcher's board, and the ramming rule (`Game._checkProvocation`) asked only the board and the
+  suspects' units. It asks every police car now (`Game._offBoard`): at a crash, seeing to a blocked road, having a look at your car,
+  and at a fire's cordon. `tests/callram.js`, city, at no stars, before -> after: crash car hit from behind 0 -> 1 star, from the side
+  0 -> 1, head-on at 22 m/s against its 15 0 -> 1, blocked-road car 0 -> 1, cordon car 0 -> 1. Off the board and still driveable, it
+  is back on it and after you. `window.__oldCallRam`.
+  Unchanged: one that drives into you faster than you into it is its own doing (you 18 m/s, it 22, head-on: no star, even
+  though it blows up). One wrecked by the very hit that starts the chase is one star, not two.
+* *"I have 100% damage ... and then I just go and instant change [car] ... then you just have 100% health."* CHANGE CAR made a new car
+  with none of the old one's damage. It takes the damage, where it is, and the tyres with it (`Vehicle.wearFrom`); the bay mends it as
+  ever. At 90% with a flat: 0% and new tyres before, 90% and the flat after. The dents you see are not carried over.
+  `window.__oldSwapMend`.

@@ -1534,6 +1534,9 @@ class Game {
     if (police) v.humanDriven = true;
     v.lampPhase = p.lampPhase ?? this.rng();
     if (this.steal && this.steal.own === p) this.steal.own = v;
+    // As worn as the one you left: "if I have 100% damage ... and then I just go and instant change car ... then you just have 100%
+    // health." The bay mends it, not the change. (`window.__oldSwapMend`.)
+    if (!window.__oldSwapMend) v.wearFrom(p);
     this.player = v;
     this.removeVehicle(p);
     if (!police) {
@@ -2876,6 +2879,16 @@ class Game {
     if (this.blocking && this.blocking.unit) out.push(this.blocking.unit);
     if (this.crashes) out.push(...this.crashes.units());
     if (this.lockdown) out.push(...this.lockdown.units());
+    return out;
+  }
+
+  /** Every police car a ram counts on that is not on the board: sideUnits, and the cars at a fire's cordon, which have no officer. */
+  _offBoard() {
+    const out = this.sideUnits();
+    for (const k of (this.emergency && this.emergency.cordons) || []) {
+      const v = k.v;
+      if (v && !v.removed) out.push({ vehicle: v, callsign: 'unit', distanceTo: (at) => v.position.distanceTo(at) });
+    }
     return out;
   }
 
@@ -5221,7 +5234,9 @@ class Game {
       // The one that was in the hit, not the first in the list within reach: with another parked or following close by, a unit that
       // drove into you was judged by the one beside it, which had not moved, so it counted as you ramming. Nearest, and one that felt
       // the same knock first. (`window.__oldRamPick`.)
-      let near = this.dispatcher.units.concat(this.suspects.units()).filter((u) => u.distanceTo(p.position) < 6.5);
+      // And one on a job of its own, off the board: "I hit a normal car, then they were called and I rammed them and they blew up, but
+      // there was no wanted level or anything." (`window.__oldCallRam`.)
+      let near = this.dispatcher.units.concat(this.suspects.units(), window.__oldCallRam ? [] : this._offBoard()).filter((u) => u.distanceTo(p.position) < 6.5);
       if (!window.__oldRamPick) {
         const felt = (u) => !!(u.vehicle && u.vehicle.hitBefore && p.hitBeforeAt && Math.abs(u.vehicle.hitBeforeAt - p.hitBeforeAt) <= 200);
         near = near.sort((a, b) => (felt(b) - felt(a)) || (a.distanceTo(p.position) - b.distanceTo(p.position)));
