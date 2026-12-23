@@ -432,6 +432,17 @@ export class Crashes {
     const g = this.game, at = s.at;
     // "When I run a red light, it should just be that the details of my vehicle get passed on to the police. They don't need to go
     // to speak to the driver." No car sent: your car goes on file, and that is all.
+    // Nor for dangerous driving: "the police car doesn't need to go over and have a chat to the person, because they can just say the
+    // description on the phone. It's only if there's a crash". (`window.__oldDangerSend`.)
+    if (s.kind === 'witness' && s.what === 'dangerous' && !window.__oldDangerSend) {
+      g.say('witness-dangerous', [
+        (x) => `Control, all units, a caller reports a vehicle driving dangerously ${x.road}. Vehicle details on file.`,
+        (x) => `Control, member of the public reports dangerous driving ${x.road}. Details passed to all units.`,
+      ], { road: g.roadName(at) }, false, { every: 15 });
+      this._file('dangerous', s.seen);
+      this._end(s);
+      return;
+    }
     if (s.kind === 'witness' && s.what === 'redlight') {
       g.say('witness-redlight', [
         (x) => `Control, all units, a caller reports a vehicle going through a red light ${x.road}. Vehicle details on file.`,
@@ -551,11 +562,12 @@ export class Crashes {
    */
   _knows(dt, s, p) {
     const g = this.game, k = g.known, u = s.unit;
-    if (!u || !this.scenes.includes(s) || s.phase === 'toyou' || s.phase === 'ticket' || !k || !k.file || !k.recognisable) return false;
+    if (!u || !this.scenes.includes(s) || s.phase === 'toyou' || s.phase === 'ticket' || !k || !k.file || !(k.recognisable || (k.halfKnown && !window.__oldSceneBlind))) return false;
     const v = u.vehicle;
     const gap = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v.spec.dims.l + p.spec.dims.l) * 0.5;
     if (gap < LOOK_NEAR && g.dispatcher._visibleTo(u, p)) s.look = (s.look || 0) + dt;
-    if ((s.look || 0) < LOOK_FOR) return false;
+    // Resprayed, twice the look, as anywhere else (known.js PARTIAL_LOOK).
+    if ((s.look || 0) < LOOK_FOR * (k.recognisable ? 1 : 2)) return false;
     this.reset();
     k._recognised(u);
     return true;

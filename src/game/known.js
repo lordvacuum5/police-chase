@@ -87,6 +87,7 @@ const PARTIAL_CALM_RATE = PARTIAL_WILD_FOR / CHASE_SEEN_FOR;
  */
 const LOOK_NEAR = 30;
 const LOOK_NEAR_FOR = 10;
+const SAT_LOOKED = 0.85;
 /**
  * And going over this, m/s (50 mph), with it after you is a chase at once, at one star: "if you like go over 50 miles an hour, then
  * even if they're still trying to have a look at you, then they should anyway initiate wanted level 1, because that's breaking the law".
@@ -223,6 +224,12 @@ export class KnownCar {
     if (!f || !p || !(this.recognisable || this.halfKnown) || g.heat.value > 0 || !u || u.human || !u.vehicle || u.vehicle.disabled || !d.units.includes(u)) return false;
     this._start(u);
     return true;
+  }
+
+  /** `u`, sat still beside you till now (at a fire), has had most of its look already: SAT_LOOKED of the long one (LOOK_NEAR_FOR). */
+  watched(u) {
+    const s = this.stop;
+    if (s && s.unit === u) s.near = Math.max(s.near || 0, SAT_LOOKED * LOOK_NEAR_FOR * (this.recognisable ? 1 : PARTIAL_LOOK));
   }
 
   /** The force has seen you, in the car you are in: that is the car now. */

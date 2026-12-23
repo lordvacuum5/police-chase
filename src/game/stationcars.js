@@ -20,6 +20,11 @@ import { SKILL } from '../ai/driver.js';
  * police station, they should deploy from there." Three now, nose out, the third an interceptor, and they turn out after you.
  */
 const BAYS = [[-14.5, 'patrol'], [-11.5, 'patrol'], [-8.5, 'interceptor']];
+/**
+ * The interceptor stays in its bay below this many stars, where the force starts to have them (main.js policeKindFor): "the really fast
+ * car at the police station ... I started pursuit, and it came out ... it should only come out at higher wanted levels".
+ */
+const INTERCEPTOR_FROM = 5;
 /** Wanted this near the station, m, they turn out, one every so often, s. New ones are there again after this long, unwanted and unseen. */
 const DEPLOY_NEAR = 300;
 const DEPLOY_EVERY = 2.5;
@@ -68,7 +73,8 @@ export class StationCars {
     if (window.__oldStationCars || this._next > 0 || !p || p.isPolice || g.outcome || !(g.heat && g.heat.value >= 1) || !g.dispatcher) return;
     const s = st.site;
     if (dist2(p.position.x, p.position.z, s.cx, s.cz) > DEPLOY_NEAR) return;
-    const c = this.cars.find((k) => k.v && !k.v.removed && !k.v.disabled && dist2(k.v.position.x, k.v.position.z, k.home.x, k.home.z) <= MOVED);
+    const ready = (k) => k.kind !== 'interceptor' || g.heat.tier >= INTERCEPTOR_FROM || window.__oldStationFast;
+    const c = this.cars.find((k) => ready(k) && k.v && !k.v.removed && !k.v.disabled && dist2(k.v.position.x, k.v.position.z, k.home.x, k.home.z) <= MOVED);
     if (!c) return;
     this._next = DEPLOY_EVERY;
     c.v.stationCar = false;

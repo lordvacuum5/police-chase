@@ -71,6 +71,13 @@ const CORDON_MAKE_WAY = 70;
 const TUNNEL_CLEAR = 30;
 /** A cordon's officer knows a car it has in plain view within this, m. */
 const CORDON_SEE = 45;
+/**
+ * The car on file in another colour, or in a chase a car they have not seen you in: this near such a car, m, in its sight for this long,
+ * s, and it comes for a proper look. "There was a police car at a fire ... and it didn't seem to care that I was right next to it, and it
+ * should have known my car ... the police know my car but don't know my spray paint colour." It asked only for the very same car.
+ */
+const CORDON_HALF = 22;
+const CORDON_HALF_FOR = 1.5;
 /** The most each goes on a call, m/s (PACE was for both: 86 km/h in a fire engine). */
 // 16 and 21 were "very slow". With the grip and lock they have now, the corners are held down by _cornerCap instead.
 const TOP = { ambulance: 27, fireengine: 22 };
@@ -911,7 +918,7 @@ export class Emergency {
   _cordonCar(k, dt) {
     const v = k.v, g = this.game;
     if (!v || v.removed || v.disabled) return;
-    if (this._cordonSees(k)) { this._handOver(k); return; }
+    if (this._cordonSees(k, dt)) { this._handOver(k); return; }
     if (k.scene) { this._sceneCarUpdate(k, dt); return; }
     if (k.state === 'arrive') {
       // On its way in: along the road to the spot, then put across the road with its cones down the moment nobody is looking (or after
@@ -992,13 +999,18 @@ export class Emergency {
    * should have just zoomed after me, and then the traffic cars just wait where it was." The car was a prop the dispatcher never
    * looked through, so nothing could know it.
    */
-  _cordonSees(k) {
+  _cordonSees(k, dt = 0) {
     const g = this.game, p = g.player, v = k.v, known = g.known;
     if (!p || p.isPolice || p.isAircraft || g.outcome || g.daily || !g.dispatcher) return false;
     const wanted = g.heat && g.heat.value > 0;
-    if (!(wanted ? !(known && known.disguised) : known && known.recognisable)) return false;
-    if (dist2(v.position.x, v.position.z, p.position.x, p.position.z) > CORDON_SEE) return false;
-    return !g._sees || g._sees(v.position, p.position);
+    const sure = wanted ? !(known && known.disguised) : known && known.recognisable;
+    const half = !sure && known && !window.__oldSceneBlind && (wanted ? known.disguised : known.halfKnown);
+    if (!sure && !half) { k.look = 0; return false; }
+    const near = dist2(v.position.x, v.position.z, p.position.x, p.position.z) <= (sure ? CORDON_SEE : CORDON_HALF);
+    const sees = near && (!g._sees || g._sees(v.position, p.position));
+    if (sure) return sees;
+    k.look = sees ? (k.look || 0) + dt : Math.max(0, (k.look || 0) - dt * 0.5);
+    return k.look >= CORDON_HALF_FOR;
   }
 
   /** The cordon's car given to the dispatcher as a unit like any other, which goes for you (Known.suspect at no stars); the cones stay. */
@@ -1006,7 +1018,7 @@ export class Emergency {
     const g = this.game, v = k.v;
     const unit = new Officer(g, v, { skill: SKILL.advanced, kind: 'patrol' });
     g.dispatcher.adopt(unit);
-    if (!(g.heat && g.heat.value > 0) && g.known) g.known.suspect(unit);
+    if (!(g.heat && g.heat.value > 0) && g.known && g.known.suspect(unit) && !window.__oldSceneBlind) g.known.watched(unit);
     k.v = null;
     k.handed = (k.handed || 0) + 1;
   }

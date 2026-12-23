@@ -463,19 +463,19 @@ export function buildHarbour(ctx) {
   hb.addBox(2.2, 1.4, 2.2, tip.x, ty + 6.7, tip.z, 0x2e7d4a, 0);
   hb.addTaperedBox(2.4, 0.8, 2.4, tip.x, ty + 7.8, tip.z, 0x222222, 0.2, 0.2, 0);
   addStaticBox(W, tip.x, ty + 3, tip.z, 1.3, 3, 1.3, GROUP.BUILDING);
-  // Boats on their moorings in the harbour: their own builder, in boards ("make the boats textured too").
+  // Boats on their moorings in the harbour, for looks: where they lie only. They were boxes ("there are still some old boat models
+  // around ... they're really bad, so I don't want them. Only new boat models"); game/boats.js puts the new models there.
   const cz = coastZ(-650);
-  const boatB = new MeshBuilder();
+  ctx.stillBoats = [];
   for (let i = 0; i < 9; i++) {
     const x = rand(rng, -720, -585), z = rand(rng, cz + 28, cz + 110), rot = rand(rng, -0.4, 0.4) + (rng() < 0.5 ? 0 : Math.PI);
     if (ctx.deckAt(x, z) > -Infinity || at(x, z) > SEA - 0.8) continue;
     // Clear of the boats you can take (planMoorings).
     if ((ctx.moorings || []).some((m) => Math.hypot(m.x - x, m.z - z) < 12)) continue;
-    const L = rand(rng, 6, 10), Bw = L * 0.34, hull = [0x1f4e79, 0xb22222, 0x2e6b3a, 0xf0f0f0, 0xd9a21b][i % 5];
-    boatB.addTaperedBox(Bw, 1.3, L, x, SEA + 0.15, z, hull, 0.6, 0.85, rot);
-    boatB.addBox(Bw * 1.02, 0.12, L * 0.96, x, SEA + 0.82, z, 0xe8e0cc, rot);
-    boatB.addBox(Bw * 0.6, 1.2, L * 0.3, x - Math.sin(rot) * L * 0.1, SEA + 1.4, z - Math.cos(rot) * L * 0.1, 0xf4f2ec, rot);
-    if (rng() < 0.6) boatB.addBox(0.12, 5.5, 0.12, x + Math.sin(rot) * L * 0.15, SEA + 3.6, z + Math.cos(rot) * L * 0.15, 0xdddddd, rot);
+    // Two draws the old ones took, taken still, so nothing after them on the map moves.
+    rand(rng, 6, 10); rng();
+    if (ctx.stillBoats.some((s) => Math.hypot(s.x - x, s.z - z) < 10)) continue;
+    ctx.stillBoats.push({ x, z, heading: rot });
   }
   // The lifeboat station on the beach by the east arm, its slipway down to the sea.
   {
@@ -511,10 +511,9 @@ export function buildHarbour(ctx) {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   const quay = rockDetail(new THREE.Mesh(qb.build(), vertexColorMaterial()));
-  const moored = rockDetail(new THREE.Mesh(boatB.build(), vertexColorMaterial()), 'wood', 1.4);
   const houses = buildingDetail(new THREE.Mesh(hb.build(), vertexColorMaterial()), 'brick');
-  for (const m of [quay, houses, moored]) { m.name = 'extras'; m.castShadow = true; m.receiveShadow = true; }
-  return [mesh, quay, houses, moored, ...buildPier(ctx)];
+  for (const m of [quay, houses]) { m.name = 'extras'; m.castShadow = true; m.receiveShadow = true; }
+  return [mesh, quay, houses, ...buildPier(ctx)];
 }
 
 /** The pier: a deck on iron legs out over the sea, railings you can go through, and the pavilion and the helter-skelter on the end. */
@@ -568,7 +567,7 @@ function buildPier(ctx) {
 
 export function buildSeafront(ctx) {
   const { graph } = ctx, W = ctx.sim.world, at = ctx.at, rng = ctx.lrng;
-  const b = new MeshBuilder(), pieces = [];
+  const b = new MeshBuilder(), pieces = [], wb = new MeshBuilder();
   let since = 0, lampSince = 0, benchSince = 0;
   for (const e of graph.edges) {
     if (e.dead || e.tag !== 'esplanade') continue;
@@ -585,15 +584,30 @@ export function buildSeafront(ctx) {
       // planMoorings). `window.__oldMoorings` as it was.
       const toArm = ctx.moorings && (ctx.harbour.arms.some((a) => Math.abs(mx - a.pts[0].x) < 9) || Math.abs(mx + 575) < 9);
       const nearPier = Math.abs(mx - ctx.harbour.pier.x) < 8 || Math.abs(mx + 650) < 40 || toArm;
-      const gap = since % 95 < 9 || nearPier;
+      // (Nor down a cliff.)
+      const cliff = !window.__oldPromenade && at(mx + nx * 12, mz + nz * 12) < at(mx, mz) - 3;
+      const gap = (since % 95 < 9 && !cliff) || nearPier;
       // Where the road kinks, a short bit of it can come out across the road: three stood on the Esplanade.
       const on = graph.nearestEdge(mx, mz, 14);
       if (on && on.dist < on.edge.width / 2 + 0.4) continue;
       if (!gap) {
         const g = at(mx, mz), st = b.vertexCount;
-        b.addBox(0.6, 0.85, len + 0.1, mx, 0.42, mz, 0xcfc8b8, rot);
-        b.addBox(0.75, 0.12, len + 0.12, mx, 0.9, mz, 0xe9e4d8, rot);
-        pieces.push([st, b.vertexCount, mx, mz, g]);
+        if (window.__oldPromenade) {
+          b.addBox(0.6, 0.85, len + 0.1, mx, 0.42, mz, 0xcfc8b8, rot);
+          b.addBox(0.75, 0.12, len + 0.12, mx, 0.9, mz, 0xe9e4d8, rot);
+          pieces.push([st, b.vertexCount, mx, mz, g]);
+        } else {
+          // Corner to corner with the next, each end on the ground it is over: level boxes stood in steps, with gaps on the bends.
+          const end = (i) => {
+            const u = pts[Math.max(0, i - 1)], w = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(w.x - u.x, w.z - u.z) || 1;
+            let ex = -(w.z - u.z) / l, ez = (w.x - u.x) / l;
+            if (ex * nx + ez * nz < 0) { ex = -ex; ez = -ez; }
+            return { x: pts[i].x + ex * o, z: pts[i].z + ez * o };
+          };
+          const A = end(k), B = end(k + 1), L = Math.hypot(B.x - A.x, B.z - A.z), cx = (A.x + B.x) / 2, cz = (A.z + B.z) / 2, r = Math.atan2(B.x - A.x, B.z - A.z);
+          wb.addBox(0.6, 1.15, L + 0.06, cx, 0.27, cz, 0xcfc8b8, r);
+          wb.addBox(0.75, 0.12, L + 0.08, cx, 0.9, cz, 0xe9e4d8, r);
+        }
         addStaticBox(W, mx, g + 0.42, mz, 0.3, 0.6, len / 2 + 0.05, GROUP.BUILDING, rot);
       }
       if (lampSince > 26) {
@@ -622,12 +636,19 @@ export function buildSeafront(ctx) {
     addStaticBox(W, x, g + 1.2, z, 1.3, 1.2, 1.2, GROUP.BUILDING);
   }
   liftBuilder(b, pieces, at);
+  const wall = rockDetail(new THREE.Mesh(wb.build(), vertexColorMaterial()), 'rock', 1.6);
+  {
+    const p = wall.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + at(p.getX(i), p.getZ(i)));
+    wall.geometry.computeBoundingSphere();
+  }
   liftBuilder(hb, hpieces, at);
   // The sea wall in stone and the huts in boards, not flat colour (buildtex.js rockDetail).
   const mesh = rockDetail(new THREE.Mesh(b.build(), vertexColorMaterial()), 'rock', 1.6);
   const hutMesh = rockDetail(new THREE.Mesh(hb.build(), vertexColorMaterial()), 'wood', 2.2);
-  for (const m of [mesh, hutMesh]) { m.name = 'furniture'; m.castShadow = true; m.receiveShadow = true; }
-  return [mesh, hutMesh];
+  const all = (window.__oldPromenade ? [mesh, hutMesh] : [wall, hutMesh]);
+  for (const m of all) { m.name = 'furniture'; m.castShadow = true; m.receiveShadow = true; }
+  return all;
 }
 
 // =====================================================================

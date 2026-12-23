@@ -284,6 +284,17 @@ const SERVICE_SHOVE = 0.5;
 const RAM_THEIRS = 1.5;
 const SHOVED_FOR = 3;
 const PAVE_FOR = 0.8;
+/** Phoned in only for these held this long, s: sliding; every wheel off the road at pace (Game._recklessApartFromSpeed). */
+const SLIDE_FOR = 0.7;
+const LOOSE_FOR = 1.2;
+/**
+ * A gentle touch on a police car (Game._checkTouch): you moving at it at this, m/s, just before; or leaning on it, moving at it at LEAN_AT
+ * with your foot down for LEAN_FOR s. How near one has to be to be looked at, m.
+ */
+const TOUCH_AT = 0.25;
+const LEAN_AT = 0.4;
+const LEAN_FOR = 0.3;
+const TOUCH_NEAR = 9;
 const PAVE_PACE = 3;
 const PROP_HIT_RECENT = 2.5;
 /** Seen doing it at no stars, by a unit this near, m: a chase. */
@@ -5144,6 +5155,9 @@ class Game {
     const p = this.player;
     if (!p || p.isPolice || p.isAircraft) return;
     // Down again at twice the rate rather than to nothing, so a wheel off the ground for a frame over a drive does not start it over.
+    this._slideFor = p.isDrifting ? (this._slideFor || 0) + dt : 0;
+    const down = p.wheels ? p.wheels.filter((w) => w.grounded) : [];
+    this._looseFor = down.length >= 3 && Math.abs(p.forwardSpeed || 0) > 8 && down.every((w) => w.surface === 0) ? (this._looseFor || 0) + dt : 0;
     this._paveFor = p.onPavement && p.speed > PAVE_PACE ? (this._paveFor || 0) + dt : Math.max(0, (this._paveFor || 0) - dt * 2);
     if (this.heat.value > 0 || this.daily || this.runner) return;
     const k = this.dispatcher.knowledge;
@@ -5164,10 +5178,18 @@ class Game {
   /** Driving badly in some way that is not just fast: sliding, the pavement, loose ground at pace, a knock, street furniture. */
   _recklessApartFromSpeed(p) {
     const fwd = Math.abs(p.forwardSpeed || 0);
-    if (p.isDrifting) return true;
     if ((this._paveFor || 0) >= PAVE_FOR) return true;
-    if (p._onLoose && p._onLoose() && fwd > 8) return true;
     if (p.propHitAt !== undefined && this.clock - p.propHitAt < PROP_HIT_RECENT) return true;
+    // "I'm sure I don't run a red light ... I think I speed ... and it just said that you're being called for dangerous driving." One wheel
+    // on the verge counted, and the tail stepping out for a frame, and coming down off a crest on Saltmouth's hills as a knock. Now all
+    // of the car off the road, a slide held, and a knock against something, not the ground. (`window.__oldDanger`.)
+    if (!window.__oldDanger) {
+      if ((this._slideFor || 0) >= SLIDE_FOR || (this._looseFor || 0) >= LOOSE_FOR) return true;
+      const h = p.lastHit;
+      return !!(h && !h.ground && !h.edge && performance.now() - h.at < 2000);
+    }
+    if (p.isDrifting) return true;
+    if (p._onLoose && p._onLoose() && fwd > 8) return true;
     return !!(p.lastImpactAt && performance.now() - p.lastImpactAt < 2000 && (p.lastImpact || 0) > 2);
   }
 
@@ -5251,14 +5273,60 @@ class Game {
           if ((this.heat.value <= 0 || this.suspects.units().includes(u)) && this._theyHitYou(u, p)) { this._shovedAt = this.clock; break; }
           // One after a fleeing civilian drops it and turns on you; in a car they did not know (game/steal.js), that is you.
           // "If I've stolen a car, if I just hit a police car, it doesn't care ... it was chasing another vehicle ... I was ramming it."
-          if (p === this.player && this.suspects.free) this.suspects.free(u);
-          if (p === this.player) this.dispatcher.recognise(u);
-          if (this.heat.value <= 0) this.heat.bump(1, 'ramming a patrol car');
-          this.dispatcher.onRammed(u);
+          this._policeCarHit(u);
           break;
         }
       }
     }
+    this._checkTouch(dt);
+  }
+
+  /** You (or whoever is being chased) have hit police unit `u`: a chase. */
+  _policeCarHit(u) {
+    const p = this.quarry;
+    if (p === this.player && this.suspects.free) this.suspects.free(u);
+    if (p === this.player) this.dispatcher.recognise(u);
+    if (this.heat.value <= 0) this.heat.bump(1, 'ramming a patrol car');
+    this.dispatcher.onRammed(u);
+  }
+
+  /**
+   * A gentle touch on a police car is a chase too. "I then very gently came into contact with it and pushed it along, and they didn't
+   * start pursuit. But then if I rammed it, it started pursuit. It needs to be much more sensitive. If I sideswipe a police car, even very
+   * gently ... instant start pursuit." The rule above only hears a knock (Vehicle's 2.6 m/s); this is any touch at all, when it was you
+   * moving at it and not it at you: judged by the two speeds along the line between them the moment before, or by your leaning on it
+   * with your foot down. The station's parked cars are game/stationcars.js's. (`window.__oldTouch`.)
+   */
+  _checkTouch(dt) {
+    const p = this.player;
+    if (window.__oldTouch || this.heat.value > 0 || p !== this.quarry || !p || p.isPolice || p.isAircraft || !p.collider || this.serviceMode || this.daily || this.outcome) {
+      this._touch = null;
+      return;
+    }
+    const was = this._touch || (this._touch = new Map()), now = new Map();
+    for (const u of this.dispatcher.units.concat(this.suspects.units(), this._offBoard())) {
+      const v = u.vehicle;
+      if (!v || v === p || v.removed || v.stationCar || !v.collider || now.has(v) || dist2(v.position.x, v.position.z, p.position.x, p.position.z) > TOUCH_NEAR) continue;
+      let touching = false;
+      this.world.contactPair(p.collider, v.collider, (m) => { if (m.numContacts() > 0) touching = true; });
+      let dx = v.position.x - p.position.x, dz = v.position.z - p.position.z;
+      const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      const vel = v.remote && v.netVel ? v.netVel : v.linvel;
+      const yours = p.linvel.x * dx + p.linvel.z * dz, theirs = -(vel.x * dx + vel.z * dz);
+      const o = was.get(v);
+      if (!touching) { now.set(v, { yours, theirs, lean: 0 }); continue; }
+      const c = p.controls || {}, foot = Math.max(c.throttle || 0, c.brake || 0) > 0.1;
+      const lean = !this._shoved() && yours > LEAN_AT && foot && theirs < yours - 0.1 && !(v.controls && v.controls.throttle > 0.1 && theirs > 0) ? (o ? o.lean : 0) + dt : 0;
+      const before = o || { yours: 0, theirs: 0 };
+      now.set(v, { yours: before.yours, theirs: before.theirs, lean, told: true });
+      // The first moment of it, by how it came about; after that only leaning.
+      if ((o && !o.told && o.yours > TOUCH_AT && o.yours >= o.theirs) || lean >= LEAN_FOR) {
+        this._touch = null;
+        this._policeCarHit(u);
+        return;
+      }
+    }
+    this._touch = now;
   }
 
   /** Just knocked about by a police car that drove into you (Game._theyHitYou). */

@@ -22,6 +22,8 @@
 
 import { SPRAY_COLOURS } from './garage.js';
 import { areaAt } from './areas.js';
+import { ROLE } from '../ai/officer.js';
+import { dist2 } from '../util/math.js';
 
 /**
  * How a unit describes the car it is chasing.
@@ -71,6 +73,10 @@ const GAP = 9;
 const HELI_EVERY = 20;
 /** Out of the light this long, s, after having it: air support says where it lost the car. */
 const HELI_LOST_AFTER = 3;
+/** Control asks how the search is going: a unit answers this long after, s, and goes to look somewhere this far from where they lost you, m. */
+const ANSWER_AFTER = 4;
+const ANSWER_FROM = 90;
+const ANSWER_TO = 420;
 /**
  * After a unit says it has been rammed, s: Control warns everyone. "Control says all units be advised, subject is driving
  * dangerously and ramming patrol units." Not oftener than RAM_ADVISE_EVERY.
@@ -99,6 +105,7 @@ export class Commentary {
     this.controlLostCalled = false;
     this.seenFor = 0;
     this.searchTimer = 0;
+    this.answerIn = null;
     this.runTimer = 6;
     this.pinnedFor = 0;
     this.pinStage = 0;
@@ -575,9 +582,13 @@ export class Commentary {
     }
     if (this.controlLostCalled) {
       this.searchTimer += dt;
+      if (this.answerIn !== null) {
+        this.answerIn -= dt;
+        if (this.answerIn <= 0) { this.answerIn = null; this._answer(k); }
+      }
       if (this.searchTimer > 35) {
         this.searchTimer = 0;
-        this._say('searching', [
+        const said = this._say('searching', [
           'Control, any units, anything on that vehicle?',
           'Control, nothing further. Keep looking.',
           'Control, widen the search.',
@@ -585,10 +596,47 @@ export class Commentary {
           'Control, update on the search please.',
           'Control, nothing on cameras either.',
         ], {}, { cooldown: 30 });
+        // The two that are questions get an answer.
+        if (said && !window.__oldNoAnswer && /\?$|update on the search/.test(this.game.lastLine || '')) this.answerIn = ANSWER_AFTER;
       }
     }
     this.primary = null;
     this.secondary = null;
+  }
+
+  /**
+   * A unit answers Control, and goes where it says. "Control goes, is there any update on the search? And then there's just silence. The
+   * unit should go ... still nothing, Control. We'll check, and then say a place name, and ... send at least one unit over there."
+   */
+  _answer(k) {
+    const g = this.game, d = g.dispatcher;
+    const free = d.units.filter((u) => !u.human && u.vehicle && !u.vehicle.disabled && (u.role === ROLE.SEARCH || u.role === ROLE.RESPOND) && !u._sentTo);
+    if (!free.length) return;
+    // Somewhere with a name, not the road they lost you on: a named part of the map now and then, else a road.
+    const here = this._road(k.position), map = g.world && g.world.__map;
+    let to = null;
+    for (let i = 0; i < 14 && !to; i++) {
+      const a = Math.random() * Math.PI * 2, r = ANSWER_FROM + Math.random() * (ANSWER_TO - ANSWER_FROM);
+      const s = g.graph.nearestEdge(k.position.x + Math.cos(a) * r, k.position.z + Math.sin(a) * r, 80);
+      if (!s) continue;
+      const area = i % 2 === 0 ? areaAt(map, s.x, s.z) : null, road = this._road({ x: s.x, y: 0, z: s.z });
+      if (area && area !== areaAt(map, k.position.x, k.position.z)) to = { x: s.x, z: s.z, area };
+      else if (road && road !== here && !/alley/i.test(road)) to = { x: s.x, z: s.z, road };
+    }
+    if (!to) return;
+    const far = (u) => dist2(u.position.x, u.position.z, to.x, to.z);
+    const u = free.reduce((b, c) => (far(c) < far(b) ? c : b));
+    d.sendToLook(u, to);
+    const cs = u.callsign;
+    g.say('searchAnswer', to.area ? [
+      (x) => `${x.cs}, still nothing, Control. We'll check ${x.area}.`,
+      (x) => `${x.cs}, no sign of them. Heading over to ${x.area} for a look.`,
+      (x) => `${x.cs}, negative, Control. We'll try ${x.area}.`,
+    ] : [
+      (x) => `${x.cs}, still nothing, Control. We'll have a look ${x.road}.`,
+      (x) => `${x.cs}, no sign of them. Moving over to search ${x.road}.`,
+      (x) => `${x.cs}, negative, Control. Going to look again ${x.road}.`,
+    ], { cs, area: to.area, road: to.road }, false);
   }
 
   /** Seeing them again after losing them. */

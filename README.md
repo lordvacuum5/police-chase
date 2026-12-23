@@ -13913,3 +13913,39 @@ disabled, basically when they can't move, and that's it."
   with none of the old one's damage. It takes the damage, where it is, and the tyres with it (`Vehicle.wearFrom`); the bay mends it as
   ever. At 90% with a flat: 0% and new tyres before, 90% and the flat after. The dents you see are not carried over.
   `window.__oldSwapMend`.
+
+## Saltmouth's tunnel and sea front, gentle touches, false calls, boats about (2026-12-23)
+
+Rig: `tests/smallthings.js`. "Before" is with the switch named.
+
+* **Green streak over the rail tunnel** (*"a weird like glitchy thing ... if you look up"*): the railway's grass verges were laid on the
+  mountain over the bore. They stop at the mouths now (`countryextras.js` buildRailTrack). `window.__oldBoreVerge`.
+* **Sea front** (*"streetlights and bits of concrete messed up on the bank"*): the wall and the lamps stand 9.8 m from the middle of the
+  road and the level ground ended before that, so along the cliff they hung down its gullies. The promenade is level to 14.5 m
+  with a rock face under it (`seaside.js` levelPromenade), and the wall is one mitred run. `window.__oldPromenade`.
+* **Pointed trees from underneath**: the cones had no bottoms, so from down a hill you saw through them. Closed: 18 more triangles a
+  tree near, 6 far. `sessionStorage['pc.opentrees'] = 1` and reload.
+* **A police car at a fire knows a resprayed car**: it asked only for the very same car. The kind on file in another colour, within
+  22 m and in sight for 1.5 s, and it comes for a look, most of which it has had already (`Known.watched`). Stopped 9 m from it: resprayed,
+  never -> a star at 4.5 s; same colour, 10 s -> 3 s; not on file, never and never. The same for a car at a crash, at twice the look.
+  `window.__oldSceneBlind`.
+* **Any touch on a police car is a pursuit** (*"even very gently ... instant start pursuit"*): only a knock over 2.6 m/s counted. Now
+  first contact does, if it was you moving at it (`Game._checkTouch`). Sideswipe at 0.6 and 1.5 m/s, nudge at 1 m/s, pushing it from
+  a stand: no star before, a star within 0.05 s of touching now. It creeping into you, or you passing without touching: still none.
+  Civilian cars unchanged. `window.__oldTouch`.
+* **False dangerous-driving calls** (*"I'm sure I don't run a red light ... I think I speed"*): Saltmouth has no traffic lights, so it
+  was never a red. One wheel on the verge over 8 m/s counted, as did a slide for one frame, and a bump off the ground itself. Now: all
+  wheels off the road 1.2 s, a slide held 0.7 s, a knock of 4 m/s or more against something, the pavement and street furniture as
+  before. 65 s round Saltmouth's roads at up to 30 m/s: 2.5 s that could be phoned in -> 0.1 s. The bumps are by reasoning: none came up
+  in that drive. `window.__oldDanger`.
+* **Red lights**: a junction with room for one light only kept that light, red for good. No lights there at all now.
+* **No car sent for dangerous driving** (*"they can just say the description on the phone"*): on file, as a red light is. Crashes
+  still get one. `window.__oldDangerSend`.
+* **The station's interceptor** stays in its bay under five stars, where the force first has them. At one star: the two patrol cars; at
+  five all three. `window.__oldStationFast`.
+* **Edge of the map**: the red boundary only, no words. **Getaway job**: no line at the bottom for it coming or going.
+* **A unit answers Control** when asked how the search is going, names a road or an area, and goes there (`Commentary._answer`,
+  `Dispatcher.sendToLook`): city, 240 m off, there in 32 s of the search. The lines are recorded. `window.__oldNoAnswer`.
+* **Boats**: Saltmouth's box boats are the new models (7 of them, none nearer another than 10 m). And up to four launches and speedboats go
+  about on the sea and Ashfield's river (`Boats._seaTraffic`), on your own only: 50 s each, none aground, none stopped.
+  `window.__noSeaTraffic`.

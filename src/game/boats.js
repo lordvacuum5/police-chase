@@ -26,7 +26,7 @@
 import * as THREE from 'three';
 import { boatSpec } from './vehicles.js';
 import { Vehicle } from '../physics/vehicle.js';
-import { EDGE_FACE, raycast, groups, GROUP } from '../physics/world.js';
+import { EDGE_FACE, raycast, groups, GROUP, addStaticBox } from '../physics/world.js';
 import { session, AI_ID } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
@@ -83,6 +83,19 @@ const AI_SOLID = groups(0xFFFF, GROUP.BUILDING | GROUP.PROP);
 const BERTH = 11, REMOOR = 4;
 /** A multiplayer guest's fire engine, left by the lifeboat station for the fire boat, this much further up for each crew before them, m. */
 const PARK_APART = 9.5;
+/**
+ * Boats about on the water, as traffic is on the roads: "they should also be driving sometimes, just kind of around us like traffic, but
+ * traffic in the sea". This many at once; made from SEA_FROM to SEA_TO m off you, out of sight, gone past SEA_GONE; each goes from one
+ * open spot to the next in a clear line, SEA_LEG m, a launch at SEA_PACE[0] m/s and a speedboat at SEA_PACE[1]. On your own only.
+ */
+const SEA_MANY = 4;
+const SEA_FROM = 120, SEA_TO = 520, SEA_GONE = 700;
+const SEA_LEG = [120, 380];
+const SEA_PACE = { launch: 6, speedboat: 12 };
+/** How much water round it a boat about keeps to, m, and how near another boat ahead slows it. */
+const SEA_ROOM = 14, SEA_CLEAR = 22;
+/** A boat there for looks: its model this much over the water, m (what one afloat settles at). */
+const STILL_UP = 0.15;
 /** The launches' and the speedboats' colours, in turn. */
 const CIVIL_PAINT = [0xf1efe8, 0xd8342a, 0x2a6f9e, 0xf2c21b, 0x2e6b3a];
 /** The fire crew's choice, in the menu: their engine, or the fire boat (core/menu.js). */
@@ -127,7 +140,9 @@ export class Boats {
     this._bust = 0;
     this._stuck = 0;
     this.offer = null;
+    this.sea = [];
     const map = game.world && game.world.__map;
+    this._still(map);
     const spots = map && map.boatSpots;
     if (!spots || !map.waterAt || game.daily || game.runner || window.__noBoats) return;
     Vehicle.waterAt = map.waterAt;
@@ -149,6 +164,126 @@ export class Boats {
       this._shore = this._findShore();
     }
     this._boatStart = fire && wantsFireBoat();
+  }
+
+  /** The harbour's boats that are only there to look at: the new models, one draw a material for all of a kind and colour. */
+  _still(map) {
+    const at = map && map.stillBoats;
+    if (!at || !at.length || !map.waterAt) return;
+    const g = this.game, kinds = new Map();
+    at.forEach((s, i) => {
+      const kind = i % 3 === 2 ? 'speedboat' : 'launch', paint = CIVIL_PAINT[(i * 2 + 1) % 4], key = `${kind}:${paint}`;
+      if (!kinds.has(key)) kinds.set(key, { kind, paint, at: [] });
+      kinds.get(key).at.push(s);
+      const lv = map.waterAt(s.x, s.z) ?? 0;
+      addStaticBox(g.world, s.x, lv + 0.6, s.z, 1.2, 1.4, 3.4, GROUP.BUILDING, s.heading);
+    });
+    const at4 = new THREE.Matrix4(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    for (const k of kinds.values()) {
+      const model = boatModel(k.kind, k.paint, this.port);
+      model.position.set(0, 0, 0); model.quaternion.identity();
+      model.updateMatrixWorld(true);
+      model.traverse((o) => {
+        if (!o.isMesh || !o.visible) return;
+        const im = new THREE.InstancedMesh(o.geometry, o.material, k.at.length);
+        im.name = 'still-boats';
+        k.at.forEach((s, i) => {
+          at4.compose(new THREE.Vector3(s.x, (map.waterAt(s.x, s.z) ?? 0) + STILL_UP, s.z), q.setFromAxisAngle(up, s.heading), one);
+          im.setMatrixAt(i, m.multiplyMatrices(at4, o.matrixWorld));
+        });
+        im.computeBoundingSphere();
+        g.scene.add(im);
+      });
+    }
+  }
+
+  /** A spot of open water, clear of the land and of anything standing in it, or null. */
+  _seaSpot(x, z) {
+    const lv = this.map.waterAt(x, z);
+    return lv !== null && Math.abs(x) < EDGE_FACE - 60 && Math.abs(z) < EDGE_FACE - 60 && this._open(x, z, SEA_ROOM) && !this._solidAt(x, z, lv);
+  }
+
+  /** The next spot for a boat about: a leg off in open water, a clear way to it, ahead of it rather than behind. */
+  _seaNext(from, fx, fz) {
+    for (let i = 0; i < 6; i++) {
+      const L = SEA_LEG[0] + Math.random() * (SEA_LEG[1] - SEA_LEG[0]);
+      let q;
+      if (this.map.waterWay) {
+        // Up or down the river by its middle, a little to one side.
+        const line = this.map.waterLine || [], sg = i < 3 ? Math.sign(fz || 1) : -Math.sign(fz || 1);
+        const near = line.filter((p) => (p.z - from.z) * sg > 60 && Math.abs(p.z - from.z) < SEA_LEG[1]);
+        const p = near[Math.floor(Math.random() * near.length)];
+        q = p && this._seaSpot(p.x + sg * 6, p.z) ? { x: p.x + sg * 6, z: p.z } : null;
+        if (q) return q;
+        continue;
+      }
+      const a = Math.atan2(fx, fz) + (Math.random() - 0.5) * (i < 3 ? 1.8 : 6.2);
+      q = { x: from.x + Math.sin(a) * L, z: from.z + Math.cos(a) * L };
+      if (this._seaSpot(q.x, q.z) && this._lineOpen(from, q)) return q;
+    }
+    return null;
+  }
+
+  /** Boats about on the water (SEA_MANY). */
+  _seaTraffic(dt) {
+    const g = this.game, p = g.player;
+    if (session.active || window.__noSeaTraffic || !p) return;
+    this._seaT = (this._seaT || 0) - dt;
+    if (this._seaT <= 0 && this.sea.length < SEA_MANY) {
+      this._seaT = 1;
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * Math.PI * 2, r = SEA_FROM + Math.random() * (SEA_TO - SEA_FROM);
+        let x = p.position.x + Math.cos(a) * r, z = p.position.z + Math.sin(a) * r;
+        // On a river, somewhere along it: a ring round you is nearly all dry land.
+        const line = this.map.waterLine;
+        if (line && line.length) {
+          const on = line.filter((q) => { const d = dist2(q.x, q.z, p.position.x, p.position.z); return d > SEA_FROM && d < SEA_TO; });
+          if (!on.length) break;
+          ({ x, z } = on[Math.floor(Math.random() * on.length)]);
+        }
+        if (!this._seaSpot(x, z) || g.vehicles.some((v) => !v.removed && dist2(v.position.x, v.position.z, x, z) < 40)) continue;
+        if (g.seenByAnyone && g.seenByAnyone({ x, y: this.map.waterAt(x, z), z })) continue;
+        const h = Math.random() * Math.PI * 2, to = this._seaNext({ x, z }, Math.sin(h), Math.cos(h));
+        if (!to) continue;
+        const kind = Math.random() < 0.55 ? 'launch' : 'speedboat';
+        const v = this._make(kind, x, z, Math.atan2(to.x - x, to.z - z), false, CIVIL_PAINT[Math.floor(Math.random() * CIVIL_PAINT.length)]);
+        if (!v) break;
+        v.aiDriven = true;
+        v.seaTraffic = true;
+        this.sea.push({ v, to, still: 0, pace: SEA_PACE[kind] * (0.85 + Math.random() * 0.3) });
+        break;
+      }
+    }
+    for (const s of this.sea.slice()) {
+      const v = s.v, drop = () => { this.sea.splice(this.sea.indexOf(s), 1); };
+      if (v.removed || v === p) { v.aiDriven = false; drop(); continue; }
+      const off = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
+      if ((off > SEA_GONE || s.still > 12) && !(g.seenByAnyone && g.seenByAnyone(v.position))) { v.removed = true; g.removeVehicle(v); drop(); continue; }
+      if (v.disabled) { v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 }); s.still += dt; continue; }
+      if (!s.to || dist2(v.position.x, v.position.z, s.to.x, s.to.z) < 25) {
+        s.to = this._seaNext(v.position, v.forward.x, v.forward.z);
+        if (!s.to) { s.still += dt; v.setControls({ steer: 0, throttle: 0, brake: 0, handbrake: 0 }); continue; }
+      }
+      const way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, s.to.x, s.to.z) : s.to;
+      let err = Math.atan2(way.x - v.position.x, way.z - v.position.z) - Math.atan2(v.forward.x, v.forward.z);
+      // Another boat ahead: round it, to the right, and slower.
+      let pace = s.pace;
+      for (const o of g.vehicles) {
+        if (o === v || o.removed || !o.isBoat) continue;
+        const dx = o.position.x - v.position.x, dz = o.position.z - v.position.z, d = Math.hypot(dx, dz);
+        if (d > SEA_CLEAR || dx * v.forward.x + dz * v.forward.z < d * 0.5) continue;
+        err -= 0.9;
+        pace *= 0.6;
+        break;
+      }
+      err = Math.atan2(Math.sin(err), Math.cos(err));
+      if (Math.abs(err) > 1) pace *= 0.5;
+      const along = v.linvel.x * v.forward.x + v.linvel.z * v.forward.z;
+      v.setControls({ steer: clamp(err * 1.4, -1, 1), throttle: along < pace ? clamp((pace - along) / 4, 0.15, 1) : 0, brake: along > pace + 2 ? 0.5 : 0, handbrake: 0 });
+      // Against something: somewhere else.
+      s.still = v.speed < 0.8 ? s.still + dt : 0;
+      if (s.still > 4 && s.still < 4 + dt * 1.5) s.to = this._seaNext(v.position, -v.forward.x, -v.forward.z);
+    }
   }
 
   /** Every boat on its mooring. */
@@ -213,8 +348,10 @@ export class Boats {
   reset() {
     if (!this.map) return;
     const g = this.game;
-    for (const v of [...this.boats, this.police]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
+    for (const s of this.sea) if (s.v === g.player) s.v.aiDriven = false;
+    for (const v of [...this.boats, this.police, ...this.sea.map((s) => s.v)]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
     this.police = null;
+    this.sea = [];
     this._afloat = 0;
     this._bust = 0;
     this._stuck = 0;
@@ -283,6 +420,7 @@ export class Boats {
     }
     this._monitor(dt);
     this._aiFireBoat(dt);
+    this._seaTraffic(dt);
     this._aground(dt);
     this._fireNav();
     if (session.active && g.clock - (this._remoorAt ?? 0) > REMOOR) { this._remoorAt = g.clock; this._remoor(); }

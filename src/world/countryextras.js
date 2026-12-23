@@ -1197,7 +1197,10 @@ export function buildRailTrack(ctx, rail) {
   const at = (s) => railPoint(rail, s);
   const zone = (s) => cross.find((c) => Math.abs(s - c.s) < (c.width * 0.5) / c.sin + 1.5);
   const verge = new THREE.Color().setHSL(0.25, 0.38, 0.27);
-  let run = [];
+  let run = [], bored = false;
+  // No grass inside a tunnel: the slot is narrower than the verges, and they were laid on the mountain either side of it -- a green
+  // streak up the face over the mouth. "If you look up, there's like a weird like glitchy thing." `window.__oldBoreVerge`.
+  const inBore = (p) => !window.__oldBoreVerge && !!(ctx.inRailBore && ctx.inRailBore(p.x, p.z));
   const flush = () => {
     if (run.length > 1) {
       // The bed, ballast in the middle and verge either side, over the ground
@@ -1208,6 +1211,7 @@ export function buildRailTrack(ctx, rail) {
       // and stood over it on the other -- "lots of different levels and I
       // keep on going through the floor".
       for (let o = -BED_HALF + 1; o < BED_HALF; o += 2) {
+        if (bored && Math.abs(o) >= 2.5) continue;
         (Math.abs(o) < 2.5 ? b : vb).addRibbon(run, 2.02, 0, Math.abs(o) < 2.5 ? 0x6f685e : verge, o);
       }
       // Rails and sleepers barely proud of it, where the wheels are: the
@@ -1225,6 +1229,12 @@ export function buildRailTrack(ctx, rail) {
     if (c) {
       flush();
       continue;
+    }
+    const nowIn = inBore(p);
+    if (nowIn !== bored) {
+      // The ballast on without a break, the verges stopping (or starting) at the mouth.
+      if (run.length) { const last = run[run.length - 1]; if (!nowIn) run.push(p); flush(); run = nowIn ? [last] : []; }
+      bored = nowIn;
     }
     run.push(p);
     // A concrete sleeper every metre and a half.

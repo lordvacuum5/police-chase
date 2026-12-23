@@ -32,6 +32,10 @@ export const SEARCH_SECONDS = 60;
 const SEARCH_BY_TIER = [30, 30, 50, 60, 80, 120];
 /** Level six: how much further they see you (the red ring), and the head-on truck's cooldown, s. */
 const LOCK_SIGHT = 1.8;
+/** A unit sent to look somewhere (sendToLook): this long to get there, s; there within this, m; and this long looking round it, s. */
+const SENT_FOR = 60;
+const SENT_THERE = 45;
+const SENT_LOOK = 30;
 /** The search's reach (Dispatcher.searchReach): its furthest, m; and in the lockdown, how fast it grows, m/s, and its furthest. */
 const SEARCH_REACH_MAX = 600;
 const LOCK_REACH_GROW = 8;
@@ -1031,6 +1035,11 @@ export class Dispatcher {
     return t;
   }
 
+  /** A searching unit off to look at (to.x, to.z), as it has just told Control (Commentary._answer). */
+  sendToLook(u, to) {
+    u._sentTo = { x: to.x, z: to.z, there: false, until: (this.game.clock || 0) + SENT_FOR };
+  }
+
   _assignRoles(target) {
     const k = this.knowledge;
     const rules = this.rules;
@@ -1070,6 +1079,20 @@ export class Dispatcher {
           continue;
         }
         if (u === trail) continue;
+        // Told Control it would look somewhere (sendToLook): there, and searching round it, for as long as that lasts.
+        if (u._sentTo) {
+          const s = u._sentTo, clock = this.game.clock || 0;
+          if (clock > s.until) u._sentTo = null;
+          else {
+            const near = dist2(u.position.x, u.position.z, s.x, s.z) < SENT_THERE;
+            if (near && !s.there) { s.there = true; s.until = clock + SENT_LOOK; }
+            const role = s.there ? ROLE.SEARCH : ROLE.RESPOND;
+            if (u.role !== role || !u.orders || !u.orders.point || u.orders.point.x !== s.x || u.orders.point.z !== s.z) {
+              u.setRole(role, { point: new THREE.Vector3(s.x, 0, s.z) });
+            }
+            continue;
+          }
+        }
         // Get there first, then look.
         //
         // Every unit used to flip straight to SEARCH the moment contact was

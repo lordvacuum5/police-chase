@@ -81,7 +81,12 @@ export class TrafficLights {
         heads.push(head);
         this.heads.push(head);
       }
-      if (heads.length < 2) continue;
+      if (heads.length < 2) {
+        // Room for one light only: no lights here at all. The one stayed, red for good and on no cycle, and passing it was running a red.
+        for (const h of heads) for (const [key, o] of this.byApproach) if (o === h) this.byApproach.delete(key);
+        this.heads.length -= heads.length;
+        continue;
+      }
       // Stagger the towns' junctions so they do not all change together, which
       // looks synchronised in a way real signals never are.
       const offset = ((j.node.x * 7.31 + j.node.z * 3.17) % CYCLE + CYCLE) % CYCLE;

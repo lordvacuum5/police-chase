@@ -117,7 +117,7 @@ export class Jobs {
       case 'offer': {
         this.t -= dt;
         if (this.t <= 0) {
-          g.hud.toast('The getaway job has gone');
+          // Not said: the line at the side goes, and once is enough ("it doesn't need to happen twice").
           this.fail();
           return;
         }
@@ -170,7 +170,7 @@ export class Jobs {
     this.t = OFFER_FOR;
     this._hinted = false;
     this._place();
-    g.hud.toast(`Getaway job · somebody needs collecting on ${pick.road}`, 'good');
+    // Said by the line at the side (_line), not at the bottom of the screen as well.
   }
 
   _go() {

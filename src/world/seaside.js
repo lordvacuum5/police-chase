@@ -211,6 +211,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   for (const b of bores) b.carve(hgrid, mark);
   carveLake(hgrid);
   levelLots(hgrid);
+  if (!window.__oldPromenade) levelPromenade(hgrid, graph);
   if (!(typeof window !== 'undefined' && window.__oldStationPark)) levelStationParks(hgrid, ctx.stations);
   // What is drawn: the mountain over the tunnels, where the ground the cars are on is the slot cut through it.
   const V = Float32Array.from(hgrid.H);
@@ -414,6 +415,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
       while (z < coastZ(x) + 140 && hgrid.at(x, z) > SEA - 1.4) z += 1;
       return { x, z: z + 2, heading: 0, kind, station: kind === 'fire' };
     }),
+    /** Boats lying there for looks (game/boats.js). */
+    stillBoats: ctx.stillBoats || [],
     harbourMouth: { x: -650, z: coastZ(-650) + 150 },
     // Where the fire crew who chose the fire boat leave their engine (game/boats.js): beside the lifeboat station, facing up the beach.
     fireBoatPark: ctx.moorings ? { x: -566.5, z: coastZ(-575) - 13, heading: Math.PI } : null,
@@ -515,6 +518,58 @@ function levelLots(hgrid) {
         H[k] = lerp(y, H[k], smoothstep(0, FADE, d));
       }
     }
+  }
+}
+
+/**
+ * The promenade level with its road out to PROM_FLAT m from the road's middle, and a cliff under it where the shore cuts in close. Flat
+ * only to the footway's edge, the sea wall, the lamps and half the footway hung down the gullies in the cliff: "you can kind of see
+ * streetlights and bits of concrete messed up on the bank." Only where the ground falls away; on the beach it is as it was.
+ */
+const PROM_FLAT = 14.5;
+function levelPromenade(hgrid, graph) {
+  const { n, half, step, H } = hgrid, OUT = 34;
+  const orig = Float32Array.from(H), was = (x, z) => gridAt(n, half, step, orig, x, z);
+  const pts = [];
+  for (const e of graph.edges) {
+    if (e.dead || e.tag !== 'esplanade') continue;
+    const P = e.points;
+    for (let k = 0; k < P.length; k++) {
+      const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      let nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      if (seaward(P[k].x + nx * 10, P[k].z + nz * 10) < seaward(P[k].x, P[k].z)) { nx = -nx; nz = -nz; }
+      const y = was(P[k].x, P[k].z);
+      let lo = Infinity;
+      for (let o = 8; o <= 20; o += 3) lo = Math.min(lo, was(P[k].x + nx * o, P[k].z + nz * o));
+      pts.push({ x: P[k].x, z: P[k].z, y, nx, nz, w: smoothstep(1.5, 5, y - lo) });
+    }
+  }
+  // Eased in and out along the road, not from one point to the next.
+  const w = pts.map((p) => { let m = 0; for (const q of pts) m = Math.max(m, q.w * (1 - smoothstep(10, 40, Math.hypot(p.x - q.x, p.z - q.z)))); return m; });
+  pts.forEach((p, k) => { p.w = w[k]; });
+  const mine = new Map();
+  for (const p of pts) {
+    if (p.w <= 0) continue;
+    const i0 = Math.max(0, Math.floor((p.x - OUT + half) / step)), i1 = Math.min(n - 1, Math.ceil((p.x + OUT + half) / step));
+    const j0 = Math.max(0, Math.floor((p.z - OUT + half) / step)), j1 = Math.min(n - 1, Math.ceil((p.z + OUT + half) / step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = i * step - half - p.x, dz = j * step - half - p.z, d = Math.hypot(dx, dz), side = dx * p.nx + dz * p.nz;
+        if (d > OUT) continue;
+        const k = j * n + i, q = mine.get(k);
+        if (!q || d < q.d) mine.set(k, { d, side, p });
+      }
+    }
+  }
+  for (const [k, { d, side, p }] of mine) {
+    if (side < 0 || d < 5) continue;
+    // The cliff: a steep face, a ledge part way, then broken rock down to the water. Never lower than the rock already there.
+    const drop = p.y - (SEA - 2), rough = vnoise((k % n) * step, Math.floor(k / n) * step, 17, 5) * 5;
+    const t = d - PROM_FLAT - rough * 0.6;
+    const face = t < 0 ? 0 : t < 7 ? (t / 7) * 0.62 : t < 10 ? 0.62 + (t - 7) * 0.02 : 0.68 + (t - 10) / 9 * 0.32;
+    const cliff = p.y - drop * Math.min(1, face);
+    const want = d <= PROM_FLAT ? p.y : Math.max(Math.min(orig[k], p.y), cliff);
+    H[k] = lerp(orig[k], want, p.w);
   }
 }
 

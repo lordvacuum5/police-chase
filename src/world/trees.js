@@ -15,8 +15,10 @@ import * as THREE from 'three';
 import { MeshBuilder, vertexColorMaterial } from '../util/meshbuild.js';
 
 const ico = new THREE.IcosahedronGeometry(1, 0);
-// Open-ended: the underside of a bough is never seen.
-const cone = new THREE.ConeGeometry(1, 1, 6, 1, true);
+// Closed underneath. It was open-ended ("the underside of a bough is never seen"), but on a hill you are under them, and saw straight
+// through: "going underneath, there's some weird glitches with the normal sort of trees, not the round ones". (`pc.opentrees`: as it was.)
+const OPEN = (() => { try { return sessionStorage.getItem('pc.opentrees') === '1'; } catch (e) { return false; } })();
+const cone = new THREE.ConeGeometry(1, 1, 6, 1, OPEN);
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
