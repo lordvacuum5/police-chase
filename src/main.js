@@ -3072,8 +3072,8 @@ class Game {
     }
     this.jobs.fail();
     const run = this.score.finish();
-    this.hud.showOverlay(drowned ? 'ENGINE FLOODED' : 'BUSTED', [
-      ...(drowned ? ['You drowned'] : []),
+    this.hud.showOverlay(drowned === 'sunk' ? 'YOUR BOAT SANK' : drowned ? 'ENGINE FLOODED' : 'BUSTED', [
+      ...(drowned === 'sunk' ? ['The police fished you out'] : drowned ? ['You drowned'] : []),
       `Score <b>${run.score.toLocaleString()}</b>${run.newBest ? ' &nbsp;<b class="best">NEW BEST</b>' : ` &nbsp;(best ${run.best.toLocaleString()})`}`,
       `Survived <b>${this.heat.elapsed.toFixed(1)}s</b>`,
       `Peak heat <b>${this.heat.peak.toFixed(1)}</b>`,
@@ -4794,9 +4794,9 @@ class Game {
       if (v.isBoat && !v._boarded) continue;
       if (!v.removed && v !== this.player && inSight(v)) cars.push(packCar(AI_ID + 'l' + v.id, v));
     }
-    // The police boat after a getaway driver afloat (Boats._launch).
-    const pb = this.boats && this.boats.police;
-    if (pb && !pb.removed && inSight(pb)) cars.push(packCar(AI_ID + 'b', pb));
+    // The police boats after a getaway driver afloat (Boats._launch).
+    const pbs = (this.boats && this.boats.force) || [];
+    pbs.forEach((f) => { if (f.v && !f.v.removed && inSight(f.v)) cars.push(packCar(`${AI_ID}b${f.v.id}`, f.v)); });
     session.sendWorld(cars, this.heat.value, this.dispatcher.inContact, this.heat.bustTimer,
       this.dispatcher.sightRange, this.suspects.bust().timer, this.world.__map && this.world.__map.railway ? this.world.__map.railway.clock : undefined,
       !!this.heat.lockdown);

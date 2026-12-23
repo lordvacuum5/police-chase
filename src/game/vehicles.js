@@ -1739,8 +1739,12 @@ export function boatSpec(kind = 'launch') {
     chaseFit: { back: 3.2, up: 1.4, look: 0 },
     mass: kind === 'police' ? 1900 : kind === 'speedboat' ? 1300 : 1700,
     // Its push against the launch's (physics/vehicle.js BOAT_THRUST): the speedboat quicker, the police boat able to catch it.
-    boatPush: kind === 'speedboat' ? 1.3 : kind === 'police' ? 1.35 : kind === 'fire' ? 0.95 : 1,
-    durability: kind === 'police' ? 2.2 : r.durability,
+    // "The police boats were kind of easy": it was 1.35, no quicker than the speedboat.
+    boatPush: kind === 'speedboat' ? 1.3 : kind === 'police' ? (window.__oldPoliceBoat ? 1.35 : 2.1) : kind === 'fire' ? 0.95 : 1,
+    // The ones to take are fragile (Boats._leak): a ram at 8 m/s costs about 30%. The police boat is built for it.
+    durability: kind === 'police' ? (window.__oldPoliceBoat ? 2.2 : 5) : kind === 'fire' || window.__oldBoatHull ? r.durability : 0.75,
+    // No one knock holes it: a head-on at full tilt was all of it at once.
+    maxBlow: kind === 'launch' || kind === 'speedboat' ? 0.35 : undefined,
     wreckPower: r.wreckPower, wreckAt: r.wreckAt, neverDisabled: false, traffic: false, stolen: kind !== 'police',
   });
 }

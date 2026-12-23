@@ -38,6 +38,16 @@ export const OWN_FOR = 1.5;
 export const BOARD_FOR = 3;
 /** A boat lies further out from the quay than a car parks: this much further, m (game/boats.js). */
 const BOARD_REACH = 13;
+/**
+ * Ashore from a boat: a car on the road this near, m, stopped or passing -- you run up to it and flag it down, SHORE_RUN m/s of it on top
+ * of taking it. The boat aground or its water ending within SHORE_LAND m. "You need to get to the shore quickly and get to a car."
+ */
+const SHORE_REACH = 130;
+const SHORE_RUN = 12;
+/** A police car this near the car you are running to, or you on the way to it, m: caught. (The police boats cannot follow you ashore.) */
+const SHORE_CAUGHT = 9;
+const SHORE_LAND = 14;
+const SHORE_DRIFT = 9;
 const reach = (a, b) => STEAL_NEAR + ((a && a.spec && a.spec.boat) || (b && b.spec && b.spec.boat) ? BOARD_REACH : 0);
 /** You may roll this far, m, in that time; further and you have driven off. */
 const STEAL_DRIFT = 2.5;
@@ -104,14 +114,27 @@ export class Steal {
       && !(s && s.active && !s.isHost));
   }
 
+  /** In a boat you took, and near enough the land to jump off it. */
+  _ashore() {
+    const g = this.game, p = g.player, map = g.world && g.world.__map;
+    if (!p || !p.spec || !p.spec.boat || p.isPolice || p.isBoat === 'fire' || !map || !map.waterAt) return false;
+    if (p.boatAground > 0 || (p.boatWet || 0) < 4) return true;
+    const ground = g.boats && g.boats.ground;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2, x = p.position.x + Math.cos(a) * SHORE_LAND, z = p.position.z + Math.sin(a) * SHORE_LAND, lv = map.waterAt(x, z);
+      if (lv === null || (ground && ground(x, z) > lv)) return true;
+    }
+    return false;
+  }
+
   /** One of the cars you left, beside you: yours first. */
   _mine() {
-    const p = this.game.player;
+    const p = this.game.player, ashore = this._ashore();
     let best = null, bd = Infinity;
     for (const v of this.left) {
       if (v === p || v.removed || v.destroyed || v.disabled || boardRefusal(this.game, v)) continue;
       const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z) - (v === this.own ? 1 : 0);
-      if (d < reach(p, v) + 1 && d < bd) { bd = d; best = v; }
+      if (d < (ashore && !v.isBoat ? SHORE_REACH : reach(p, v) + 1) && d < bd) { bd = d; best = v; }
     }
     return best;
   }
@@ -124,11 +147,13 @@ export class Steal {
     const mine = this._mine();
     if (mine) return { v: mine };
     if (!this._allowed()) return null;
-    let best = null, bd = STEAL_NEAR;
+    const ashore = this._ashore();
+    if (p.spec && p.spec.boat && !ashore) return null;
+    let best = null, bd = ashore ? SHORE_REACH : STEAL_NEAR;
     for (const c of this.game.traffic.cars) {
       const v = c.v;
       if (!v || v.dormant || v.removed || v.disabled || v.isSuspect || v.fleeing || v === p) continue;
-      if (Math.abs(v.speed || 0) > STEAL_SLOW) continue;
+      if (!ashore && Math.abs(v.speed || 0) > STEAL_SLOW) continue;
       const d = dist2(v.position.x, v.position.z, p.position.x, p.position.z);
       if (d < bd) { bd = d; best = c; }
     }
@@ -144,13 +169,15 @@ export class Steal {
     if (!t) {
       const no = this._refused();
       if (no) g.hud.toast(no);
+      else if (p.spec && p.spec.boat) g.hud.toast(this._ashore() ? 'No car near enough · wait for one, or try along the shore' : 'Get to the shore first');
       else if (this._allowed()) g.hud.toast('Stop right next to a stopped car to take it');
       return;
     }
     const p = g.player;
     if (t.c) t.c.taking = true;
-    const take = t.v ? (t.v.isBoat && !t.v._boarded ? BOARD_FOR : OWN_FOR) : STEAL_FOR;
-    this.job = { c: t.c || null, v: t.v || null, t: 0, for: take, at: { x: p.position.x, z: p.position.z }, seen: false };
+    const off = p.spec && p.spec.boat && !(t.v && t.v.isBoat) ? dist2(p.position.x, p.position.z, (t.v || t.c.v).position.x, (t.v || t.c.v).position.z) : 0;
+    const take = off / SHORE_RUN + (t.v ? (t.v.isBoat && !t.v._boarded ? BOARD_FOR : OWN_FOR) : off ? OWN_FOR : STEAL_FOR);
+    this.job = { c: t.c || null, v: t.v || null, t: 0, for: take, at: { x: p.position.x, z: p.position.z }, seen: false, ashore: off > 0 };
   }
 
   /** A boat beside you that is not yours to take: why not. */
@@ -180,16 +207,31 @@ export class Steal {
     if (!j) return;
     const v = j.c ? j.c.v : j.v;
     if (!(j.c ? this._allowed() : this._canChange()) || (j.c && !g.traffic.cars.includes(j.c)) || !v || v.removed) { this._cancel('the car has gone'); return; }
-    if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > STEAL_DRIFT || p.speed > STEAL_SLOW * 2) { this._cancel('you moved off'); return; }
-    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > reach(p, v) + 2) { this._cancel('the car has gone'); return; }
+    if (dist2(p.position.x, p.position.z, j.at.x, j.at.z) > (j.ashore ? SHORE_DRIFT : STEAL_DRIFT) || p.speed > STEAL_SLOW * (j.ashore ? 3 : 2)) { this._cancel('you moved off'); return; }
+    if (dist2(p.position.x, p.position.z, v.position.x, v.position.z) > (j.ashore ? SHORE_REACH + 25 : reach(p, v) + 2)) { this._cancel('the car has gone'); return; }
     // Watched at any time while you are at it. In a car they have not worked out yet, `seen` never comes (Dispatcher: disguised),
     // so one with you in sight counts: "you take a second car right in front of a police car, it never counts as them seeing it".
     // Air support overhead sees a driver get out and into another car whatever it has made of the car.
     const air = g.helicopter && g.heat && g.heat.value > 0 && g.helicopter.canSee && g.helicopter.canSee(p);
     if (g.dispatcher && (g.dispatcher.knowledge.seen || g.dispatcher.lookBy || air)) j.seen = true;
     j.t += dt;
-    if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.c ? 'TAKING THE CAR' : v.isBoat && !v._boarded ? 'CASTING OFF' : 'GETTING BACK IN');
+    if (j.ashore && g.heat && g.heat.value > 0 && this._cutOff(j, v)) {
+      this.job = null;
+      if (j.c) j.c.taking = false;
+      g.hud.toast('A police car got to you first', 'bad');
+      g.onBusted();
+      return;
+    }
+    if (g.crashes) g.crashes._bar(j.t / j.for, Math.max(0, j.for - j.t), j.ashore ? 'GETTING ASHORE' : j.c ? 'TAKING THE CAR' : v.isBoat && !v._boarded ? 'CASTING OFF' : 'GETTING BACK IN');
     if (j.t >= j.for) { if (j.c) this._swap(); else this._back(); }
+  }
+
+  /** Running from the boat to `v`: has a police car got to you, or to it? */
+  _cutOff(j, v) {
+    const p = this.game.player, k = Math.min(1, j.t / Math.max(0.1, j.for - OWN_FOR));
+    const x = p.position.x + (v.position.x - p.position.x) * k, z = p.position.z + (v.position.z - p.position.z) * k;
+    return this.game.vehicles.some((c) => c.isPolice && c !== p && !c.removed && !c.disabled && !c.isBoat && !c.isAircraft
+      && dist2(c.position.x, c.position.z, x, z) < SHORE_CAUGHT);
   }
 
   _cancel(why) {

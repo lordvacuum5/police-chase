@@ -13949,3 +13949,25 @@ Rig: `tests/smallthings.js`. "Before" is with the switch named.
 * **Boats**: Saltmouth's box boats are the new models (7 of them, none nearer another than 10 m). And up to four launches and speedboats go
   about on the sea and Ashfield's river (`Boats._seaTraffic`), on your own only: 50 s each, none aground, none stopped.
   `window.__noSeaTraffic`.
+
+## Boats can be stolen again, and stopped (2026-12-23)
+
+*"If I get into a boat on 1 to level 6, they basically just can't bust me"*, so they were locked. `RUNNER_BOATS` is true again, with
+the player's own idea behind it: *"once it gets to 100% damage ... water starts to leak, and you need to get to the shore quickly and
+get to a car. But then you'd also need to make the police boats much more dangerous."* Rig: `tests/boatchase.js`.
+
+* **Fragile**: launch and speedboat durability 0.75, at most 35% from one knock (a head-on was all of it). `window.__oldBoatHull`.
+* **Holed at full damage** (`Boats._leak`): 30 s on the bar, losing up to 55% of its push and settling in the water, then it is under and
+  you are caught. Aground at the shore the clock stops. `window.__noLeak`.
+* **Ashore** (`game/steal.js` _ashore): stopped by the land, F (TAKE CAR) runs you to the nearest car within 130 m, yours or a passing one,
+  at 12 m/s. A police car within 9 m of you or it on the way: caught. The nearest car was 95-150 m off where the rig landed, so less reach
+  than that was no way out. Five landings at two stars: four in a car after 9-11 s, one caught.
+* **Police boats**: push 2.1 (was 1.35): 30 m/s against a speedboat's 26. They ram from one star (3.5 s between, 1.2 s from two), one at
+  one and two stars, two at three and four, three from five; a wrecked one is replaced after 20 s. They go round other boats (one
+  pushed a passing boat up the river bank). Caught alongside, stopped, after 5 s, not 3: a ram stops you. `window.__oldPoliceBoat`.
+* **Cars along the shore** (`Dispatcher._shoreWatch`): each to its own place on the roads by the water near where you will be in 6 s, 70 m
+  apart, stopped there. 48 s along Saltmouth's coast at three stars: the nearest 93-160 m off once they had caught up (24 s on), none in the water. `window.__oldShore`.
+* Flat out and running from them:
+  Saltmouth, launch, one star: holed at 51 s, 11 s left at 70 s. Three stars: 43% after 70 s, five knocks.
+  Saltmouth, speedboat, five stars (before they went round boats): holed at 72 s, three boats on it.
+  City river, launch, one star: 16% after 70 s, one knock. Speedboat, three stars: stopped and caught at 32 s.

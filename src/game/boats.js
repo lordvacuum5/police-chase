@@ -35,14 +35,29 @@ import { policeBoatModel, fireBoatModel, launchModel, speedboatModel } from './b
 /** The police boat: comes out when you have been afloat this long with stars, s; from this far off at least, m; its top pace, m/s. */
 const POLICE_AFTER = 4;
 const POLICE_FROM = 160;
-const POLICE_PACE = 25;
+const POLICE_PACE = 34;
+/** How many after you, by stars (index), and this long between one and the next, s; one wrecked is replaced after POLICE_AGAIN s. */
+const POLICE_MANY = [1, 1, 1, 2, 2, 3, 3];
+const POLICE_NEXT = 7;
+const POLICE_AGAIN = 20;
+/** They ram from RAM_STARS stars, you going faster than RAM_OVER m/s; after a hit, this long before the next, s. */
+const RAM_STARS = 1;
+const RAM_OVER = 4;
+/** They look this far ahead for other boats to go round, m. */
+const BOAT_ROUND = 45;
+const RAM_REST = 1.2, RAM_REST_ONE = 3.5;   // at one star
+/** A holed boat (_leak): from this damage; this long afloat, s; the share of its push lost by the end, and how far down it goes, m. */
+const LEAK_AT = 0.985;
+const LEAK_FOR = 30;
+const LEAK_SLOW = 0.55;
+const LEAK_DOWN = 1.3;
 /** It has eyes on you within this, m. Alongside (this near, m) with you under BUST_SLOW m/s for BUST_FOR s: caught. */
 const POLICE_SEES = 260;
 const BUST_NEAR = 12;
 /** Nearer than this, m, it coasts: alongside, not pushing you on. */
 const COAST_IN = 9;
 const BUST_SLOW = 2;
-const BUST_FOR = 3;
+const BUST_FOR = 5;
 /** How far ahead it looks for land, m, and how much it swings off for it. */
 const LOOK = 26;
 /**
@@ -54,6 +69,7 @@ const FIREBOAT_REACH = 80;
 const FIREBOAT_SPLASH = 5;
 const FIREBOAT_DOUSE = 0.8;
 const FIREBOAT_DOUSE_BUILDING = 0.14;
+const SHORE_ROAD = 45, SHORE_ROAD_NEAR = 80;
 /** Stuck against something: astern this long, s. */
 const BACK_FOR = 2.5;
 /** Aground -- not all four corners of the hull in the water, and no more than STUCK_NEAR m got in all that time -- this long, s: the way
@@ -109,11 +125,11 @@ export function boatSide(g) {
 }
 
 /**
- * May the runner take a boat? Off for now: "if I get into a boat on 1 to level 6, they basically just can't bust me. I can just basically
+ * May the runner take a boat? Yes, since they can be stopped in one (2026-12-23: _leak, the police boats' ramming, cars along the shore). It was off: "if I get into a boat on 1 to level 6, they basically just can't bust me. I can just basically
  * drive around forever. So just make it so when you're the fugitive, you can't get into boats at the moment. Make it easy to change back."
- * To change back: true. (The police and the fire crew have theirs either way. `window.__runnerBoats` is the same, for the rigs.)
+ * `window.__runnerBoats = false` for that. (The police and the fire crew have theirs either way. `window.__runnerBoats` is the same, for the rigs.)
  */
-const RUNNER_BOATS = false;
+const RUNNER_BOATS = true;
 
 /** Why you may not take this boat, or null if you may. */
 export function boardRefusal(g, v) {
@@ -135,9 +151,8 @@ export class Boats {
   constructor(game) {
     this.game = game;
     this.boats = [];
-    this.police = null;
+    this.force = [];          // the police boats after you: { v, and what each is at }
     this._afloat = 0;
-    this._bust = 0;
     this._stuck = 0;
     this.offer = null;
     this.sea = [];
@@ -286,6 +301,11 @@ export class Boats {
     }
   }
 
+  /** The first police boat out, for the rigs. */
+  get police() { return this.force.length ? this.force[0].v : null; }
+
+  set police(v) { this.force = v ? [{ v }] : []; }
+
   /** Every boat on its mooring. */
   _moor() {
     const g = this.game;
@@ -349,11 +369,10 @@ export class Boats {
     if (!this.map) return;
     const g = this.game;
     for (const s of this.sea) if (s.v === g.player) s.v.aiDriven = false;
-    for (const v of [...this.boats, this.police, ...this.sea.map((s) => s.v)]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
-    this.police = null;
+    for (const v of [...this.boats, ...this.force.map((f) => f.v), ...this.sea.map((s) => s.v)]) if (v && !v.removed && !v.destroyed && v !== g.player) { v.removed = true; g.removeVehicle(v); }
+    this.force = [];
     this.sea = [];
     this._afloat = 0;
-    this._bust = 0;
     this._stuck = 0;
     this._offer(null);
     this._moor();
@@ -421,6 +440,7 @@ export class Boats {
     this._monitor(dt);
     this._aiFireBoat(dt);
     this._seaTraffic(dt);
+    this._leak(dt);
     this._aground(dt);
     this._fireNav();
     if (session.active && g.clock - (this._remoorAt ?? 0) > REMOOR) { this._remoorAt = g.clock; this._remoor(); }
@@ -428,13 +448,19 @@ export class Boats {
     if (session.active && (!session.isHost || g.netOpen)) return;
     const afloat = !!(p && p.spec && p.spec.boat && !g.outcome);
     this._afloat = afloat && g.heat && g.heat.value > 0 ? this._afloat + dt : 0;
-    if (this._afloat > POLICE_AFTER && !this.police) this._launch();
-    if (this.police && !this.police.removed) this._chase(dt, afloat);
+    this._nextIn = Math.max(0, (this._nextIn || 0) - dt);
+    this.force = this.force.filter((f) => f.v && !f.v.removed);
+    const about = this.force.filter((f) => !f.v.disabled).length;
+    const many = window.__oldPoliceBoat ? 1 : POLICE_MANY[Math.min(6, g.heat ? g.heat.tier : 1)];
+    if (this._afloat > POLICE_AFTER && about < many && this.force.length < many + 2 && this._nextIn <= 0) { this._nextIn = POLICE_NEXT; this._launch(); }
+    this.force.forEach((f, i) => this._chase(f, i, dt, afloat));
     // Gone back ashore and the chase over: the police boat goes, once out of sight.
-    if (this.police && !afloat && g.heat.value <= 0 && !(g.seenByAnyone && g.seenByAnyone(this.police.position))) {
-      this.police.removed = true;
-      g.removeVehicle(this.police);
-      this.police = null;
+    // One wrecked, once it is out of sight and another could be along.
+    for (const f of this.force) {
+      if (f.v.disabled) { if (f.out === undefined) { f.out = g.clock; this._nextIn = Math.max(this._nextIn, POLICE_AGAIN); } }
+      if (!((!afloat && g.heat.value <= 0) || (f.v.disabled && g.clock - f.out > 15)) || (g.seenByAnyone && g.seenByAnyone(f.v.position))) continue;
+      f.v.removed = true;
+      g.removeVehicle(f.v);
     }
   }
 
@@ -953,7 +979,7 @@ export class Boats {
     if (!best) return;
     const v = this._make('police', best.x, best.z, Math.atan2(p.position.x - best.x, p.position.z - best.z), true);
     if (!v) return;
-    this.police = v;
+    this.force.push({ v });
     v.isPolice = true;
     v.lightsOn = true;
     g.say('policeBoat', [
@@ -977,6 +1003,28 @@ export class Boats {
     return !!raycast(this.game.world, { x, y: lv + 3.5, z }, { x: 0, y: -1, z: 0 }, 4, AI_SOLID, null);
   }
 
+  /** Places on the roads by the water, every SHORE_ROAD m or so of road, within SHORE_ROAD_NEAR m of it: the police cars' (Dispatcher._shoreWatch). */
+  shoreRoads() {
+    if (this._shoreRoads) return this._shoreRoads;
+    const gr = this.game.graph, out = this._shoreRoads = [], at = this.map.waterAt;
+    for (const e of gr.edges) {
+      if (e.dead || e.cut || e.tunnel || e.elevated || e.kind === 'track' || e.kind === 'alley' || e.length < 12) continue;
+      const n = Math.max(1, Math.round(e.length / SHORE_ROAD));
+      for (let k = 0; k < n; k++) {
+        const q = gr.pointAt(e, e.length * (k + 0.5) / n);
+        let wet = at(q.x, q.z) !== null && this.ground(q.x, q.z) < at(q.x, q.z);
+        for (let a = 0; a < 8 && !wet; a++) {
+          for (let r = 20; r <= SHORE_ROAD_NEAR && !wet; r += 20) {
+            const x = q.x + Math.cos(a * Math.PI / 4) * r, z = q.z + Math.sin(a * Math.PI / 4) * r, lv = at(x, z);
+            wet = lv !== null && this.ground(x, z) < lv;
+          }
+        }
+        if (wet) out.push({ x: q.x, z: q.z });
+      }
+    }
+    return out;
+  }
+
   /** Open water the whole straight way from a to b, but for the last few metres (the one there is in it). */
   _lineOpen(a, b) {
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
@@ -992,37 +1040,48 @@ export class Boats {
    * swung off a little for land within 26 m: round a headland, a pier or the harbour wall it had no way. With open water between, you,
    * led a little; else the way round (_waterPath), looked for again every 2 s, making for the furthest point of it in a clear line.
    */
-  _policeWay(v, p, dt) {
-    this._wayT = (this._wayT || 0) - dt;
-    if (this._wayT <= 0 || !this._way) {
-      this._wayT = 0.5;
+  _policeWay(P, p, dt) {
+    const v = P.v;
+    P.wayT = (P.wayT || 0) - dt;
+    if (P.wayT <= 0 || !P.way) {
+      P.wayT = 0.5;
       const lead = Math.min(2, dist2(v.position.x, v.position.z, p.position.x, p.position.z) / 40);
       const led = { x: p.position.x + p.linvel.x * lead, z: p.position.z + p.linvel.z * lead };
-      if (this._lineOpen(v.position, led)) { this._way = led; this._route = null; }
-      else if (this._lineOpen(v.position, p.position)) { this._way = { x: p.position.x, z: p.position.z }; this._route = null; }
+      if (this._lineOpen(v.position, led)) { P.way = led; P.route = null; }
+      else if (this._lineOpen(v.position, p.position)) { P.way = { x: p.position.x, z: p.position.z }; P.route = null; }
       else {
-        if (!this._route || (this._routeAge = (this._routeAge || 0) + 0.5) > 2) { this._route = this._waterPath(v.position, p.position); this._routeAge = 0; }
-        const r = this._route;
-        if (!r) this._way = p.position;
+        if (!P.route || (P.routeAge = (P.routeAge || 0) + 0.5) > 2) { P.route = this._waterPath(v.position, p.position); P.routeAge = 0; }
+        const r = P.route;
+        if (!r) P.way = p.position;
         else {
           let near = 0, nd = Infinity;
           for (let i = 0; i < r.length; i++) { const q = dist2(r[i].x, r[i].z, v.position.x, v.position.z); if (q < nd) { nd = q; near = i; } }
           let at = Math.min(r.length - 1, near + 1);
           while (at + 1 < r.length && at < near + 14 && this._lineOpen(v.position, r[at + 1])) at++;
-          this._way = r[at];
+          P.way = r[at];
         }
       }
     }
-    return this._way;
+    return P.way;
   }
 
-  _chase(dt, afloat) {
-    const g = this.game, v = this.police, p = g.player;
-    const dx = p.position.x - v.position.x, dz = p.position.z - v.position.z, d = Math.hypot(dx, dz);
+  _chase(P, i, dt, afloat) {
+    const g = this.game, v = P.v, p = g.player, tier = g.heat.tier || 1;
+    if (v.disabled) { v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 }); P.bust = 0; return; }
+    const dx = p.position.x - v.position.x, dz = p.position.z - v.position.z, d = Math.hypot(dx, dz), yours = p.speed || 0;
+    // A ram: straight at where you will be, flat out, then off for RAM_REST s and at you again. Slow in the water, it comes alongside.
+    const ram = !window.__oldPoliceBoat && afloat && yours > RAM_OVER && tier >= RAM_STARS;
+    P.rest = Math.max(0, (P.rest || 0) - dt);
+    if (v.lastImpactAt !== P.hitAt) { if (ram && P.hitAt !== undefined && d < 11) P.rest = tier > 1 ? RAM_REST : RAM_REST_ONE; P.hitAt = v.lastImpactAt || 0; }
     // Steer at you, and off the land: of three lines ahead, the one with water furthest along it nearest your way.
     // Round a river's bends by the river (world/citygen.js waterWay); else by the way round, where the straight line is not open water.
-    const way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, p.position.x, p.position.z)
-      : window.__oldBoatRoute ? p.position : this._policeWay(v, p, dt);
+    let way = this.map.waterWay ? this.map.waterWay(v.position.x, v.position.z, p.position.x, p.position.z)
+      : window.__oldBoatRoute ? p.position : this._policeWay(P, p, dt);
+    if (ram && d < 90) {
+      // The second and third go for further ahead of you, to cut you off.
+      const t = Math.min(2.5, d / Math.max(8, v.speed || 0)) + (d > 25 ? i * 1.2 : 0), led = { x: p.position.x + p.linvel.x * t, z: p.position.z + p.linvel.z * t };
+      if (this._lineOpen(v.position, led)) way = led;
+    }
     const want = Math.atan2(way.x - v.position.x, way.z - v.position.z), now = Math.atan2(v.forward.x, v.forward.z);
     let aim = want, bestClear = -1;
     for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
@@ -1036,18 +1095,28 @@ export class Boats {
       if (clear > bestClear + 4) { bestClear = clear; aim = a; }
     }
     let err = aim - now;
+    // Not through another boat, theirs or anybody's: to one side of it, the more the nearer and the more dead ahead. (It ran into one
+    // going about on the river and pushed it up the bank.) Not when you are nearer than it is.
+    for (const o of g.vehicles) {
+      if (o === v || o === p || o.removed || !o.isBoat) continue;
+      const ox = o.position.x - v.position.x, oz = o.position.z - v.position.z, od = Math.hypot(ox, oz);
+      if (od > BOAT_ROUND || od > d) continue;
+      const fwd = ox * v.forward.x + oz * v.forward.z, side = ox * v.forward.z - oz * v.forward.x;
+      if (fwd > 0 && Math.abs(side) < 7) err += (side > 0 ? -1 : 1) * 0.8 * (1 - od / BOAT_ROUND) * (1 - Math.abs(side) / 7);
+    }
     while (err > Math.PI) err -= Math.PI * 2;
     while (err < -Math.PI) err += Math.PI * 2;
-    // Close, no faster than you: alongside, not shoving you on across the bay (which kept you too quick to be caught).
-    const close = d < 16, pace = close ? (d < COAST_IN ? 0 : (p.speed || 0) + 0.6 + (d - COAST_IN) * 0.5) : POLICE_PACE;
+    // Close, no faster than you: alongside, not shoving you on across the bay (which kept you too quick to be caught). Not while it rams.
+    const close = d < 16 && !(ram && P.rest <= 0);
+    const pace = close ? (d < COAST_IN ? (ram ? yours * 0.85 : 0) : yours + 0.6 + (d - COAST_IN) * 0.5) : window.__oldPoliceBoat ? 25 : POLICE_PACE;
     const along = v.linvel.x * v.forward.x + v.linvel.z * v.forward.z;
     // Up against something it cannot see from the water's depth alone (the pier's legs, a moored hull): astern, the wheel the other
     // way, for BACK_FOR s.
-    this._held = afloat && !close && v.speed < 1 ? (this._held || 0) + dt : 0;
-    if (this._held > 2) { this._held = 0; this._back = BACK_FOR; this._backSteer = -Math.sign(err || 1); }
-    if (this._back > 0) {
-      this._back -= dt;
-      v.setControls({ steer: this._backSteer, throttle: 0, brake: 1, handbrake: 0 });
+    P.held = afloat && !close && v.speed < 5 ? (P.held || 0) + dt : 0;
+    if (P.held > 2.5) { P.held = 0; P.back = BACK_FOR; P.backSteer = -Math.sign(err || 1); }
+    if (P.back > 0) {
+      P.back -= dt;
+      v.setControls({ steer: P.backSteer, throttle: 0, brake: 1, handbrake: 0 });
       return;
     }
     v.setControls({
@@ -1056,14 +1125,42 @@ export class Boats {
       brake: afloat && along > pace + (close ? 0.5 : 3) ? 0.6 : 0,
       handbrake: 0,
     });
-    if (!afloat) { this._bust = 0; return; }
+    if (!afloat) { P.bust = 0; return; }
     // Eyes on you, as air support's are (Dispatcher.markedAt).
     if (d < POLICE_SEES && g.dispatcher) g.dispatcher.markedAt = g.clock;
-    this._bust = d < BUST_NEAR && (p.speed || 0) < BUST_SLOW ? this._bust + dt : 0;
-    if (this._bust > BUST_FOR && !g.outcome) {
-      this._bust = 0;
+    // Not once you are off it and running for a car (game/steal.js): a boat cannot follow.
+    const off = g.steal && g.steal.job && g.steal.job.ashore;
+    P.bust = !off && d < BUST_NEAR && yours < BUST_SLOW ? (P.bust || 0) + dt : 0;
+    if (P.bust > BUST_FOR && !g.outcome) {
+      P.bust = 0;
       g.onBusted();
     }
+  }
+
+  /**
+   * Your boat holed: at full damage it takes on water, slower and lower in it, and in LEAK_FOR s it is under, and you are caught. "Once it
+   * gets to 100% damage, and then ... water starts to leak, and you need to get to the shore quickly and get to a car." On the bottom at the
+   * shore it goes no further: off it and into a car (game/steal.js _ashore). The getaway driver's only.
+   */
+  _leak(dt) {
+    const g = this.game, p = g.player;
+    if (!p || !p.isBoat || p.isBoat === 'police' || p.isBoat === 'fire' || boatSide(g) !== 'runner' || g.outcome || window.__noLeak) return;
+    if (!((p.damage || 0) >= LEAK_AT)) { if (p.leakT) { p.leakT = 0; p.sinkBy = 0; p.leakPush = 1; } return; }
+    if (!p.leakT) {
+      p.leakT = 1e-3;
+      if (g.hud) g.hud.notice('TAKING ON WATER', `Your boat is sinking. Get to the shore and into a car: ${LEAK_FOR} seconds.`, 6);
+      g.say('boatHoled', [
+        'Control, suspect\'s boat is taking on water. They will have to come ashore.',
+        'Control, suspect\'s boat is going down. Units to the shore.',
+      ], {}, true, { every: 20 });
+    }
+    const beached = p.boatAground >= 2 || (p.boatWet || 0) < 3;
+    if (!beached && !(g.steal && g.steal.job)) p.leakT += dt;
+    const k = Math.min(1, p.leakT / LEAK_FOR);
+    p.leakPush = 1 - LEAK_SLOW * k;
+    p.sinkBy = LEAK_DOWN * k * k;
+    if (g.crashes && !(g.steal && g.steal.job)) g.crashes._bar(1 - k, LEAK_FOR - p.leakT, beached ? 'AGROUND · FIND A CAR' : 'SINKING');
+    if (p.leakT >= LEAK_FOR) g.onBusted('sunk');
   }
 }
 

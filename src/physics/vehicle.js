@@ -738,7 +738,8 @@ export class Vehicle {
       if (ground && ground(px, pz) > py - BOAT_TOUCH) onGround++;
       const sea = at ? at(px, pz) : null;
       if (sea === null) continue;
-      const level = sea + swell(px, pz);
+      // Taking on water (game/boats.js Boats._leak): lower in it, till it is under.
+      const level = sea + swell(px, pz) - (this.sinkBy || 0);
       const depth = level - py;
       if (depth <= 0) continue;
       wet++;
@@ -762,7 +763,7 @@ export class Vehicle {
       // outcome). In a boat the brake is astern, so busted or out of time afloat it went off backwards at 10 m/s. Now it stops there.
       // `window.__oldBoatPark` for before.
       const held = (c.handbrake || 0) >= 0.5 && (c.brake || 0) >= 0.5 && !((c.throttle || 0) > 0) && !window.__oldBoatPark;
-      const push = held ? 0 : ((c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45)) * (this.spec.boatPush || 1) * prop;
+      const push = held ? 0 : ((c.throttle || 0) * BOAT_THRUST - (c.brake || 0) * BOAT_THRUST * (along > 1 ? 0.9 : 0.45)) * (this.spec.boatPush || 1) * (this.leakPush ?? 1) * prop;
       if (held) b.addForce({ x: -lv.x * m * 1.5, y: 0, z: -lv.z * m * 1.5 }, true);
       const helm = (window.__boatHelm ?? BOAT_HELM) * (c.steer || 0) * (c.steer || 0);
       const dragF = (BOAT_DRAG + helm) * along * Math.abs(along), dragS = BOAT_KEEL * side;
@@ -1027,6 +1028,7 @@ export class Vehicle {
             * (quarry ? QUARRY_HIT * (this.spec.fastHit ? 1 + FAST_HIT * Math.min(1, Math.max(0, (dv - FAST_FROM) / (FAST_FULL - FAST_FROM))) : 1) : 1))
             / (this.spec.durability || 1),
       );
+      if (this.spec.maxBlow) this.damage = Math.min(this.damage, before + this.spec.maxBlow);
       if (hitter && !this._tumbled && this.damage >= (this.spec.wreckAt ?? 0.92) && dv > TUMBLE_FROM) this._tumble(dv, hitter);
       this._zoneHit(this.damage - before);
     }

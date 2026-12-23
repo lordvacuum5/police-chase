@@ -32,6 +32,10 @@ export const SEARCH_SECONDS = 60;
 const SEARCH_BY_TIER = [30, 30, 50, 60, 80, 120];
 /** Level six: how much further they see you (the red ring), and the head-on truck's cooldown, s. */
 const LOCK_SIGHT = 1.8;
+/** You on the water (_shoreWatch): their places for where you will be in this long, s; looked at again this often, s; this far apart, m. */
+const SHORE_AHEAD = 6;
+const SHORE_EVERY = 2.5;
+const SHORE_APART = 70;
 /** A unit sent to look somewhere (sendToLook): this long to get there, s; there within this, m; and this long looking round it, s. */
 const SENT_FOR = 60;
 const SENT_THERE = 45;
@@ -1035,6 +1039,46 @@ export class Dispatcher {
     return t;
   }
 
+  /**
+   * You in a boat, wanted and seen: the cars along the shore roads with you, each to a place of its own near where you are heading, and
+   * stopped there till you have moved on. They went for the nearest road to you, and into the sea off it. False: nothing for them to do
+   * here (you are aground: they come for you as in any chase; no roads by the water). `window.__oldShore`.
+   */
+  _shoreWatch(target, available) {
+    const b = this.game.boats;
+    const on = !window.__oldShore && target.spec && target.spec.boat && (target.boatWet || 0) >= 3 && !(target.boatAground >= 2) && b && b.shoreRoads;
+    if (!on) { for (const u of this.units) if (u._shoreAt) { u._shoreAt = null; u._atMajor = false; } return false; }
+    const pts = b.shoreRoads();
+    if (!pts.length) return false;
+    const v = target.linvel, px = target.position.x + v.x * SHORE_AHEAD, pz = target.position.z + v.z * SHORE_AHEAD, clock = this.game.clock || 0;
+    if (clock - (this._shoreT ?? -1e9) > SHORE_EVERY || !this._shorePts) {
+      this._shoreT = clock;
+      const near = pts.map((q) => ({ q, d: dist2(q.x, q.z, px, pz) })).sort((a, c) => a.d - c.d), out = [];
+      for (const { q } of near) {
+        if (out.some((o) => dist2(o.x, o.z, q.x, q.z) < SHORE_APART)) continue;
+        out.push(q);
+        if (out.length >= Math.min(8, available.length)) break;
+      }
+      this._shorePts = out;
+      const left = available.slice();
+      for (const q of out) {
+        if (!left.length) break;
+        let bi = 0, bd = Infinity;
+        // One already on its way there or near it keeps it, so they do not swap about.
+        left.forEach((u, i) => { const d = dist2(u.position.x, u.position.z, q.x, q.z) - (u._shoreAt && dist2(u._shoreAt.x, u._shoreAt.z, q.x, q.z) < SHORE_APART ? 80 : 0); if (d < bd) { bd = d; bi = i; } });
+        const u = left.splice(bi, 1)[0];
+        if (!u._shoreAt || u._shoreAt.x !== q.x || u._shoreAt.z !== q.z) { u._shoreAt = q; u._atMajor = false; u.setRole(ROLE.RESPOND, { point: new THREE.Vector3(q.x, 0, q.z), shore: true }); }
+      }
+      // More cars than places: on to the nearest of them behind the others.
+      for (const u of left) {
+        const q = out[0];
+        if (q && (!u.orders || !u.orders.shore)) { u._shoreAt = q; u._atMajor = false; u.setRole(ROLE.RESPOND, { point: new THREE.Vector3(q.x, 0, q.z), shore: true }); }
+      }
+    }
+    for (const u of available) if (u._shoreAt && (u.role !== ROLE.RESPOND || !u.orders || !u.orders.shore)) { u._atMajor = false; u.setRole(ROLE.RESPOND, { point: new THREE.Vector3(u._shoreAt.x, 0, u._shoreAt.z), shore: true }); }
+    return true;
+  }
+
   /** A searching unit off to look at (to.x, to.z), as it has just told Control (Commentary._answer). */
   sendToLook(u, to) {
     u._sentTo = { x: to.x, z: to.z, there: false, until: (this.game.clock || 0) + SENT_FOR };
@@ -1150,6 +1194,13 @@ export class Dispatcher {
     // they are meant to be, and they decide for themselves when to leave.
     const available = this.units.filter((u) => !u.human && !u.vehicle.disabled && u.role !== ROLE.HOLD && !u.stingerRun);
     available.sort((a, b) => a.distanceTo(k.position) - b.distanceTo(k.position));
+
+    if (this._shoreWatch(target, available)) {
+      this.boxAssignment = null;
+      this.activePit = null;
+      this.blockUnit = null;
+      return;
+    }
 
     const assigned = new Set();
 

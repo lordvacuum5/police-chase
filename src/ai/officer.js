@@ -983,7 +983,8 @@ export class Officer {
       case ROLE.RESPOND:
         // At its place round a train crash (Dispatcher._assignRoles): stopped there, lights on, not circling the block.
         // Once there, it stays, even run on past it at speed (it went round again at 25 m/s from 22 m past).
-        if (this._toMajor && this.orders.point && this.distanceTo(this.orders.point) < (this._atMajor ? 50 : 20)) {
+        // And at its place on the shore, with you on the water (Dispatcher._shoreWatch).
+        if ((this._toMajor || this.orders.shore) && this.orders.point && this.distanceTo(this.orders.point) < (this._atMajor ? 50 : 20)) {
           this._atMajor = true;
           const sp = this.vehicle.forwardSpeed;
           controls = { throttle: 0, brake: sp > 0.8 ? 1 : 0, steer: 0, handbrake: Math.abs(sp) < 1 ? 1 : 0 };
