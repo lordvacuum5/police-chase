@@ -561,7 +561,7 @@ export class Helicopter {
     if (!this.active) return false;
     const p = target.position, g = this.game, map = g.world && g.world.__map;
     // Not through a mountain: "make it so the helicopter can't see you in the tunnel".
-    if (map && map.roofedAt && map.roofedAt(p.x, p.z, p.y)) { this._inView = null; return false; }
+    if (map && ((map.roofedAt && map.roofedAt(p.x, p.z, p.y)) || (map.inMine && map.inMine(p.x, p.z, p.y)))) { this._inView = null; return false; }
     const raw = (this.spotlight > 0.4 && this._lit(target)) || this.distanceTo(p) < CREW_EYES;
     if (!raw || window.__oldTreeCover) { this._inView = null; return raw; }
     const cover = clamp01(treeCount(g.sim && g.sim.world, p.x, p.z, TREE_R) / TREE_FULL);

@@ -254,28 +254,39 @@ class Run {
       group.add(m);
       if (solid) addStaticBox(world, x, y + up, z, w / 2, h / 2, d / 2, GROUP.BUILDING, rot);
     };
-    // The face, up to the hillside there, either side of the opening and over it.
-    let top = y + R + 2;
-    for (let o = -this.slot; o <= this.slot; o += 2) for (let b = 0; b <= 6; b += 2) {
-      top = Math.max(top, visual.at(a.x + dx * (s + b) - dz * o, a.z + dz * (s + b) + dx * o) + 0.3);
+    // The face, in columns, each up to the hillside there, either side of the opening and over it, and on past the cutting's edge into
+    // the hill. One flat slab no wider than the cutting left daylight past its corners: "there was just a gap ... a bit of sky almost".
+    const span = this.slot + 9, COL = 1.7;
+    const topAt = (o) => {
+      // (Past the cutting, only up out of the ground there, or it stood on the hill like a wall.)
+      let t = -Infinity;
+      const far = Math.abs(o) > this.slot - 1 ? 2 : 6;
+      for (const w of [-1.5, 0, 1.5]) for (let b = 0; b <= far; b += 2) t = Math.max(t, visual.at(a.x + dx * (s + b) - dz * (o + w), a.z + dz * (s + b) + dx * (o + w)));
+      return clamp(t + 0.5 - y, Math.abs(o) < W + 1.5 ? R + 1.6 : 1, R + 9);
+    };
+    const tops = [];
+    for (let o = W + 0.3 + COL / 2; o < span; o += COL) for (const sd of [-1, 1]) {
+      const t = topAt(o * sd);
+      tops.push([o * sd, t]);
+      put(rock, COL + 0.02, t + 3, 5, o * sd, t / 2 - 1.5, 2, true);
     }
-    top = Math.min(top, y + R + 9) - y;
-    const side = this.slot + 2.5 - W - 0.3;
-    for (const o of [-1, 1]) put(rock, side, top + 1, 5, o * (W + 0.3 + side / 2), top / 2 - 0.5, 2, true);
-    put(rock, W * 2 + 0.7, top - R, 5, 0, R + (top - R) / 2, 2, true);
+    const mid = topAt(0);
+    put(rock, W * 2 + 0.7, mid - R, 5, 0, R + (mid - R) / 2, 2, true);
+    const top = Math.max(mid, ...tops.map((q) => q[1]));
+    const upTo = (o) => { let b = mid, bd = Math.abs(o); for (const [q, t] of tops) if (Math.abs(q - o) < bd) { bd = Math.abs(q - o); b = t; } return b; };
     for (const o of [-1, 1]) put(wood, 0.4, R + 0.2, 0.5, o * (W + 0.12), R / 2, -0.55, false);
     put(wood, W * 2 + 1.2, 0.5, 0.55, 0, R + 0.1, -0.55, false);
     // Broken rock heaped over the face, so that it is a hillside and not a wall: clear of the opening.
     const lump = new THREE.DodecahedronGeometry(1, 0);
     const tones = [0x6d675e, 0x5d574f, 0x7b746a].map((c) => new THREE.MeshLambertMaterial({ color: c, map: rockTexture(), flatShading: true }));
     const rnd = (k) => { const v = Math.sin(k * 127.1 + this.index * 311.7) * 43758.5453; return v - Math.floor(v); };
-    const span = this.slot + 2.5;
     let k = 0;
     for (let h = 0.3; h < top + 1; h += 1.5) {
       for (let o = -span; o <= span; o += 1.7) {
         k++;
         const r = 0.7 + rnd(k) * 0.9, oo = o + (rnd(k + 0.3) - 0.5), hh = h + (rnd(k + 0.6) - 0.5);
         if (Math.abs(oo) < W + 0.5 + r && hh < R + 0.4 + r) continue;
+        if (hh > upTo(oo) + 0.1) continue;
         const along = -0.3 + rnd(k + 0.9) * 0.6;
         const m = new THREE.Mesh(lump, tones[k % 3]);
         m.position.set(a.x + dx * (s + along) - dz * oo, y + hh, a.z + dz * (s + along) + dx * oo);
@@ -384,6 +395,31 @@ function dangerSign() {
   g.font = 'bold 27px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('DANGER', 128, 209);
   SIGN = new THREE.CanvasTexture(cv);
   return SIGN;
+}
+
+/**
+ * The ways about it for the police (ai/minerun.js): its nodes and runs; out of each mouth a gate, 24 m off; and over the open ground from there
+ * to a road, `open` (found with a search over the slopes, none steeper than 1 in 3).
+ */
+export function mineWays() {
+  const nodes = [], links = [], at = {}, mouths = [];
+  const add = (x, z, o = {}) => nodes.push({ x, z, ...o }) - 1;
+  for (const [k, [x, z, y]] of Object.entries(N)) at[k] = add(x, z, { y });
+  for (const [a, b] of RUNS) links.push([at[a], at[b]]);
+  const OUT = {
+    a: [[-286, -558], [-294, -480], [-326, -448], [-350, -416], [-358, -352], [-358, -224], [-356, -123]],
+    b: [[-286, -746], [-342, -665], [-406, -601], [-470, -545], [-534, -513], [-598, -505], [-667, -490]],
+    c: [[555, -545], [540, -481], [531, -449], [539, -417], [563, -353], [579, -321], [589, -251]],
+  };
+  for (const k of MOUTHS) {
+    let was = at[k];
+    const m = { node: at[k] };
+    OUT[k].forEach(([x, z], i) => { const q = add(x, z, { open: true }); links.push([was, q]); if (!i) m.gate = q; m.road = was = q; });
+    // (Its level is the ground's there, not the plan's.)
+    nodes[at[k]].y = undefined;
+    mouths.push(m);
+  }
+  return { nodes, links, mouths };
 }
 
 /** The mine's runs, to be carved, lidded and built with the other tunnels (world/seaside.js). */

@@ -16,6 +16,7 @@ import { WORLD_HALF } from '../world/common.js';
 import { clamp, clamp01, lerp, dist2, sign, damp, closestOnSegment } from '../util/math.js';
 import { requestPlan, planLocal } from './localplan.js';
 import { freeLine } from './freeline.js';
+import { MineRun } from './minerun.js';
 // A cycle (traffic.js takes ROLE from here), safe because neither side uses the
 // other's exports until the game is running.
 import { spurNodes } from '../game/traffic.js';
@@ -959,6 +960,13 @@ export class Officer {
     // it at walking pace, sometimes for the rest of the chase. On the town map
     // that was a fifth of the pursuit's time. Aim at the road itself, not at
     // where the road was taking us.
+    // Down the old mine after you, or out of it (ai/minerun.js).
+    const map = this.game.world && this.game.world.__map;
+    if (map && map.mineWays && this.suspectTier === undefined && (this.role !== ROLE.PATROL || map.inMine(v.position.x, v.position.z, v.position.y))) {
+      const run = (this.game.mineRun || (this.game.mineRun = new MineRun(this.game, map))).run(this, dt, target);
+      if (run) { v.setControls(run); return; }
+    }
+
     const regain = this._regainRoad(dt);
     if (regain) { v.setControls(regain); return; }
 

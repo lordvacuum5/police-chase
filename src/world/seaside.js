@@ -8,7 +8,7 @@
 // American stuff, they're all very big, but I want to have like tight little alleyways." And: "I want the map to be like probably as
 // big as the US map ... Just lots of cool little stuff ... I want to focus on the like kind of the naturalness of it all."
 
-import { planMine } from './mine.js';
+import { planMine, mineWays } from './mine.js';
 import * as THREE from 'three';
 import { chunkMesh } from './chunks.js';
 import { groundDetail } from './groundtex.js';
@@ -436,6 +436,22 @@ export function buildSeaside(sim, scene, seed = 61724) {
     /** Down the old mine (world/mine.js): nobody climbs after you there, and it is not being wedged in. */
     inMine: (x, z, y) => mine.some((b) => b.contains(x, z, b.half + 1) && y < b.near(x, z).y + b.roof + 1),
     mineFloor: (x, z) => (floorH ? gridAt(hgrid.n, hgrid.half, hgrid.step, floorH, x, z) : hgrid.at(x, z)),
+    /**
+     * The hill between two points, either of them down the mine: sight stops at walls, trees and decks, not at the ground, so a car on
+     * the Gap Road saw you 170 m under it. In or out by a mouth is open.
+     */
+    earthBetween: (a, b) => {
+      const isIn = (x, z, y) => mine.some((m) => m.contains(x, z, m.half + 1) && y < m.near(x, z).y + m.roof + 1);
+      if (!isIn(a.x, a.z, a.y) && !isIn(b.x, b.z, b.y)) return false;
+      const n = Math.min(120, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 3));
+      for (let i = 1; i < n; i++) {
+        const x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n, z = a.z + (b.z - a.z) * i / n;
+        if (y < hgrid.at(x, z) - 0.5 && !isIn(x, z, y)) return true;
+      }
+      return false;
+    },
+    /** Its ways, for the police (ai/minerun.js). */
+    mineWays: mine.length ? mineWays() : null,
     /** How far outside every run's walls, m: 0 or less is inside one. */
     mineOut: (x, z) => Math.min(Infinity, ...mine.map((m) => m.near(x, z).d - m.half)),
     /** The camera kept in with a car down there: under the roof, between the walls (game/camera.js). */

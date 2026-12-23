@@ -13789,7 +13789,7 @@ straight line, seconds to within 15 m: before 20, 33, 29, 24, never, 32, 16, 47;
 *"I want there to be a shaft going down with a little danger sort of symbol, really tight, barely lit. And just have a massive tunnel
 system underneath the mountain ... and have multiple openings."* `src/world/mine.js`, Saltmouth only: two mouths at the west foot
 (about -250, -560 and -250, -745) and one on the Kilnworth side (515, -545), runs 5.4 m wide dropping to 54 m, two caverns, a dead
-end, a bulb every 27 m. Police do not follow (no road goes in), and being down there does not count as cornered.
+end, a bulb every 27 m. Police did not follow (no road goes in; they do since 2026-12-23, below), and being down there does not count as cornered.
 
 What it took, all measured with `tests/mine.js` (every route driven both ways):
 
@@ -13999,3 +13999,33 @@ the escaping works. I can't see police boats on the map."* Rig: `tests/boatescap
   built. `window.__noBurntReady`.
 * **The bonnet view** went inside the body on a hard landing: the body is drawn lifted so its wheels are not in the ground, and the camera was not lifted
   with it. `window.__oldHoodLift`. The boats' front views are ahead of the wheelhouse now, not in it.
+
+## Police down the mine, its mouths, and the hard road over (2026-12-23)
+
+*"make the police good at routing, and also like sort of the line of sight in the mine shafts."* No road goes in, so none ever came: they drove
+about on the Gap Road, 170 m over your head, and saw you from there, straight through the mountain (sight stops at walls, not at the ground).
+
+* **Sight** (`earthBetween`, world/seaside.js): between a car down the mine and one that is not, the hill counts. Through a mouth is open. The same
+  for both helicopters.
+* **Routing** (`ai/minerun.js`): the mine's own ways, and the open ground from each mouth to a road, apart from the road graph so that nothing above
+  moves. Two to five go in after you by wanted level, by different mouths; the rest stand at the mouths. Out of sight they go to where you
+  were last, then look about the tunnels; when you are out, so are they, by the way nearest you. They pass each other on the left. New cars are put
+  on by a mouth's road. `window.__noMineRun`. Rig: `tests/minechase.js` (who is doing what: `tests/minewatch.js`).
+  Chased in with three or four behind you, from every mouth: they are on your tail throughout. Parked in the middle cavern: a car with you at 57 s (84 s
+  before new cars came by the mouths). At the far dead end at four stars: five down there, with you at 120 s. In between it was never: they were
+  taken off for being 900 m from you on their way round.
+* What went wrong on the way: jobs dealt afresh every second had them turning round for a mouth a few metres nearer (now what each is doing counts for
+  250 m); head on in a tunnel, each waited for the other for good; the four-star swap to faster cars took them off in the tunnel behind you; and
+  just outside a mouth they left by the road, the slope there being "steep".
+* **The mouths**: *"there was just a gap of and then there was a bit of sky almost."* The rock face was one slab no wider than the cutting, with daylight
+  past its corners. Now it is columns, each up to the ground there, 9 m on into the hill each side. Checked with the sky magenta, nine views.
+* **The hard way over.** *"make sure it's hard, but like make sure there's no like glitches."* `tests/gaproad.js` drives the Gap Road with the police after you.
+  Alone, both ways at 1.3 times what its bends stand: no jolts, no hops, no falls; its grade never changes by more than 9% in 6 m. The one "wall" the rig
+  found was a burnt-out police car.
+* **Police on it.** They went straight at you, or straight across a hairpin, with nothing to say there was no ground on the way: three of nine off the
+  ledge in one chase, and at five stars a dozen drops of 6 m from leg to leg inside one bend of the Carn Road. `Driver._roundLedge`: on a mountain
+  road a line over a step goes along the road instead. The
+  way back at four stars: 9 times over an edge before, none after; the bend at five stars, readings of a car in the air 28 -> 0; three
+  more runs, 2 small hops. East side, four stars: 7 of 11 with you inside 55 s, none stuck. `window.__oldLedge`. They will still shove you off it.
+* **The bonnet view on hills**, measured (`tests/hoodhill.js`, dropped on the Gap Road from 3 m and more): it sank 0.52 m into the body before, 0 now.
+* Not explained: once in twelve chases in at the north mouth the three behind stood still and did not follow. Ten more runs, the same order of tests included, never did it again.

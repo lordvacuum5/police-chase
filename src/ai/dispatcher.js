@@ -513,6 +513,7 @@ export class Dispatcher {
 
     let spotter = null;
     let best = Infinity;
+    const map = this.game.world && this.game.world.__map;
     // Not the car they saw you in (game/steal.js): see below.
     const known = this.game.known;
     const disguised = !!(known && known.disguised && target === this.game.player);
@@ -539,6 +540,7 @@ export class Dispatcher {
       _eye.copy(u.vehicle.position); _eye.y += 1.1;
       _tgt.copy(target.position); _tgt.y += 0.8;
       if (!hasLineOfSight(this.game.world, _eye, _tgt, 1.5)) continue;
+      if (map && map.earthBetween && !window.__noMineRun && map.earthBetween(_eye, _tgt)) continue;
 
       // Seen, but in a car they do not know: a look, quicker the nearer and the stranger the driving (RECOGNISE_*).
       if (disguised) {
@@ -659,6 +661,9 @@ export class Dispatcher {
 
   // ------------------------------------------------------------- unit roster
 
+  /** They think you are down the old mine (ai/minerun.js). */
+  _mineWord() { return this.tier > 0 && !!(this.game.mineRun && this.game.mineRun.word && !this.game.mineRun.word.out); }
+
   _manageRoster(dt, target) {
     this.spawnTimer -= dt;
     this.trimTimer -= dt;
@@ -676,14 +681,16 @@ export class Dispatcher {
       // Five stars and up, in a chase: up the road ahead of you first (Game.spawnPoliceAhead, 90-420 m on, going your way), for
       // the same reason the left-behind are moved there (below). Anywhere 210-700 m off, a lockdown's fresh cars were most of the
       // 23 of its 50 that sat over 600 m away. tests/edgechase.js.
-      const ahead = this.tier >= 5 && this.knowledge.seen && this.game.carCount() < this.game.vehicleLimit - 4
+      const ahead = this.tier >= 5 && this.knowledge.seen && !this._mineWord() && this.game.carCount() < this.game.vehicleLimit - 4
         && !window.__noRespawn ? this.game.spawnPoliceAhead(target, this.tier, { seenPast: AHEAD_SEEN_PAST }) : null;
       // Searching, and you are far from where they think you are: the new car comes to the search, not to you (Game.spawnPoliceNearPoint).
       const k = this.knowledge, lost = this.tier > 0 && !k.seen && k.timeSinceSeen >= this.trackSeconds && !window.__oldSearchSpawn;
       const there = !ahead && lost && dist2(k.position.x, k.position.z, target.position.x, target.position.z) > SEARCH_SPAWN_FAR
         ? this.game.spawnPoliceNearPoint(k.position, this.tier) : null;
       // Nobody wanted: on its beat somewhere in the world, not round you (Game.spawnPatrol).
-      const u = ahead || there || (this.tier === 0 && !window.__oldPatrolSpawn ? this.game.spawnPatrol(alive) : this.game.spawnPoliceNear(target.position, this.tier));
+      // Down the old mine: to a mouth of it, not onto the road over your head (ai/minerun.js).
+      const mouth = this._mineWord() ? this.game.mineRun.spawnBy() : null;
+      const u = (mouth && this.game.spawnPoliceNearPoint(mouth, this.tier, 900)) || ahead || there || (this.tier === 0 && !window.__oldPatrolSpawn ? this.game.spawnPatrol(alive) : this.game.spawnPoliceNear(target.position, this.tier));
       if (u) {
         this.units.push(u);
         // A car joining the ambient patrol is not responding to anything --
@@ -756,7 +763,9 @@ export class Dispatcher {
       // Nor one at the search, however far you have got from it: "I was like super far away from the area ... the only police cars
       // spawned on the closest road to me ... all the police cars at the area they were searching had just despawned."
       const atSearch = searching && dist2(u.vehicle.position.x, u.vehicle.position.z, kp.x, kp.z) < keep;
-      const far = d > (this.tier === 0 && !window.__oldPatrolSpawn ? PATROL_KEEP : 900) && !this.lockdown && !atSearch;
+      // On its way round to a mouth of the old mine, which can be 900 m of mountain from you.
+      const toMine = this._mineWord() && this.game.mineRun.jobs.has(u) && d < 1500;
+      const far = d > (this.tier === 0 && !window.__oldPatrolSpawn ? PATROL_KEEP : 900) && !this.lockdown && !atSearch && !toMine;
 
       // Not by its speed: one rocking to and fro against a wall goes over 1 m/s each way and never counted (tests/citychase.js, Wexbury:
       // one reversing at 3 km/h for minutes, 461 m off). By how far it has got: under STRAND_MOVED m since it was last measured.
@@ -768,7 +777,7 @@ export class Dispatcher {
       // Damaged units are pulled off the board once they are far enough away
       // that you will not see them vanish.
       const wrecked = u.vehicle.disabled && d > 200;
-      const stranded = u.strandedFor > 14 && d > 200 && !this.lockdown;
+      const stranded = u.strandedFor > 14 && d > 200 && !this.lockdown && u._mode !== 'mine';
 
       // Through retire(), not by splicing the array here: a unit can also be
       // the one the dispatcher is holding as its blocker or its authorised
@@ -860,7 +869,7 @@ export class Dispatcher {
       for (const u of live) {
         // And at five, the Cruisers too: five is the Interceptor's (main.js policeKindFor).
         if (u.vehicle.specKey !== 'patrol' && !(this.tier >= 5 && u.vehicle.specKey === 'cruiser')) continue;
-        if (u.role === ROLE.BOX || u.role === ROLE.PIT || u.role === ROLE.BLOCK) continue;
+        if (u.role === ROLE.BOX || u.role === ROLE.PIT || u.role === ROLE.BLOCK || u._mode === 'mine') continue;
         const d = this.game.watcherDistance(u.vehicle.position);
         if (d > pickD) { pick = u; pickD = d; }
       }

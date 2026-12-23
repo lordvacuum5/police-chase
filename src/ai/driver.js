@@ -682,6 +682,55 @@ export class Driver {
     return Infinity;
   }
 
+  /**
+   * On a mountain road, a line that goes over an edge or up a bank on the way: along the road instead, whichever way comes nearest to
+   * where it was going. Straight at a car round the bend, three of nine went off the Gap Road's ledge in one chase, and a dozen
+   * dropped 6 m from leg to leg inside one of the Carn Road's hairpins (tests/gaproad.js, carnchase.js).
+   */
+  _roundLedge(aim) {
+    const p = this.v.position, at = this.v.sim && this.v.sim.terrainAt, g = this._graph;
+    if (!at || !g || this._levelTo(at, p.x, p.z, aim.x, aim.z)) return aim;
+    const was = g.queryY;
+    g.queryY = p.y - 0.9;
+    const s = g.nearestEdge(p.x, p.z, 20);
+    g.queryY = was;
+    if (!s || !g.steepRoad(s.edge)) return aim;
+    const ya = at(aim.x, aim.z), look = 7 + this.v.speed * 0.4;
+    let best = Infinity, out = aim;
+    for (const k0 of [1, -1]) {
+      let e = s.edge, k = k0, d = s.along, near = Infinity, first = null;
+      for (let gone = 3; gone <= 135; gone += 3) {
+        d += k * 3;
+        if (d < 0 || d > e.length) {
+          const n = g.nodes[k > 0 ? e.b : e.a], on = n ? n.edges.filter((id) => id !== e.id && !g.edges[id].cut && !g.edges[id].dead) : [];
+          if (on.length !== 1) break;
+          const over = k > 0 ? d - e.length : -d;
+          e = g.edges[on[0]];
+          k = e.a === n.id ? 1 : -1;
+          d = k > 0 ? over : e.length - over;
+        }
+        const q = g.pointAt(e, d);
+        // As far along as it can see level ground to.
+        if (!first || (gone <= look && this._levelTo(at, p.x, p.z, q.x, q.z))) first = { x: q.x, z: q.z };
+        near = Math.min(near, Math.hypot(q.x - aim.x, q.z - aim.z) + 2 * Math.abs(at(q.x, q.z) - ya) + gone * 0.05);
+      }
+      if (first && near < best) { best = near; out = first; }
+    }
+    return out;
+  }
+
+  /** No step on the way there steeper than a road or its verge, for the first 45 m of it. */
+  _levelTo(at, x0, z0, x1, z1) {
+    const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(Math.min(d, 45) / 2.5);
+    let was = at(x0, z0);
+    for (let i = 1; i <= n; i++) {
+      const t = Math.min(1, (i * 2.5) / Math.max(d, 0.1)), h = at(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
+      if (Math.abs(h - was) > 0.95) return false;
+      was = h;
+    }
+    return true;
+  }
+
   /** How far from its nose (or its tail, `sgn` -1) the ground goes on, up to `maxDist` m, before it falls away or climbs like a bank. */
   _groundRuns(maxDist, sgn = 1) {
     const v = this.v, at = v.sim && v.sim.terrainAt;
@@ -2323,6 +2372,7 @@ export class Driver {
     const round = this._pureSteer ? null : this._roundParked(aim);
     this._rounding = !!round;
     if (round) aim = round;
+    if (this.onSteep && !this._pureSteer && !window.__oldLedge) aim = this._roundLedge(aim);
 
     this._updateGrip(dt);
     this._laneKeep = opts.lane === true;

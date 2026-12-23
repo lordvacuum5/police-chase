@@ -2120,7 +2120,7 @@ class Game {
    * Was a second `spawnPoliceAt`, and the exact-spot one further down (roadblocks) replaced it: a search's new car was put down on
    * the search point itself, turned to the tier as if it were a heading.
    */
-  spawnPoliceNearPoint(point, tier) {
+  spawnPoliceNearPoint(point, tier, reach = 300) {
     if (this.daily || this.carCount() >= this.vehicleLimit - 4) return null;
     const g = this.graph;
     const minYou = (tier === 0 ? 130 : 210) + (this.player ? this.player.speed * SPAWN_WARN * 0.5 : 0);
@@ -2128,8 +2128,10 @@ class Game {
     for (const n of g.nodes) {
       if (!n || !n.edges || n.edges.filter((id) => !g.edges[id].cut).length < 2) continue;
       const d = dist2(n.x, n.z, point.x, point.z);
-      if (d >= 40 && d <= 300 && this.watcherDistance(n) >= minYou) near.push(n);
+      if (d >= 40 && d <= reach && this.watcherDistance(n) >= minYou) near.push(n);
     }
+    // (Further afield, the nearest dozen: a mouth of the old mine has no junction within 300 m, ai/minerun.js.)
+    if (reach > 300) { near.sort((a, b) => dist2(a.x, a.z, point.x, point.z) - dist2(b.x, b.z, point.x, point.z)); near.length = Math.min(near.length, 12); }
     let place = null;
     for (let i = 0; !place && near.length && i < 24; i++) {
       const n = near.splice(Math.floor(this.rng() * near.length), 1)[0];

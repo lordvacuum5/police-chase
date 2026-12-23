@@ -944,6 +944,8 @@ export class FlyingHelicopter {
    */
   canSee(target) {
     if (!target) return false;
+    const map = this.game.world && this.game.world.__map;
+    if (map && map.earthBetween && map.earthBetween(this.position, target.position)) return false;
     const dx = target.position.x - this.position.x;
     const dz = target.position.z - this.position.z;
     const down = this.position.y - target.position.y;
