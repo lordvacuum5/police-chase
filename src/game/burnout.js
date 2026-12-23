@@ -25,6 +25,7 @@ const BLOW = 18, ROOF_FALL = 8.5, FALL = 16;
  */
 const POLICE_BLOW = 24, HARD_HIT = 11, HARD_FOR = 4, DISABLED_BLOWS = 0.15;
 /** The blast: its reach, m, the shove at its middle, m/s, and the damage. */
+const READY_MS = 1.2;
 const REACH = 9, SHOVE = 7, HURT = 0.14;
 /** Wrecks kept at once. */
 const WRECKS = 8;
@@ -54,7 +55,10 @@ export class Burnout {
 
   update(dt) {
     const g = this.game;
-    if (!this._warm) this.warm();
+    // Again when the shadows go off or on (Game's quality steps, a slow machine's most of all): every shader is another one then.
+    const R = g.renderer, state = R ? `${R.shadowMap.enabled}:${!!(g.sun && g.sun.castShadow)}` : '';
+    if (!this._warm || (state !== this._warmFor && !window.__noBurntReady)) { this._warmFor = state; this.warm(); (this._warmLog || (this._warmLog = [])).push(state); }
+    this._ready();
     if (!this.off) {
       for (const v of g.vehicles) {
         // Not in its first second on the road (just put down, or woken from afar): a jolt then is the placing, not a smash.
@@ -97,6 +101,23 @@ export class Burnout {
       new THREE.MeshBasicMaterial({ map: tex.puff, color: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })];
     if (map) mats.push(charred(map));
     for (const m of mats) group.add(new THREE.Mesh(box, m));
+    // And each kind of car's own skin burnt, with its shadow: these four were built at the first bang, 0.2-0.4 s of it.
+    const seen = new Set();
+    const skin = (o) => {
+      if (!burns(o)) return;
+      const m = burntSkin(o), key = m.uuid + Object.keys(o.geometry.attributes).sort().join();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const small = new THREE.BufferGeometry();
+      for (const [n, a] of Object.entries(o.geometry.attributes)) {
+        small.setAttribute(n, new THREE.BufferAttribute(new a.array.constructor(3 * a.itemSize), a.itemSize, a.normalized));
+      }
+      small.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
+      group.add(new THREE.Mesh(small, m));
+    };
+    if (g._warmCars) g._warmCars.traverse(skin);
+    for (const v of g.vehicles) if (v.view && this._can(v)) v.view.traverse(skin);
+    group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     for (const blending of [THREE.AdditiveBlending, THREE.NormalBlending]) {
       group.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.puff, transparent: true, depthWrite: false, blending })));
     }
@@ -124,6 +145,44 @@ export class Burnout {
       if (m.isInstancedMesh) m.count = count;
     }
     if (g.carFire) g.carFire.mesh.geometry.instanceCount = 0;
+  }
+
+  /**
+   * The burnt shape of every kind of car about worked out before one goes up, READY_MS of it a frame, and drawn once, tiny: "there's
+   * still a little bit of a ... freeze when I blow up a car", on the slowest machine. It was worked out at the bang, 17-35 ms here,
+   * and the first drew shaders `warm` had missed. (`window.__noBurntReady`.)
+   */
+  _ready() {
+    const g = this.game;
+    if (window.__noBurntReady || this.off) return;
+    if (this._show) { for (const m of this._show) g.scene.remove(m); this._show = null; }
+    if (!this._job) {
+      this._readyT = (this._readyT || 0) + 1;
+      if (this._readyT % 4) return;
+      // The nearest you first.
+      const me = g.player && g.player.position, d2 = (v) => (me ? (v.position.x - me.x) ** 2 + (v.position.z - me.z) ** 2 : 0);
+      if (this._readyT % 120 === 4 || !this._todo) this._todo = g.vehicles.filter((v) => v.view && !v.removed && this._can(v)).sort((a, b) => d2(a) - d2(b));
+      for (const v of this._todo) {
+        if (!v.view || v.removed) continue;
+        v.view.traverse((o) => { if (!this._job && burns(o) && !BURNT_GEO.has(pristine(o))) this._job = { o, geo: pristine(o), it: burning(pristine(o)) }; });
+        if (this._job) break;
+      }
+      if (!this._job) return;
+    }
+    const t = performance.now(), J = this._job;
+    let r;
+    do r = J.it.next(); while (!r.done && performance.now() - t < READY_MS);
+    if (!r.done) return;
+    BURNT_GEO.set(J.geo, r.value);
+    this._job = null;
+    if (!g.camera) return;
+    const m = new THREE.Mesh(r.value, burntSkin(J.o));
+    m.castShadow = true;
+    m.frustumCulled = false;
+    m.scale.setScalar(0.001);
+    m.position.copy(g.camera.position).add(g.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3));
+    g.scene.add(m);
+    this._show = [m];
   }
 
   /** The car gone and its wreck in its place, with the bang. */
@@ -496,45 +555,78 @@ function charred(map) {
   return out;
 }
 
-export function burnt(view) {
+/** A mesh's shape before any dents (game/dents.js): shared by every car of its kind, so burnt once for all of them. */
+const pristine = (o) => o.userData.dentFrom || o.geometry;
+const BURNT_GEO = new WeakMap();
+const skins = (o) => (Array.isArray(o.material) ? o.material : [o.material]);
+/** A piece still there after the fire: not the glass. */
+const burns = (o) => !!(o.isMesh && o.geometry && o.geometry.attributes.position && !skins(o).every((m) => m && m.transparent));
+
+/** A model with a painted skin keeps it, burnt: its windows, doors and arches are in the paint. */
+function burntSkin(o) {
   if (!BURNT) BURNT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+  const map = skins(o).find((m) => m && m.map && m.map.image);
+  return map ? charred(map.map) : BURNT;
+}
+
+// The same buckling at the same place, so that panels which met still meet.
+const noise = (x, y, z, k) => Math.sin(x * 7.3 + k) * Math.sin(y * 9.1 + k * 2) * Math.sin(z * 4.7 + k * 3);
+
+/** The burnt shape of `geo`, a few hundred corners at a time. */
+function* burning(geo) {
+  const src = geo.index ? geo.toNonIndexed() : geo.clone(), c = new THREE.Color();
+  yield;
+  const p = src.attributes.position, colour = new Float32Array(p.count * 3), was = src.attributes.color;
+  for (let i = 0; i < p.count; i++) {
+    if (i % 300 === 299) yield;
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // Buckled, but still the car it was: a few centimetres of ripple, and the roof sat down.
+    const nx = noise(x * 0.45, y * 0.45, z * 0.45, 1), ny = noise(x * 0.4, y * 0.4, z * 0.4, 5);
+    x += nx * 0.05;
+    if (y > 1.05) y -= (y - 1.05) * 0.4 + Math.abs(ny) * 0.06;
+    else if (z > 0.9 && y > 0.6) y += Math.max(0, noise(x * 0.3, 0, z * 0.3, 2)) * 0.12;
+    p.setXYZ(i, x, y, z);
+    const t = noise(x * 0.22, y * 0.3, z * 0.2, 13), grain = Math.abs(noise(x * 0.9, y * 0.9, z * 0.9, 9));
+    // What was glass or black trim is a hole now: the windows burnt out, which is what says "car".
+    if (was && Math.max(was.getX(i), was.getY(i), was.getZ(i)) < 0.015) c.setRGB(0.002, 0.002, 0.002);
+    else if (t > 0.3) c.setRGB(0.09 + grain * 0.05, 0.034 + grain * 0.012, 0.014);
+    else if (t < -0.35 && y > 0.7) c.setRGB(0.085, 0.08, 0.075);
+    else c.setRGB(0.02 + grain * 0.025, 0.018 + grain * 0.018, 0.017 + grain * 0.012);
+    colour[i * 3] = c.r; colour[i * 3 + 1] = c.g; colour[i * 3 + 2] = c.b;
+  }
+  src.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  src.clearGroups();
+  yield;
+  src.computeVertexNormals();
+  return src;
+}
+
+export function burnt(view) {
   const out = view.clone(true);
   out.visible = true;
   const gone = [];
-  // The same buckling at the same place, so that panels which met still meet.
-  const noise = (x, y, z, k) => Math.sin(x * 7.3 + k) * Math.sin(y * 9.1 + k * 2) * Math.sin(z * 4.7 + k * 3);
-  const c = new THREE.Color();
+  // By the car's own pieces, the clone's in the same order: a clone's userData is a copy, and its dents' own shape with it.
+  const from = [];
+  view.traverse((o) => from.push(o));
+  let n = 0;
   out.traverse((o) => {
+    const own = from[n++];
     if (o.isSprite || o.isLight || o.isPoints || o.isLine) { gone.push(o); return; }
     if (!o.isMesh) return;
     o.visible = true;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    if (mats.every((m) => m && m.transparent)) { gone.push(o); return; }
-    const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    const p = src.attributes.position, colour = new Float32Array(p.count * 3), was = src.attributes.color;
-    for (let i = 0; i < p.count; i++) {
-      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      // Buckled, but still the car it was: a few centimetres of ripple, and the roof sat down.
-      const nx = noise(x * 0.45, y * 0.45, z * 0.45, 1), ny = noise(x * 0.4, y * 0.4, z * 0.4, 5);
-      x += nx * 0.05;
-      if (y > 1.05) y -= (y - 1.05) * 0.4 + Math.abs(ny) * 0.06;
-      else if (z > 0.9 && y > 0.6) y += Math.max(0, noise(x * 0.3, 0, z * 0.3, 2)) * 0.12;
-      p.setXYZ(i, x, y, z);
-      const t = noise(x * 0.22, y * 0.3, z * 0.2, 13), grain = Math.abs(noise(x * 0.9, y * 0.9, z * 0.9, 9));
-      // What was glass or black trim is a hole now: the windows burnt out, which is what says "car".
-      if (was && Math.max(was.getX(i), was.getY(i), was.getZ(i)) < 0.015) c.setRGB(0.002, 0.002, 0.002);
-      else if (t > 0.3) c.setRGB(0.09 + grain * 0.05, 0.034 + grain * 0.012, 0.014);
-      else if (t < -0.35 && y > 0.7) c.setRGB(0.085, 0.08, 0.075);
-      else c.setRGB(0.02 + grain * 0.025, 0.018 + grain * 0.018, 0.017 + grain * 0.012);
-      colour[i * 3] = c.r; colour[i * 3 + 1] = c.g; colour[i * 3 + 2] = c.b;
+    if (!burns(own)) { gone.push(o); return; }
+    const key = pristine(own);
+    let geo = window.__noBurntReady ? null : BURNT_GEO.get(key);
+    if (!geo) {
+      const it = burning(key);
+      let r;
+      do r = it.next(); while (!r.done);
+      geo = r.value;
+      BURNT_GEO.set(key, geo);
     }
-    src.setAttribute('color', new THREE.BufferAttribute(colour, 3));
-    // A model with a painted skin keeps it, burnt: its windows, doors and arches are in the paint.
-    const map = mats.find((m) => m && m.map && m.map.image);
-    src.clearGroups();
-    src.computeVertexNormals();
-    o.geometry = src;
-    o.material = map ? charred(map.map) : BURNT;
+    o.geometry = geo;
+    o.userData = { shared: true };      // not thrown away with this wreck
+    o.material = burntSkin(own);
     o.castShadow = true;
     o.frustumCulled = false;
   });

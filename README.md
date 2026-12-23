@@ -13971,3 +13971,31 @@ get to a car. But then you'd also need to make the police boats much more danger
   Saltmouth, launch, one star: holed at 51 s, 11 s left at 70 s. Three stars: 43% after 70 s, five knocks.
   Saltmouth, speedboat, five stars (before they went round boats): holed at 72 s, three boats on it.
   City river, launch, one star: 16% after 70 s, one knock. Speedboat, three stars: stopped and caught at 32 s.
+
+## Boats: seen, chased and mended properly; the boat station (2026-12-23)
+
+*"No busting symbol appears when I'm in a boat. I need multiple police boats to spawn sort of at the edge of the map ... I don't know if
+the escaping works. I can't see police boats on the map."* Rig: `tests/boatescape.js`.
+
+* **The bust bar** is the cars' own, 5 s, with a police boat alongside and you stopped: shown the moment it starts, on both maps.
+* **They come from the edge of the map** (`Boats._edge`, `_launch`), two at one to three stars, four at the top, 1.5 s apart, from a stretch
+  the camera has not been turned to for 8 s. Saltmouth 840 m off, in sight 26-41 s on; the city's river 1950 m, 50 s on.
+* **Escaping works.** They used to know where you were wherever you were. Now they see by the cars' rules (`Dispatcher`, 1.6 times as far
+  over water), go to where you were last seen and search about. Tucked in behind the land at one star: lost at 3 s, stars gone at 32 s
+  (Saltmouth) and 53 s (city). Not while one is still on its way out to you. `window.__oldBoatEyes`.
+* **On the map**: police boats after you as the cars are; the fire boat and the moored police boat as small hulls.
+* **Level with you ashore**: wanted in a car with water within 170 m for 5 s, one comes and keeps alongside off the shore (`_byWater`). Along
+  the Esplanade at 15 m/s: 500-840 m off when it set out, within 90 m and 8-16 m of level after 35 s. `window.__noShadow`.
+* **Mending a boat** (`game/slipway.js`): *"if you kind of back onto the [ramp] ... a hook should come down and hook you underneath and put
+  you into the station. Then it should repair you."* Saltmouth: back up to the slip. A cradle runs down the rails, its hook swings up, the winch hauls
+  you up and in under the roller door, 6 s of repairs from 95% damage, and down again: 29 s all told. Ashfield's river has no beach for a slip: a hoist
+  on the quay past the landing stage, 11 s. In a boat the map's spanner is these. Rig: `tests/slipway.js`. `window.__noSlip`.
+  Two things threw the boat out half mended: the winch's tug counted as a crash (35% each), and the "stranded in a building" rescue put it on the road.
+* **The slip is solid**, with a wall each side: a hull floats over its foot, so solid by itself it was still crossed. Both sides at full tilt: stopped 5.8 m out.
+* **The fire engine outside** is the station's own, on a level pad: *"it needs to actually respond to fires, but only fires that are on that side
+  of the mountain."* A fire 99 m off: there in 13 s, home and parked after. One at Kilnworth: it stays, the main station's goes. `window.__noCoastEngine`.
+* **The freeze when a car blows up**: *"like freeze when I blow up a car."* The burnt look of each car was worked out in the frame it blew up, and
+  its shaders built then. Now both are done ahead, 1.2 ms a frame. First explosion, city: 413 ms -> 48 ms to draw, 17-35 -> 3-9 ms to work out, no shaders
+  built. `window.__noBurntReady`.
+* **The bonnet view** went inside the body on a hard landing: the body is drawn lifted so its wheels are not in the ground, and the camera was not lifted
+  with it. `window.__oldHoodLift`. The boats' front views are ahead of the wheelhouse now, not in it.

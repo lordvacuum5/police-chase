@@ -34,7 +34,7 @@ import {
 } from './seasideplan.js';
 import { planWorks, buildWorks } from './seasideworks.js';
 import {
-  planHarbour, planMoorings, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
+  planHarbour, planMoorings, planSlipway, levelEnginePad, planPassages, buildTown, buildHarbour, buildSeafront, buildLandmarks, buildRocks, buildEggs, buildTrees,
 } from './seasidetown.js';
 
 /** The Carn Tunnel: its walls' distance out from the middle, its roof's height over the road, the slot cut for it, m. */
@@ -213,6 +213,7 @@ export function buildSeaside(sim, scene, seed = 61724) {
   levelLots(hgrid);
   if (!window.__oldPromenade) levelPromenade(hgrid, graph);
   if (!(typeof window !== 'undefined' && window.__oldStationPark)) levelStationParks(hgrid, ctx.stations);
+  const padY = levelEnginePad(hgrid, coastZ(-575) - 4.4);
   // What is drawn: the mountain over the tunnels, where the ground the cars are on is the slot cut through it.
   const V = Float32Array.from(hgrid.H);
   for (const b of bores) for (const [k, v] of b.keep) V[k] = v;
@@ -242,6 +243,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   const harbour = planHarbour(ctx, hgrid);
   ctx.harbour = harbour;
   ctx.moorings = window.__oldMoorings ? null : planMoorings(harbour, hgrid);
+  ctx.slipway = planSlipway(hgrid);
+  ctx.slipway.pad.y = padY;
   const deckAt = harbour.deckAt;
   const at = (x, z) => Math.max(hgrid.at(x, z), deckAt(x, z));
   ctx.at = at;
@@ -264,6 +267,8 @@ export function buildSeaside(sim, scene, seed = 61724) {
   TM.surfaces = performance.now();
   makeClearMask(ctx);
   markLine(ctx, rail.points, 15, 1);
+  // And the engine's place by the boat station: grass came up through its tarmac (game/verges.js).
+  { const P = ctx.slipway.pad, z = (P.z0 + P.z1) / 2; markLine(ctx, [{ x: P.x0 + 6, z }, { x: P.x1 - 6, z }], 9, 1); }
   ctx.passages = planPassages(ctx);
   paintSurfaces(ctx);
   rasteriseRoads(graph, surface);
@@ -419,7 +424,10 @@ export function buildSeaside(sim, scene, seed = 61724) {
     stillBoats: ctx.stillBoats || [],
     harbourMouth: { x: -650, z: coastZ(-650) + 150 },
     // Where the fire crew who chose the fire boat leave their engine (game/boats.js): beside the lifeboat station, facing up the beach.
-    fireBoatPark: ctx.moorings ? { x: -566.5, z: coastZ(-575) - 13, heading: Math.PI } : null,
+    fireBoatPark: ctx.moorings ? { x: -559.6, z: ctx.slipway.pad.z1 - 5.6, heading: Math.PI } : null,
+    // The station's own fire engine beside it, for fires this side of the mountain (game/emergency.js), and the slip (game/slipway.js).
+    coastEngine: { x: -566, z: ctx.slipway.pad.z1 - 5.6, heading: Math.PI, east: 130 },
+    slipway: ctx.slipway,
     // Under a roof the air cannot see through: in a tunnel, below its roof (game/helicopter.js canSee).
     roofedAt: (x, z, y) => bores.some((b) => {
       if (!b.contains(x, z, b.half + 1)) return false;

@@ -1431,6 +1431,8 @@ export class Hud {
     // And the one sent to a car holding the traffic up (game/blocking.js): on the map, plain, like a patrol.
     // And every other car on a job of its own (Game.sideUnits): at a crash, lights and siren on its way.
     const extra = (this.game.sideUnits ? this.game.sideUnits() : []).filter((u) => !dispatcher.units.includes(u) && !onSuspect.has(u));
+    // And the police boats after you: "I can't see police boats on the map".
+    if (this.game.boats && this.game.boats.force) extra.push(...this.game.boats.force);
     for (const u of [...dispatcher.units, ...onSuspect, ...extra]) {
       // A wrecked unit is out of the pursuit; leaving it on the map just
       // makes you plan around a car that is never coming.
@@ -1559,6 +1561,34 @@ export class Hud {
         ctx.fillStyle = mark;
         if (amb) { ctx.fillRect(-1.4, -4.4, 2.8, 8.8); ctx.fillRect(-4.4, -1.4, 8.8, 2.8); }
         else { ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+      }
+    }
+
+    // ---- the boats that are not after you: the fire boat, the police boat at its berth ----
+    // "Also the fireboats, you can't see them on the map." A hull, pointed the way it lies: red the fire service's, white and red by turns
+    // out on a call; blue the police's.
+    const bo = this.game.boats;
+    if (bo && bo.map) {
+      const lit = Math.floor(performance.now() / 260) % 2 === 0;
+      for (const v of new Set([...bo.boats, bo.ai && bo.ai.v])) {
+        if (!v || v.removed || v === player || (v.isBoat !== 'fire' && v.isBoat !== 'police')) continue;
+        const q = toMap(v.position.x, v.position.z);
+        if (q.x < -20 || q.y < -20 || q.x > W + 20 || q.y > W + 20) continue;
+        const f = v.forward, tf = f.x * sh + f.z * ch, tr = -f.x * ch + f.z * sh;
+        ctx.save();
+        ctx.translate(q.x, q.y);
+        ctx.rotate(Math.atan2(-tf, tr));
+        ctx.fillStyle = v.isBoat === 'police' ? '#4ea3ff' : v.sirenOn && lit ? '#ffffff' : '#ff3b30';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.quadraticCurveTo(5, -6.5, -9, -5.5);
+        ctx.lineTo(-9, 5.5);
+        ctx.quadraticCurveTo(5, 6.5, 12, 0);
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
     }

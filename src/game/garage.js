@@ -509,20 +509,27 @@ export class Garages {
    * these used to be, and on this it found neither, so the dents never went: "the damage on my car doesn't get repaired when I repair
    * at the repair station, like the actual visible damage."
    */
-  get repairing() { return this.list.some((g) => g.repairing); }
+  /** The boats' (game/slipway.js), where the map has one. */
+  get slip() { return (this.game.boats && this.game.boats.slip) || null; }
 
-  inBay(v) { return this.list.some((g) => g.inBay(v)); }
+  get repairing() { return this.list.some((g) => g.repairing) || !!(this.slip && this.slip.repairing); }
+
+  inBay(v) { return this.list.some((g) => g.inBay(v)) || !!(this.slip && this.slip.inBay(v)); }
 
   /** The one you are in, if you are in one. */
   get readout() {
     for (const g of this.list) { const r = g.readout; if (r) return r; }
-    return null;
+    return this.slip ? this.slip.readout : null;
   }
 
   get canSpray() { return this.list.some((g) => g.canSpray); }
 
   /** Each, for the minimap. */
-  get markers() { return this.list.map((g) => g.marker).filter(Boolean); }
+  get markers() {
+    // In a boat, the ones a boat can use.
+    const p = this.game.player, m = p && p.isBoat && this.slip && this.slip.marker;
+    return m ? [m] : this.list.map((g) => g.marker).filter(Boolean);
+  }
 
   get marker() { return this.list[0].marker; }
 

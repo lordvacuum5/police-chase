@@ -303,6 +303,23 @@ export class ChaseCamera {
       return;
     }
 
+    // On the slipway: from beside it (game/slipway.js), eased to and from.
+    this._onSlip = !!v.onSlip;
+    if (v.onSlip && v.slipView && v.slipView(_pos, _look)) {
+      const e = 1 - Math.exp(-2.6 * dt);
+      this.pos.lerp(_pos, e);
+      this.look.lerp(_look, 1 - Math.exp(-5 * dt));
+      this._rel = this._lookRel = null;
+      this.heading = Math.atan2(v.forward.x, v.forward.z);
+      this.fov = damp(this.fov, 58, 3, dt);
+      this.camera.position.copy(this.pos);
+      this.camera.lookAt(this.look);
+      // (Wider on a phone held upright, as below.)
+      const as = this.camera.aspect, fov = as < 1 ? Math.min(96, Math.atan(Math.tan((this.fov * Math.PI) / 360) / Math.sqrt(as)) * 360 / Math.PI) : this.fov;
+      if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+      return;
+    }
+
     _carPos.copy(v.prevPos).lerp(v.position, alpha);
     _carQuat.copy(v.prevQuat).slerp(v.quaternion, alpha);
     _fwd.copy(AXIS_F).applyQuaternion(_carQuat);
@@ -495,6 +512,9 @@ export class ChaseCamera {
     if (roof !== null && p.y > roof) p.y = roof;
     if (p.y < g + clear) p.y = g + clear;
   }
+
+  /** Drawn from the bonnet, bolted to the body (and to nothing else for now). */
+  get onHood() { return CAM_MODES[this.mode] === 'hood' && !this._inAir && !this._onSlip && !(this._cannonK > 0.01); }
 
   snapTo(v) {
     this.heading = Math.atan2(v.forward.x, v.forward.z);

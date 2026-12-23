@@ -229,7 +229,8 @@ export class Heat {
       } else {
         this.evadeTimer += dt;
         // Level six: "there should be no way to escape." They go on looking for good.
-        if (this.lockdown) this.evadeTimer = 0;
+        // Nor with a police boat still on its way out to you (game/boats.js).
+        if (this.lockdown || (this.game.boats && this.game.boats.coming)) this.evadeTimer = 0;
         else if (this.evadeTimer > this.evadeRequired) {
           // Decay is slower at high tiers -- shaking five stars takes commitment.
           const decay = lerp(0.55, 0.22, this.tier / MAX);
@@ -318,7 +319,8 @@ export class Heat {
    */
   _checkStranded(dt, player) {
     const g = this.game;
-    if (player !== g.player || g.outcome || player.isAircraft || player.isPolice || !player.collider) {
+    // (Nor in the boat station, on its winch: it was put out on the nearest road half mended.)
+    if (player !== g.player || g.outcome || player.isAircraft || player.isPolice || player.onSlip || !player.collider) {
       this.strandTime = 0;
       return;
     }
@@ -441,7 +443,8 @@ export class Heat {
     const old = typeof window !== 'undefined' && window.__oldCrawl;
     const slow = old && this.tier >= 2 ? CRAWL_BUST : 3 / 3.6;
     const moving = old ? Math.abs(player.forwardSpeed) : Math.max(Math.abs(player.forwardSpeed), player.speed);
-    const pinned = moving < slow && closest <= 3.0;
+    // Or afloat with a police boat alongside: "no busting symbol appears when I'm in a boat". It had a clock of its own, on no bar.
+    const pinned = (moving < slow && closest <= 3.0) || !!(this.game.boats && this.game.boats.alongside);
     this.bustPinned = pinned;
 
     if (pinned) {

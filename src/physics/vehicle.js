@@ -721,6 +721,8 @@ export class Vehicle {
    */
   _boatPass(dt) {
     const at = Vehicle.waterAt, b = this.body, m = b.mass(), c = this.controls || {};
+    // On the slipway's cradle (game/slipway.js): moved by that, its weight on it.
+    if (this.onSlip) { this.boatWet = 4; this.boatAground = 0; b.addForce({ x: 0, y: m * 9.81, z: 0 }, true); return; }
     const t = b.translation(), lv = b.linvel(), av = b.angvel();
     const f = this.forward, l = this.left, u = this.up;
     const hw = this.spec.dims.w * 0.4, hl = this.spec.dims.l * 0.4, low = this.spec.dims.h * 0.5;
@@ -970,6 +972,8 @@ export class Vehicle {
   takeImpact(dv) {
     // The train has it (world/countryextras.js Railway._pushOut), and has charged it already.
     if (this.carried) return;
+    // Nor on the winch, whose pulls are no blow, nor bumping the slip's walls as it backs up to it (game/slipway.js).
+    if (this.onSlip || this.slipNear) return;
     // How it was moving just before: who drove into whom (Game._checkProvocation, a police car that rammed you).
     if (dv > 2) { (this.hitBefore || (this.hitBefore = new THREE.Vector3())).copy(this._prevVel); this.hitBeforeAt = performance.now(); }
     // Below this a knock is just a knock: kerbs, cones, a scrape along a wall

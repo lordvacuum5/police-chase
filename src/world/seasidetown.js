@@ -14,7 +14,7 @@ import { chunkMesh } from './chunks.js';
 import { drawTree, treeDetail, chunkTrees, lowTrees, trunkRadius } from './trees.js';
 import { buildingDetail, rockDetail } from './buildtex.js';
 import { GROUP, addStaticBox, addTrunk, nearBuilding, RAPIER, groups } from '../physics/world.js';
-import { rand, clamp, lerp, TAU } from '../util/math.js';
+import { rand, clamp, lerp, TAU, smoothstep } from '../util/math.js';
 import { WORLD_HALF, MeshBuilder, vertexColorMaterial } from './common.js';
 import { HILL_SINK } from './terrain.js';
 import { runsOf, footing, liftBuilder } from './wexbury.js';
@@ -96,6 +96,36 @@ export function planHarbour(ctx, hgrid) {
  * the police boat alongside the east arm, its station; the fire boat off the lifeboat station's slipway, as before. Each bow toward the
  * arm's end (out to sea). Only where it is MOOR_DEEP m deep or more. { x, z, heading, kind, station }.
  */
+/**
+ * The boat station by the east arm (buildHarbour, game/slipway.js): its door on the sea and its back to the road, the floor above the
+ * ground inside it; the slip from the door down to where the sea is 1.3 m deep, no steeper than 1 in 4.5; the fire engine's place beside
+ * it (`pad`), level with the road there (levelEnginePad).
+ */
+export function planSlipway(hgrid) {
+  const x = -575, zDoor = coastZ(x) - 4.4, zBack = zDoor - 15.6, pad = { x0: -569.2, x1: -556.4, z0: zBack - 1.5, z1: zDoor - 3 };
+  let top = -Infinity;
+  for (let i = -5; i <= 5; i += 2.5) for (let z = zBack; z <= zDoor; z += 2) top = Math.max(top, hgrid.at(x + i, z));
+  const yTop = top + 0.12, yFoot = SEA - 1.3;
+  let zFoot = zDoor + (yTop - yFoot) * 4.5;
+  while (zFoot < zDoor + 90 && hgrid.at(x, zFoot) > yFoot - 0.1) zFoot += 1;
+  return { x, zDoor, zBack, yTop, yFoot, zFoot, zWet: zDoor + (zFoot - zDoor) * (yTop - SEA) / (yTop - yFoot), level: SEA, doorW: 6.2, doorH: 6, pad };
+}
+
+/** The engine's place level at the height of the road behind it, before the ground is made solid. */
+export function levelEnginePad(hgrid, zEnd) {
+  const { n, half, step, H } = hgrid, P = { x0: -569.2, x1: -556.4, z0: zEnd - 17.1, z1: zEnd - 3 }, y = hgrid.at((P.x0 + P.x1) / 2, P.z0 - 1), FADE = 6;
+  for (let j = Math.floor((P.z0 - FADE + half) / step); j <= Math.ceil((P.z1 + FADE + half) / step); j++) {
+    for (let i = Math.floor((P.x0 - FADE + half) / step); i <= Math.ceil((P.x1 + FADE + half) / step); i++) {
+      const x = i * step - half, z = j * step - half, d = Math.hypot(Math.max(0, P.x0 - x, x - P.x1), Math.max(0, P.z0 - z, (z - P.z1) * 2));
+      // On the station's side its wall stands between: nothing raised under its floor. On the road's, the road left as it is.
+      if (d >= FADE || (x < P.x0 - 0.5 && z > P.z0) || z < P.z0 - 1.5) continue;
+      const k = j * n + i;
+      H[k] = lerp(y, H[k], smoothstep(0, FADE, Math.max(0, d - step * 0.6)));
+    }
+  }
+  return y;
+}
+
 const MOOR_DEEP = 1.6, MOOR_GAP = 0.8, MOOR_STEP = 12;
 export function planMoorings(harbour, hgrid) {
   const out = [];
@@ -124,7 +154,8 @@ export function planMoorings(harbour, hgrid) {
   };
   moor(harbour.arms[0], ['launch', 'speedboat', 'launch', 'speedboat'], 40);
   moor(harbour.arms[1], ['police'], 62, true);
-  const x = -575;
+  // To one side of the slipway, not across the foot of it: a boat has to back up to it (game/slipway.js).
+  const x = -589;
   let z = coastZ(x);
   while (z < coastZ(x) + 140 && hgrid.at(x, z) > SEA - 1.4) z += 1;
   out.push({ x, z: z + 2, heading: 0, kind: 'fire', station: true });
@@ -479,31 +510,70 @@ export function buildHarbour(ctx) {
   }
   // The lifeboat station on the beach by the east arm, its slipway down to the sea.
   {
-    const x = -575, z = coastZ(-575) - 12, g = at(x, z), rot = 0;
-    hb.addBox(9, 8, 15, x, g + 4, z, 0xf2f0ea, rot);
-    hb.addTaperedBox(9.4, 2.4, 15.4, x, g + 9.2, z, 0x1f3a6b, 0.3, 1, rot);
-    hb.addBox(5.5, 5.5, 0.2, x, g + 2.8, z + 7.55, 0x1f3a6b, rot);
-    // A plinth, so the beach falling away in front does not show a gap under the doors.
-    qb.addBox(9.6, 2.4, 15.6, x, g - 1.1, z, 0x8a8274, rot);
+    // Hollow, a floor in it, its door on the sea and the winch behind (game/slipway.js): a boat backed on to the slip is hauled in and
+    // mended. It was a solid box with a door painted on.
+    const S = ctx.slipway, x = S.x, z = (S.zDoor + S.zBack) / 2, F = S.yTop, hw = 5.2, D = S.zDoor - S.zBack, H = 8.6, side = (hw * 2 - S.doorW) / 2;
+    const low = Math.min(at(x - hw, S.zDoor), at(x + hw, S.zDoor), at(x, S.zDoor)) - 1;
+    const part = (w, h, d, px, py, pz, col, solid = true) => {
+      hb.addBox(w, h, d, px, py, pz, col, 0);
+      if (solid) addStaticBox(W, px, py, pz, w / 2, h / 2, d / 2, GROUP.BUILDING);
+    };
+    for (const sd of [-1, 1]) {
+      part(0.4, H, D, x + sd * (hw - 0.2), F + H / 2, z, 0xf2f0ea);
+      part(side, S.doorH + 0.1, 0.4, x + sd * (hw - side / 2), F + S.doorH / 2, S.zDoor - 0.2, 0xf2f0ea);
+    }
+    part(hw * 2, H, 0.4, x, F + H / 2, S.zBack + 0.2, 0xf2f0ea);
+    part(hw * 2, H - S.doorH, 0.4, x, F + (H + S.doorH) / 2, S.zDoor - 0.2, 0xf2f0ea);
+    part(hw * 2, 0.3, D, x, F + H, z, 0x5b6068);
+    hb.addTaperedBox(hw * 2 + 0.8, 2.6, D + 0.8, x, F + H + 1.4, z, 0x1f3a6b, 0.3, 1, 0);
+    // What it stands on: the floor, and the stone under it down to the beach.
+    qb.addBox(hw * 2 + 0.6, F - low, D + 0.4, x, (F + low) / 2, z, 0x8a8274, 0);
+    addStaticBox(W, x, (F + low) / 2, z, hw + 0.3, (F - low) / 2, D / 2 + 0.2, GROUP.BUILDING);
+    qb.addBox(hw * 2 - 0.9, 0.04, D - 0.5, x, F + 0.02, z, 0x6b7078, 0);
+    // The engine's place beside it, level with the road, a wall along its sea side: "it's at the moment on a tilt".
+    const P = S.pad, pl = Math.min(at(P.x0, P.z1 + 3), at(P.x1, P.z1 + 3), P.y) - 1;
+    qb.addBox(P.x1 - P.x0, 0.06, P.z1 - P.z0, (P.x0 + P.x1) / 2, P.y + 0.02, (P.z0 + P.z1) / 2, 0x7d7f82, 0);
+    for (const px of [P.x0 + 0.4, (P.x0 + P.x1) / 2, P.x1 - 0.4]) b.addBox(0.14, 0.03, 9.5, px, P.y + 0.07, P.z1 - 5.6, 0xf2c21b, 0);
+    for (const [w, d, wx, wz] of [[P.x1 - P.x0 + 1, 0.6, (P.x0 + P.x1) / 2, P.z1 + 0.3], [0.6, P.z1 - P.z0 - 3, P.x1 + 0.3, (P.z0 + 3 + P.z1) / 2]]) {
+      qb.addBox(w, P.y + 0.9 - pl, d, wx, (P.y + 0.9 + pl) / 2, wz, 0x8a8274, 0);
+      addStaticBox(W, wx, (P.y + 0.9 + pl) / 2, wz, w / 2, (P.y + 0.9 - pl) / 2, d / 2, GROUP.BUILDING);
+    }
     // The slipway: from the doors down the beach into the water, on the slope -- it was one level slab at the doors' height, out in
     // the air over the beach and the sea ("the boathouse isn't right"). Out to where the sea is 1.2 m deep, as a lifeboat needs.
-    const z0 = z + 7.6, y0 = g + 0.05;
-    let z1 = z0 + 6;
-    while (z1 < z0 + 90 && at(x, z1) > SEA - 1.2) z1 += 1;
-    const y1 = Math.min(at(x, z1), SEA - 1.2) + 0.2, len = Math.hypot(z1 - z0, y0 - y1);
-    const slip = new THREE.BoxGeometry(4, 0.5, len);
-    const m4 = new THREE.Matrix4().makeRotationX(Math.atan2(y0 - y1, z1 - z0));
-    m4.setPosition(x, (y0 + y1) / 2 - 0.25, (z0 + z1) / 2);
-    qb.addGeometry(slip.toNonIndexed(), m4, 0x6b665e);
-    slip.dispose();
-    // Its rails, either side.
-    for (const sd of [-1.6, 1.6]) {
-      const r = new THREE.BoxGeometry(0.15, 0.15, len);
-      const mr = m4.clone().multiply(new THREE.Matrix4().makeTranslation(sd, 0.32, 0));
-      qb.addGeometry(r.toNonIndexed(), mr, 0x3b3b3b);
+    // And solid, to the sea floor: "as a boat, you can kind of go to the side of it and kind of just go through it".
+    const hs = 2.6, bot = S.yFoot - 3, z0 = S.zDoor + 0.1, z1 = S.zFoot;
+    const v = [[-hs, F, z0], [hs, F, z0], [hs, S.yFoot, z1], [-hs, S.yFoot, z1], [-hs, bot, z0], [hs, bot, z0], [hs, bot, z1], [-hs, bot, z1]];
+    const tri = [0, 3, 2, 0, 2, 1, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6, 2, 0, 1, 5, 0, 5, 4];
+    const wedge = new THREE.BufferGeometry();
+    wedge.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap((i) => [x + v[i][0], v[i][1], v[i][2]]), 3));
+    wedge.computeVertexNormals();
+    qb.addGeometry(wedge, new THREE.Matrix4(), 0x6b665e);
+    wedge.dispose();
+    const slab = RAPIER.ColliderDesc.convexHull(new Float32Array(v.flatMap((p) => [x + p[0], p[1], p[2]])));
+    if (slab) W.createCollider(slab.setFriction(0.5).setCollisionGroups(groups(GROUP.BUILDING, 0xFFFF)), W.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
+    // Its rails, either side, and its kerbs.
+    const len = Math.hypot(z1 - z0, F - S.yFoot), m4 = new THREE.Matrix4().makeRotationX(Math.atan2(F - S.yFoot, z1 - z0));
+    m4.setPosition(x, (F + S.yFoot) / 2, (z0 + z1) / 2);
+    for (const [sd, w, up, col] of [[-1.6, 0.14, 0.07, 0x3b3b3b], [1.6, 0.14, 0.07, 0x3b3b3b], [-2.45, 0.3, 0.12, 0xd8d2c2], [2.45, 0.3, 0.12, 0xd8d2c2]]) {
+      const r = new THREE.BoxGeometry(w, up * 2, len);
+      qb.addGeometry(r.toNonIndexed(), m4.clone().multiply(new THREE.Matrix4().makeTranslation(sd, up, 0)), col);
       r.dispose();
     }
-    addStaticBox(W, x, g + 4, z, 4.5, 4, 7.5, GROUP.BUILDING);
+    for (const sd of [-1.6, 1.6]) qb.addBox(0.14, 0.12, D - 2, x + sd, F + 0.06, z + 0.6, 0x3b3b3b, 0);
+    // A wall down each side of it, standing out of the water where the slip is under it: a hull floats over the slip's foot, so with
+    // the slip alone solid a boat still went across the end of it. Black and yellow posts at the ends, to back in between.
+    const wallAt = (z) => Math.max(lerp(F, S.yFoot, (z - z0) / (z1 - z0)) + 0.3, S.level + 0.75);
+    for (const sd of [-1, 1]) {
+      for (let q = z0; q < z1 - 0.01;) {
+        const e = Math.min(z1, q + 2.4), top = Math.max(wallAt(q), wallAt(e)), px = x + sd * (hs + 0.2);
+        qb.addBox(0.4, top - bot, e - q, px, (top + bot) / 2, (q + e) / 2, 0x8a8274, 0);
+        qb.addBox(0.5, 0.12, e - q, px, top + 0.06, (q + e) / 2, 0xd8d2c2, 0);
+        addStaticBox(W, px, (top + bot) / 2, (q + e) / 2, 0.2, (top - bot) / 2, (e - q) / 2, GROUP.BUILDING);
+        q = e;
+      }
+      for (let k = 0; k < 4; k++) qb.addBox(0.3, 0.45, 0.3, x + sd * (hs + 0.2), S.level + 1.1 + k * 0.45, z1 - 0.2, k % 2 ? 0x23262a : 0xf2c21b, 0);
+    }
+    ctx.placed.add(P.x1 - 5, (P.z0 + P.z1) / 2, 9);
     ctx.placed.add(x, z, 9);
   }
   const mesh = new THREE.Mesh(b.build(), vertexColorMaterial());
@@ -582,7 +652,7 @@ export function buildSeafront(ctx) {
       // A gap down to the sand every so often (a slipway), and none by the pier or the harbour.
       // And none in line with the harbour's arms or the lifeboat station: "make sure you can drive your car onto the jetty" (the boats,
       // planMoorings). `window.__oldMoorings` as it was.
-      const toArm = ctx.moorings && (ctx.harbour.arms.some((a) => Math.abs(mx - a.pts[0].x) < 9) || Math.abs(mx + 575) < 9);
+      const toArm = ctx.moorings && (ctx.harbour.arms.some((a) => Math.abs(mx - a.pts[0].x) < 9) || (mx > -584 && mx < -551));
       const nearPier = Math.abs(mx - ctx.harbour.pier.x) < 8 || Math.abs(mx + 650) < 40 || toArm;
       // (Nor down a cliff.)
       const cliff = !window.__oldPromenade && at(mx + nx * 12, mz + nz * 12) < at(mx, mz) - 3;

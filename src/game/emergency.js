@@ -293,6 +293,14 @@ export class Emergency {
       this.engineBays = ENGINE_BAYS.map((u) => spot(f, u, -6));
       for (const [i, b] of this.engineBays.entries()) if (!(mine === 'fireengine' && i === 0) && !this.mirror) this.engines.push(new Responder(game, 'fireengine', b));
     }
+    // The boat station's own, for its side of the mountain only: "it needs to actually respond to fires, but only fires that are on that
+    // side ... it can send more units if needed ... it stops fire engines coming all the way."
+    const cb = game.world && game.world.__map && game.world.__map.coastEngine;
+    if (cb && this.engines.length && !this.mirror && !game.daily && !window.__noCoastEngine) {
+      const r = new Responder(game, 'fireengine', cb);
+      r.covers = (f) => f.x < cb.east;
+      this.engines.push(r);
+    }
     this._buildFx();
   }
 
@@ -1731,7 +1739,7 @@ export class Emergency {
     if (!f) return 0;
     let k = 0;
     // The nearest first.
-    const free = this.freeEngines().sort((a, b) => dist2(a.v.position.x, a.v.position.z, f.x, f.z) - dist2(b.v.position.x, b.v.position.z, f.x, f.z));
+    const free = this.freeEngines().filter((e) => !e.covers || e.covers(f)).sort((a, b) => dist2(a.v.position.x, a.v.position.z, f.x, f.z) - dist2(b.v.position.x, b.v.position.z, f.x, f.z));
     for (const e of free) {
       if (k >= n) break;
       // One already on the road goes now; those at the station a few seconds apart, so they leave in a line.
@@ -1752,6 +1760,7 @@ export class Emergency {
     const near = (e) => (e.v ? dist2(e.v.position.x, e.v.position.z, f.x, f.z) : 1e12);
     for (const e of this.engines.slice().sort((a, b) => near(a) - near(b))) {
       if (k >= n) break;
+      if (e.covers && !e.covers(f)) continue;
       // On its way home from the last one too: turned round, not left out (fires come often in the fire crew's mode).
       if ((e.state !== 'home' && e.state !== 'back' && e.state !== 'parking') || !e.v || e.v.removed || e.v.disabled) continue;
       e.send({ x: f.x, z: f.z }, 0, true, e.state === 'home' ? later + k * ENGINE_GAP : later);

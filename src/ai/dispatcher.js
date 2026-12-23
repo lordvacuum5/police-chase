@@ -138,6 +138,8 @@ const DAILY_CONTACT_GAP = 3;
 /** Seconds on one heading before a rolling block is put down ahead. */
 const BLOCK_COMMIT = 2;
 
+/** Afloat with their boats after you, all of them see this much further. */
+const SEA_SIGHT = 1.6;
 const AIR_REPORT = { callsign: 'India 99', distanceTo: () => Infinity };
 
 /**
@@ -499,6 +501,10 @@ export class Dispatcher {
     // Level six: "make the area that they can actually see you around like quite a lot bigger ... the red circle".
     if (this.lockdown) sightRange *= LOCK_SIGHT;
 
+    // Across open water there is nothing in the way, and they see further.
+    const crews = this.game.boats && target === this.game.player ? this.game.boats.lookouts : [];
+    if (crews.length) sightRange *= SEA_SIGHT;
+
     // Published for the HUD, which draws it as the detection ring. Taken from
     // the same variable the perception test uses rather than recomputed, so the
     // circle can never drift away from the rule it is drawing.
@@ -517,7 +523,7 @@ export class Dispatcher {
     // are in pursuit of a traffic vehicle, they cannot get in a pursuit with you."
     // Past one at 110 km/h, nothing at all (tests/busycop.js).
     const busy = this.game.suspects ? this.game.suspects.units() : [];
-    for (const u of busy.length ? this.units.concat(busy) : this.units) {
+    for (const u of busy.length || crews.length ? this.units.concat(busy, crews) : this.units) {
       if (u.disabled) continue;
       const d = u.distanceTo(target.position);
       if (d > sightRange || d > best) continue;
@@ -594,6 +600,8 @@ export class Dispatcher {
     } else {
       k.seen = false;
       k.timeSinceSeen += dt;
+      // A police boat still on its way out to you: they have not lost you yet (game/boats.js).
+      if (this.game.boats && this.game.boats.coming) k.timeSinceSeen = Math.min(k.timeSinceSeen, this.trackSeconds + 0.1);
       // Breaking line of sight does not lose you instantly. For TRACK_SECONDS
       // they still know exactly where you are -- radio, other units, a good
       // guess at where that road goes -- and only then does it become a

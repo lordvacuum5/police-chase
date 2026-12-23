@@ -1512,7 +1512,7 @@ class Game {
   get canRespray() {
     const p = this.player;
     // Not a fire engine or an ambulance: "it says you can respray paint your car when you're a fire engine".
-    if (!p || p.isPolice || p.isService || p.isAircraft || this.daily || this.outcome || this.runner) return false;
+    if (!p || p.isPolice || p.isService || p.isAircraft || p.isBoat || this.daily || this.outcome || this.runner) return false;
     return p.speed < 0.6 && !!(this.garage && this.garage.inBay(p));
   }
 
@@ -5531,8 +5531,12 @@ class Game {
       // collider sunk HILL_SINK under what is drawn; nor does the box reach out
       // over the wheels. "Sometimes when I go on my side, my wheels fade through
       // the floor." Drawn up by however far its lowest wheel or corner is under.
+      const drawnY = v.view.position.y;
       if (_up.y < TIPPED_FROM) v.view.position.y += this._tippedLift(v, _up);
       else if (!v.dormant && !v.spec.boat && (v.view.visible || v._far || !v.isTraffic)) v.view.position.y += this._landedLift(v, _wheelQ);
+      // The bonnet view up with it: the body came up round it on a landing. "When you go up a hill fast or you hit ground, the camera
+      // goes through the body almost." `window.__oldHoodLift`.
+      if (v === this.player && !replaying && !this.slowMo && this.camera3.onHood && !window.__oldHoodLift) this.camera.position.y = this.camera3.pos.y + v.view.position.y - drawnY;
 
       // Every wheel is one instance of the same 0.34 m by 0.26 m tyre, scaled
       // to whatever this car actually runs on -- wider still at the rear if

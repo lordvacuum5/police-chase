@@ -76,6 +76,9 @@ export function planPort(R) {
   });
   // Where the fire crew who start afloat leave their engine: on the quay over the ramp.
   const e = point(-822, 41), park = { x: e.x, z: e.z, heading: Math.atan2(-e.tx, -e.tz) };
+  // Where a boat is lifted out and mended (game/slipway.js): by the quay past the end of the stage, `out` m off its edge.
+  const hp = point(-938, QUAY_D[0] - 3.4);
+  const hoist = { x: hp.x, z: hp.z, tx: hp.tx, tz: hp.tz, nx: hp.nx, nz: hp.nz, heading: Math.atan2(-hp.tx, -hp.tz), out: 4.3, quay: QUAY_Y, level: R.water };
   /** The top of whatever of the port stands in the water at (x, z): the quay, the stage, the ship. -Infinity where there is none. */
   const solidAt = (x, z) => {
     if (z < PORT.z0 - 12 || z > PORT.z1 + 12) return -Infinity;
@@ -96,7 +99,7 @@ export function planPort(R) {
     const d = (x - R.x(z)) / Math.hypot(1, R.slope(z));
     return d > 0 && d < ROAD_D + 12;
   };
-  return { point, decks, ship, stacks, moorings, park, solidAt, onShip, covers };
+  return { point, decks, ship, stacks, moorings, park, hoist, solidAt, onShip, covers };
 }
 
 /** Frame at a place on the river: local x out from the river, z down it. */

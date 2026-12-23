@@ -12,8 +12,8 @@
 // off the lifeboat station; the ambulance none. The fire crew can start afloat (wantsFireBoat), their engine parked by the lifeboat
 // station (Ashfield: the boats' office on the quay), and afloat their fires are by the water (_fireCalls).
 //
-// Afloat with the police after you, the police boat puts out from the harbour mouth and comes for you (POLICE_*): eyes on you while it
-// is near, and alongside you with you stopped for BUST_FOR s, you are caught. Police cars that drive into the sea after you flood
+// Afloat with the police after you, police boats come in from the edge of the map (POLICE_*, EDGE_*): they see as the cars do, lose you as
+// the cars do, and alongside you with you stopped you are being caught, on the same clock. Police cars that drive into the sea after you flood
 // (Game._checkWater), as yours would.
 //
 // Aground (_aground): "I imagine people will beach their boats ... if you're a criminal boat, then you just basically have to sit there
@@ -30,15 +30,35 @@ import { EDGE_FACE, raycast, groups, GROUP, addStaticBox } from '../physics/worl
 import { session, AI_ID } from '../net/session.js';
 import { clamp, dist2 } from '../util/math.js';
 import { addCannon } from './emergency.js';
+import { Slipway } from './slipway.js';
 import { policeBoatModel, fireBoatModel, launchModel, speedboatModel } from './boatmodels.js';
 
-/** The police boat: comes out when you have been afloat this long with stars, s; from this far off at least, m; its top pace, m/s. */
+/** The police boats: come out when you have been afloat this long with stars, s; their top pace, m/s. */
 const POLICE_AFTER = 4;
-const POLICE_FROM = 160;
 const POLICE_PACE = 34;
+/**
+ * Where from: "I need multiple police boats to spawn sort of at the edge of the map. I'm not looking in their direction and haven't looked
+ * at their direction for a while." Spots of open water along the map's edge (a river's two ends), EDGE_IN m in, EDGE_STEP m apart; one
+ * the camera has not been turned to for EDGE_UNSEEN s, at least EDGE_FROM m off; if there is none, after EDGE_WAIT s the one longest
+ * unlooked at that is not in the picture now.
+ */
+const EDGE_IN = 75, EDGE_STEP = 60, EDGE_UNSEEN = 8, EDGE_FROM = 250, EDGE_WAIT = 12;
+/** On its way from there it is this much quicker, further off than FAR_OFF m; and until it first has you in sight, or COMING_FOR s, the
+ * force has not lost you (Dispatcher._updateKnowledge, Heat.update): you had got away before they came. */
+const FAR_PUSH = 2.4, FAR_OFF = 220, COMING_FOR = 60;
+/** Lost you: they look about within this of where you were last seen, m. */
+const LOOK_ROUND = 260, LOOK_PACE = 18;
+const _dir = new THREE.Vector3();
+const STILL = { x: 0, y: 0, z: 0 }, NOBODY = [];
+/**
+ * Wanted, in a car by the water: "if you're near the ocean, I think a police boat should kind of try and stay parallel with you, if you're
+ * a car even." Water within SHADOW_SHORE m of you for SHADOW_AFTER s and one comes, from the edge as the others do, and keeps level with
+ * you SHADOW_OFF m further out than the nearest water it can lie in. It is not a pair of eyes: it goes where the others see you.
+ */
+const SHADOW_SHORE = 170, SHADOW_AFTER = 5, SHADOW_OFF = 18, SHADOW_LEAD = 2.5;
 /** How many after you, by stars (index), and this long between one and the next, s; one wrecked is replaced after POLICE_AGAIN s. */
-const POLICE_MANY = [1, 1, 1, 2, 2, 3, 3];
-const POLICE_NEXT = 7;
+const POLICE_MANY = [2, 2, 2, 3, 3, 4, 4];
+const POLICE_NEXT = 1.5;
 const POLICE_AGAIN = 20;
 /** They ram from RAM_STARS stars, you going faster than RAM_OVER m/s; after a hit, this long before the next, s. */
 const RAM_STARS = 1;
@@ -51,13 +71,11 @@ const LEAK_AT = 0.985;
 const LEAK_FOR = 30;
 const LEAK_SLOW = 0.55;
 const LEAK_DOWN = 1.3;
-/** It has eyes on you within this, m. Alongside (this near, m) with you under BUST_SLOW m/s for BUST_FOR s: caught. */
-const POLICE_SEES = 260;
+/** Alongside (this near, m) with you under BUST_SLOW m/s: being caught, on the same clock and bar as by a car (Heat._checkBust). */
 const BUST_NEAR = 12;
 /** Nearer than this, m, it coasts: alongside, not pushing you on. */
 const COAST_IN = 9;
 const BUST_SLOW = 2;
-const BUST_FOR = 5;
 /** How far ahead it looks for land, m, and how much it swings off for it. */
 const LOOK = 26;
 /**
@@ -147,6 +165,14 @@ export function wantsFireBoat() {
 }
 
 
+/** A police boat after you, and its crew: a lookout like any unit (Dispatcher._updateKnowledge), a dot on the map (Hud). */
+class Crew {
+  constructor(v, from = null) { this.v = v; this.from = from; this.role = 'pursue'; this.coming = from ? COMING_FOR : 0; }
+  get vehicle() { return this.v; }
+  get disabled() { return this.v.disabled; }
+  distanceTo(at) { return this.v.position.distanceTo(at); }
+}
+
 export class Boats {
   constructor(game) {
     this.game = game;
@@ -171,6 +197,7 @@ export class Boats {
     this.mouth = map.harbourMouth || null;
     this.spots = spots;
     this._moor();
+    this.slip = window.__noSlip ? null : new Slipway(game, map);
     const fire = game.service && game.service.kind === 'fireengine';
     // (The host's, with others in the game: one of them may be the crew of the fire boat. A guest's fires are the host's.)
     if (game.emergency && !game.emergency.mirror && (fire || session.active)) this._fireCalls();
@@ -304,7 +331,20 @@ export class Boats {
   /** The first police boat out, for the rigs. */
   get police() { return this.force.length ? this.force[0].v : null; }
 
-  set police(v) { this.force = v ? [{ v }] : []; }
+  set police(v) { this.force = v ? [new Crew(v)] : []; }
+
+  /** The crews with eyes for you: only with you afloat. */
+  get lookouts() { return this._afloat > 0 && !window.__oldBoatEyes ? this.force : NOBODY; }
+
+  /** One still on its way to you, told where you are. */
+  get coming() { return this._afloat > 0 && !window.__oldBoatEyes && this.force.some((f) => f.coming > 0 && !f.v.disabled); }
+
+  /** One alongside you, stopped: you are being caught. Not once you are off it and running for a car (game/steal.js). */
+  get alongside() {
+    const p = this.game.player;
+    if (!(this._afloat > 0) || (p.speed || 0) >= BUST_SLOW || (this.game.steal && this.game.steal.job && this.game.steal.job.ashore)) return false;
+    return this.force.some((f) => !f.v.disabled && dist2(f.v.position.x, f.v.position.z, p.position.x, p.position.z) < BUST_NEAR);
+  }
 
   /** Every boat on its mooring. */
   _moor() {
@@ -374,6 +414,7 @@ export class Boats {
     this.sea = [];
     this._afloat = 0;
     this._stuck = 0;
+    if (this.slip) this.slip.reset();
     this._offer(null);
     this._moor();
     // After Game.restart has put your engine back at the station (the next update).
@@ -440,6 +481,7 @@ export class Boats {
     this._monitor(dt);
     this._aiFireBoat(dt);
     this._seaTraffic(dt);
+    if (this.slip) this.slip.update(dt);
     this._leak(dt);
     this._aground(dt);
     this._fireNav();
@@ -452,13 +494,23 @@ export class Boats {
     this.force = this.force.filter((f) => f.v && !f.v.removed);
     const about = this.force.filter((f) => !f.v.disabled).length;
     const many = window.__oldPoliceBoat ? 1 : POLICE_MANY[Math.min(6, g.heat ? g.heat.tier : 1)];
-    if (this._afloat > POLICE_AFTER && about < many && this.force.length < many + 2 && this._nextIn <= 0) { this._nextIn = POLICE_NEXT; this._launch(); }
+    if (afloat && !this._floatAll) this._readWater();
+    if (this._afloat > 0) this._lookedAt(dt);
+    // Not while they have lost you, or do not know it is you.
+    const kn = g.dispatcher && g.dispatcher.knowledge, hidden = !!(g.known && g.known.disguised);
+    const told = !hidden && (!this.force.length || this.coming || (kn && kn.timeSinceSeen < g.dispatcher.trackSeconds));
+    const ashore = !afloat && !window.__noShadow && p && g.heat && g.heat.value > 0 && !g.outcome && !p.isAircraft && !p.isPolice && !p.isService && boatSide(g) === 'runner';
+    if (ashore) this._byWater(dt, p, !!(kn && kn.timeSinceSeen < g.dispatcher.trackSeconds)); else { this._beside = null; this._besideFor = 0; }
+    if (ashore && this._besideFor > 0) { if (!this._floatAll) this._readWater(); this._lookedAt(dt); }
+    const wants = told && (this._afloat > POLICE_AFTER ? about < many && this.force.length < many + 2 : ashore && this._besideFor > SHADOW_AFTER && !about && this.force.length < 2);
+    this._wanting = wants ? (this._wanting || 0) + dt : 0;
+    if (wants && this._nextIn <= 0) { this._nextIn = POLICE_NEXT; this._launch(afloat ? p.position : this._beside); }
     this.force.forEach((f, i) => this._chase(f, i, dt, afloat));
     // Gone back ashore and the chase over: the police boat goes, once out of sight.
     // One wrecked, once it is out of sight and another could be along.
     for (const f of this.force) {
       if (f.v.disabled) { if (f.out === undefined) { f.out = g.clock; this._nextIn = Math.max(this._nextIn, POLICE_AGAIN); } }
-      if (!((!afloat && g.heat.value <= 0) || (f.v.disabled && g.clock - f.out > 15)) || (g.seenByAnyone && g.seenByAnyone(f.v.position))) continue;
+      if (!(g.heat.value <= 0 || (f.v.disabled && g.clock - f.out > 15)) || (g.seenByAnyone && g.seenByAnyone(f.v.position))) continue;
       f.v.removed = true;
       g.removeVehicle(f.v);
     }
@@ -586,25 +638,8 @@ export class Boats {
 
   /** The way by water from `a` to `b`: the shortest over a SHORE_STEP grid of water deep enough, or null. */
   _waterPath(a, b) {
-    const at = this.map.waterAt, H = this.ground, step = SHORE_STEP, half = EDGE_FACE - 30;
-    const n = Math.floor((half * 2) / step) + 1;
-    // Deep enough, and nothing standing there: the pier's deck is over deep water, and it ran into it at full throttle.
-    const clear = this._clear || (this._clear = new Map()), world = this.game.world;
-    const open = (x, z, lv) => {
-      for (const [ox, oz] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) {
-        if (raycast(world, { x: x + ox, y: lv + 3.5, z: z + oz }, { x: 0, y: -1, z: 0 }, 4, AI_SOLID, null)) return false;
-      }
-      return true;
-    };
-    const floats = (i, j) => {
-      const k = i * n + j;
-      let ok = clear.get(k);
-      if (ok === undefined) {
-        const x = i * step - half, z = j * step - half, lv = at(x, z);
-        clear.set(k, ok = lv !== null && H(x, z) < lv - SHORE_DEEP && open(x, z, lv));
-      }
-      return ok;
-    };
+    const step = SHORE_STEP, half = EDGE_FACE - 30, n = this._cells();
+    const floats = (i, j) => this._floats(i, j);
     const cell = (q) => {
       const ci = Math.round((q.x + half) / step), cj = Math.round((q.z + half) / step);
       let best = null, bd = Infinity;
@@ -872,8 +907,7 @@ export class Boats {
    * the grid: not the reservoir up the mountain), with land within SHORE_NEAR m.
    */
   _findShore() {
-    const at = this.map.waterAt, H = this.ground, step = SHORE_STEP, half = EDGE_FACE - 30;
-    const n = Math.floor((half * 2) / step) + 1;
+    const at = this.map.waterAt, H = this.ground, step = SHORE_STEP, half = EDGE_FACE - 30, n = this._cells();
     const floats = (x, z) => { const lv = at(x, z); return lv !== null && H(x, z) < lv - SHORE_DEEP; };
     const home = (this.fireBoat && this.fireBoat.home) || (this.spots && this.spots[0]);
     if (!home) return [];
@@ -955,33 +989,80 @@ export class Boats {
     if (g.camera3 && g.camera3.snapTo) g.camera3.snapTo(fb);
   }
 
-  /** The police boat, out of sight, between you and the harbour mouth where it can be, POLICE_FROM m off or more. */
-  _launch() {
-    const g = this.game, p = g.player, at = this.map.waterAt;
-    let best = null, bs = -Infinity;
-    const tries = [];
-    for (let k = 0; k < 40; k++) {
-      const a = (k / 40) * Math.PI * 2, r = POLICE_FROM + (k % 4) * 40;
-      tries.push({ x: p.position.x + Math.cos(a) * r, z: p.position.z + Math.sin(a) * r });
+  /** Open water along the edge of the map. */
+  _edge() {
+    if (this._edges) return this._edges;
+    const out = [], L = EDGE_FACE - EDGE_IN, line = this.map.waterLine;
+    const add = (x, z) => out.push({ x, z, looked: -1e9 });
+    if (line && line.length) {
+      // A river: the two ends of it, the last few places at each a boat can lie.
+      const ok = line.filter((q) => this._open(q.x, q.z, 6));
+      for (const q of ok.slice(0, 5).concat(ok.slice(-5))) add(q.x, q.z);
+    } else {
+      for (let t = -L; t <= L; t += EDGE_STEP) for (const [x, z] of [[t, -L], [t, L], [-L, t], [L, t]]) if (this._seaSpot(x, z)) add(x, z);
     }
-    // On a river, up and down it: a ring round you is nearly all dry land.
-    for (const q of this.map.waterLine || []) {
-      const d = dist2(q.x, q.z, p.position.x, p.position.z);
-      if (d > POLICE_FROM && d < POLICE_FROM + 260) tries.push(q);
+    return (this._edges = out);
+  }
+
+  /** When the camera was last turned to each of them, whatever was in the way and however far off. */
+  _lookedAt(dt) {
+    this._lookT = (this._lookT || 0) - dt;
+    if (this._lookT > 0) return;
+    this._lookT = 0.25;
+    const g = this.game, c = g.camera;
+    if (!c) return;
+    const f = c.getWorldDirection(_dir), n = Math.hypot(f.x, f.z) || 1;
+    const half = Math.atan(Math.tan(((c.fov || 60) * Math.PI) / 360) * (c.aspect || 1.8)) + 0.12, cos = Math.cos(half);
+    for (const q of this._edge()) {
+      const dx = q.x - c.position.x, dz = q.z - c.position.z, d = Math.hypot(dx, dz) || 1;
+      if ((dx * f.x + dz * f.z) / (d * n) > cos) q.looked = g.clock;
     }
-    for (const { x, z } of tries) {
-      if (at(x, z) === null || !this._open(x, z, 6)) continue;
-      const seen = g.seenByAnyone && g.seenByAnyone({ x, y: at(x, z), z });
-      const m = this.mouth ? -Math.hypot(x - this.mouth.x, z - this.mouth.z) : 0;
-      const s = m - (seen ? 1000 : 0);
-      if (s > bs) { bs = s; best = { x, z }; }
+  }
+
+  /** Where a boat floats, for _waterPath, read a little a frame while you are afloat: all at once, at the first call, it was a hitch. */
+  _readWater() {
+    const n = this._cells(), t = performance.now();
+    let k = this._floatAt || 0;
+    for (; k < n * n; k++) { this._floats(Math.floor(k / n), k % n); if (!(k & 15) && performance.now() - t > 0.8) break; }
+    this._floatAt = k + 1;
+    if (k >= n * n) this._floatAll = true;
+  }
+
+  _cells() { return Math.floor(((EDGE_FACE - 30) * 2) / SHORE_STEP) + 1; }
+
+  /** Deep enough, and nothing standing there: the pier's deck is over deep water, and it ran into it at full throttle. */
+  _floats(i, j) {
+    const clear = this._clear || (this._clear = new Map()), k = i * this._cells() + j;
+    let ok = clear.get(k);
+    if (ok === undefined) {
+      const half = EDGE_FACE - 30, x = i * SHORE_STEP - half, z = j * SHORE_STEP - half, lv = this.map.waterAt(x, z);
+      ok = lv !== null && this.ground(x, z) < lv - SHORE_DEEP;
+      for (const [ox, oz] of ok ? [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]] : NOBODY) if (this._solidAt(x + ox, z + oz, lv)) { ok = false; break; }
+      clear.set(k, ok);
+    }
+    return ok;
+  }
+
+  /** One more police boat, from the edge of the map. */
+  _launch(to) {
+    const g = this.game, p = g.player, spots = this._edge();
+    const free = spots.filter((q) => !q.cut && dist2(q.x, q.z, p.position.x, p.position.z) > EDGE_FROM
+      && !g.vehicles.some((o) => !o.removed && o.isBoat && dist2(o.position.x, o.position.z, q.x, q.z) < 25));
+    const near = (a, b) => dist2(a.x, a.z, p.position.x, p.position.z) - dist2(b.x, b.z, p.position.x, p.position.z);
+    let pick = free.filter((q) => g.clock - q.looked > EDGE_UNSEEN).sort(near);
+    if (!pick.length && this._wanting > EDGE_WAIT) pick = free.filter((q) => g.clock - q.looked > 0.5).sort((a, b) => a.looked - b.looked);
+    let best = null;
+    for (const q of pick.slice(0, 4)) {
+      if (this.map.waterWay || this._waterPath(q, to)) { best = q; break; }
+      q.cut = true;     // water, and no way from it to you: a pond, or the far side of a bar
     }
     if (!best) return;
     const v = this._make('police', best.x, best.z, Math.atan2(p.position.x - best.x, p.position.z - best.z), true);
     if (!v) return;
-    this.force.push({ v });
+    this.force.push(new Crew(v, { x: best.x, z: best.z }));
     v.isPolice = true;
     v.lightsOn = true;
+    if (to !== p.position) return;
     g.say('policeBoat', [
       'Control, marine unit launching. Suspect is on the water.',
       'Control, police boat is out. Suspect has taken to the water.',
@@ -1065,12 +1146,75 @@ export class Boats {
     return P.way;
   }
 
+  /**
+   * Where it goes with you out of its sight: "I don't know if the escaping works". It did not: they steered at you wherever you were, and
+   * within 260 m saw you through a headland. Now as the cars have it: where you were last seen, and then about the water round it.
+   * The chase over, back out to the edge it came from.
+   */
+  _lostWay(P) {
+    const v = P.v, k = this.game.dispatcher.knowledge;
+    if (this.game.heat.value <= 0) return P.from || v.position;
+    if (P.lookFor !== k.position.x + k.position.z) { P.lookFor = k.position.x + k.position.z; P.look = { x: k.position.x, z: k.position.z }; }
+    if (dist2(P.look.x, P.look.z, v.position.x, v.position.z) < 40 || (P.lookT = (P.lookT || 0) + 1) > 900) {
+      P.lookT = 0;
+      for (let n = 0; n < 6; n++) {
+        const q = this._seaNext(v.position, n < 3 ? v.forward.x : Math.random() - 0.5, n < 3 ? v.forward.z : Math.random() - 0.5);
+        if (q && dist2(q.x, q.z, k.position.x, k.position.z) < LOOK_ROUND) { P.look = q; break; }
+      }
+    }
+    return P.look;
+  }
+
+  /** You in a car: the water nearest you a boat can lie in, and a little further out; for how long there has been some. */
+  _byWater(dt, p, known) {
+    this._besideT = (this._besideT || 0) - dt;
+    if (this._besideT <= 0 && known) {
+      this._besideT = 0.4;
+      let best = null;
+      for (let r = 20; r <= SHADOW_SHORE && !best; r += 15) {
+        for (let k = 0; k < 16 && !best; k++) {
+          const c = Math.cos(k * Math.PI / 8), s = Math.sin(k * Math.PI / 8), x = p.position.x + c * r, z = p.position.z + s * r;
+          if (!this._open(x, z, 7)) continue;
+          const o = r + SHADOW_OFF, fx = p.position.x + c * o, fz = p.position.z + s * o;
+          best = this._open(fx, fz, 7) ? { x: fx, z: fz } : { x, z };
+        }
+      }
+      // Away from the water again: it waits where it was.
+      if (best) this._beside = best;
+      this._besideNow = !!best;
+    }
+    this._besideFor = this._besideNow ? (this._besideFor || 0) + dt : Math.max(0, (this._besideFor || 0) - dt * 0.5);
+  }
+
   _chase(P, i, dt, afloat) {
-    const g = this.game, v = P.v, p = g.player, tier = g.heat.tier || 1;
-    if (v.disabled) { v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 }); P.bust = 0; return; }
+    const g = this.game, v = P.v, tier = g.heat.tier || 1, kn = g.dispatcher.knowledge;
+    P.coming = Math.max(0, (P.coming || 0) - dt);
+    if (v.disabled) { v.leakPush = 1; v.setControls({ steer: 0, throttle: 0, brake: 1, handbrake: 1 }); return; }
+    v.sirenOn = g.heat.value > 0;
+    const me = g.player, off = dist2(me.position.x, me.position.z, v.position.x, v.position.z);
+    // There: it has you in sight, or is as near as makes no odds.
+    if (P.coming > 0 && ((kn.seen && kn.spotter === P) || off < 60)) P.coming = 0;
+    const has = window.__oldBoatEyes || (g.heat.value > 0 && (P.coming > 0 || kn.timeSinceSeen < g.dispatcher.trackSeconds));
+    // You in a car: level with you, off the shore, the second and third of them astern of the first.
+    const beside = !afloat && this._beside && g.heat.value > 0;
+    if (beside) {
+      const n = Math.max(1, me.speed), lead = Math.min(SHADOW_LEAD, me.speed / 4) - (i * 22) / n * (me.speed > 2 ? 1 : 0), run = this._besideNow ? 1 : 0;
+      P.at = { position: { x: this._beside.x + me.linvel.x * lead * run, y: 0, z: this._beside.z + me.linvel.z * lead * run }, linvel: run ? me.linvel : STILL, speed: run ? me.speed : 0 };
+      // A river: up and down the middle of it. Straight across a bend for a place by the bank it sat against the piling.
+      if (this.map.waterLine && this.map.waterLine.length) {
+        const a = P.at.position;
+        let bd = Infinity, bq = null;
+        for (const q of this.map.waterLine) { const e = dist2(q.x, q.z, a.x, a.z); if (e < bd) { bd = e; bq = q; } }
+        a.x = bq.x; a.z = bq.z;
+      }
+      afloat = true;
+    }
+    const p = beside ? P.at : has ? me : { position: this._lostWay(P), linvel: STILL, speed: 0 };
+    v.leakPush = (has || beside) && off > FAR_OFF ? FAR_PUSH : 1;
+    if (!has && g.heat.value <= 0) afloat = true;
     const dx = p.position.x - v.position.x, dz = p.position.z - v.position.z, d = Math.hypot(dx, dz), yours = p.speed || 0;
     // A ram: straight at where you will be, flat out, then off for RAM_REST s and at you again. Slow in the water, it comes alongside.
-    const ram = !window.__oldPoliceBoat && afloat && yours > RAM_OVER && tier >= RAM_STARS;
+    const ram = has && !beside && !window.__oldPoliceBoat && afloat && yours > RAM_OVER && tier >= RAM_STARS;
     P.rest = Math.max(0, (P.rest || 0) - dt);
     if (v.lastImpactAt !== P.hitAt) { if (ram && P.hitAt !== undefined && d < 11) P.rest = tier > 1 ? RAM_REST : RAM_REST_ONE; P.hitAt = v.lastImpactAt || 0; }
     // Steer at you, and off the land: of three lines ahead, the one with water furthest along it nearest your way.
@@ -1107,12 +1251,12 @@ export class Boats {
     while (err > Math.PI) err -= Math.PI * 2;
     while (err < -Math.PI) err += Math.PI * 2;
     // Close, no faster than you: alongside, not shoving you on across the bay (which kept you too quick to be caught). Not while it rams.
-    const close = d < 16 && !(ram && P.rest <= 0);
-    const pace = close ? (d < COAST_IN ? (ram ? yours * 0.85 : 0) : yours + 0.6 + (d - COAST_IN) * 0.5) : window.__oldPoliceBoat ? 25 : POLICE_PACE;
+    const close = has && !beside && d < 16 && !(ram && P.rest <= 0);
+    const pace = beside ? Math.min(d > 14 ? 1e3 : p.speed, off > FAR_OFF ? POLICE_PACE * 1.4 : POLICE_PACE, p.speed + Math.max(0, d - 10) * 0.35) : close ? (d < COAST_IN ? (ram ? yours * 0.85 : 0) : yours + 0.6 + (d - COAST_IN) * 0.5) : window.__oldPoliceBoat ? 25 : has ? (off > FAR_OFF ? POLICE_PACE * 1.4 : POLICE_PACE) : LOOK_PACE;
     const along = v.linvel.x * v.forward.x + v.linvel.z * v.forward.z;
     // Up against something it cannot see from the water's depth alone (the pier's legs, a moored hull): astern, the wheel the other
     // way, for BACK_FOR s.
-    P.held = afloat && !close && v.speed < 5 ? (P.held || 0) + dt : 0;
+    P.held = afloat && !close && !(beside && d < 25) && v.speed < 5 ? (P.held || 0) + dt : 0;
     if (P.held > 2.5) { P.held = 0; P.back = BACK_FOR; P.backSteer = -Math.sign(err || 1); }
     if (P.back > 0) {
       P.back -= dt;
@@ -1125,16 +1269,6 @@ export class Boats {
       brake: afloat && along > pace + (close ? 0.5 : 3) ? 0.6 : 0,
       handbrake: 0,
     });
-    if (!afloat) { P.bust = 0; return; }
-    // Eyes on you, as air support's are (Dispatcher.markedAt).
-    if (d < POLICE_SEES && g.dispatcher) g.dispatcher.markedAt = g.clock;
-    // Not once you are off it and running for a car (game/steal.js): a boat cannot follow.
-    const off = g.steal && g.steal.job && g.steal.job.ashore;
-    P.bust = !off && d < BUST_NEAR && yours < BUST_SLOW ? (P.bust || 0) + dt : 0;
-    if (P.bust > BUST_FOR && !g.outcome) {
-      P.bust = 0;
-      g.onBusted();
-    }
   }
 
   /**
@@ -1154,12 +1288,12 @@ export class Boats {
         'Control, suspect\'s boat is going down. Units to the shore.',
       ], {}, true, { every: 20 });
     }
-    const beached = p.boatAground >= 2 || (p.boatWet || 0) < 3;
+    const beached = p.onSlip || p.boatAground >= 2 || (p.boatWet || 0) < 3;
     if (!beached && !(g.steal && g.steal.job)) p.leakT += dt;
     const k = Math.min(1, p.leakT / LEAK_FOR);
     p.leakPush = 1 - LEAK_SLOW * k;
     p.sinkBy = LEAK_DOWN * k * k;
-    if (g.crashes && !(g.steal && g.steal.job)) g.crashes._bar(1 - k, LEAK_FOR - p.leakT, beached ? 'AGROUND · FIND A CAR' : 'SINKING');
+    if (g.crashes && !(g.steal && g.steal.job)) g.crashes._bar(1 - k, LEAK_FOR - p.leakT, p.onSlip ? 'ON THE SLIPWAY' : beached ? 'AGROUND · FIND A CAR' : 'SINKING');
     if (p.leakT >= LEAK_FOR) g.onBusted('sunk');
   }
 }

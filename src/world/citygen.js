@@ -428,6 +428,7 @@ export function buildCity(sim, scene, seed = 20260822) {
     deckUnder: DECK_THICK + 0.08,
     boatSpots: ctx.port.moorings,
     fireBoatPark: ctx.port.park,
+    boatHoist: ctx.port.hoist,
     /** The way by water from one place to another: round the river's bends, down its middle, until they are near. */
     waterWay: (x, z, tx, tz) => {
       if (Math.abs(tz - z) < 45) return { x: tx, z: tz };

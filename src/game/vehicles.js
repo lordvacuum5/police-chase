@@ -1737,6 +1737,9 @@ export function boatSpec(kind = 'launch') {
     colliderY: 0.75,
     // The camera further back and up than a car's, over the cabin (game/camera.js): it sat in the launch's cabin roof.
     chaseFit: { back: 3.2, up: 1.4, look: 0 },
+    // The front view from ahead of the wheelhouse's glass, over the foredeck (the fire boat's from over its roof, clear of the monitor on
+    // the bow): worked out as a car's is, it was inside the wheelhouse. "The front camera isn't any good. Like it's blocking view."
+    hoodSeat: kind === 'police' ? { fwd: 1.55, eye: 1.85 } : kind === 'fire' ? { fwd: 0.1, eye: 2.85 } : kind === 'speedboat' ? { fwd: 0.8, eye: 1.4 } : { fwd: 2.0, eye: 1.95 },
     mass: kind === 'police' ? 1900 : kind === 'speedboat' ? 1300 : 1700,
     // Its push against the launch's (physics/vehicle.js BOAT_THRUST): the speedboat quicker, the police boat able to catch it.
     // "The police boats were kind of easy": it was 1.35, no quicker than the speedboat.
